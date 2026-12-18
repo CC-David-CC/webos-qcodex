@@ -6,6 +6,10 @@
     "bytes": 3555674,
     "sha256": "d1b20cad193fd2f62febe270823baa0cfde800192ba9f54124fb8aacc568df27"
   },
+  "supplement": {
+    "bytes": 38612,
+    "sha256": "ae941fed9dfb1db06aabedbfb38c0c49e924a129de9f296005cdb930e3def30d"
+  },
   "disk": {
     "bytes": 362532864,
     "sha256": "fa9a56e3184773d4374d5868c112b15f3267548fe9fbaa206c41d760f1d74d40"

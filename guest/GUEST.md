@@ -24,7 +24,7 @@ For package and Python checks only, replace the native executable arguments with
 
 ## Assemble the WebOS viewer
 
-Use the [native build and notices recipe](native/README.md) to build and verify the matching pair and create `QCODEX-NOTICES.txt`. Put that file, `linux.erofs` and the exact unkernel archive named `unkernel.tgz` in one private input directory. Add `--qcodex-inputs DIRECTORY` to the viewer build with `--terminal account-home`. The builder checks both locks, the image, the notices and the archive before registering the app.
+Use the [native build and notices recipe](native/README.md) to build and verify the matching pair and create `QCODEX-NOTICES.txt` and `QCODEX-NOTICES-SUPPLEMENT.txt`. Put both files, `linux.erofs` and the exact unkernel archive named `unkernel.tgz` in one private input directory. Add `--qcodex-inputs DIRECTORY` to the viewer build with `--terminal account-home`. The builder checks both locks, the image, the notices and the archive before registering the app.
 
 The viewer serves the native notices, unkernel notices, `guest-lock.json` and `source.json` beside the disk in `assets/qcodex/<disk SHA-256>/`. Each Alpine package entry includes its license and a source reference. Use `https://gitlab.alpinelinux.org/alpine/aports/-/tree/<commit>/<repo>/<origin>` with the values in the entry to find the build recipe and source archive references.
 

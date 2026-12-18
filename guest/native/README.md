@@ -47,7 +47,8 @@ Generate a plain UTF-8 runtime notice file in the private build directory. Revie
 )
 python3 inventory.py
 python3 notices.py >QCODEX-NOTICES.txt
-sha256sum QCODEX-NOTICES.txt
+python3 supplement.py >QCODEX-NOTICES-SUPPLEMENT.txt
+sha256sum QCODEX-NOTICES.txt QCODEX-NOTICES-SUPPLEMENT.txt
 ```
 
 The index includes Codex, Ratatui, WezTerm, [vendored Bubblewrap](https://github.com/CC-David-CC/codex/tree/24deab8113c9e5a2ef5d57220731e29d87209405/codex-rs/vendor/bubblewrap), libcap, OpenSSL, Rust, musl and the target's normal Cargo dependency graph plus the helper. Each package points to its source. Content identifiers link repeated texts to one copy. If an archive omits its own license file, the index marks the use of a sibling at the same source revision or the manifest's declared standard license. Those entries need separate review. The inventory describes the build inputs, including some code that the linker can remove. Browser and Alpine package notices are tracked separately.
