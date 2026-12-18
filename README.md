@@ -54,10 +54,10 @@ Try this at the interactive qcodex prompt.
 Find WordCraft in WebOS. Open a new WordCraft window, write "A picnic by the lake." in the visible document and read it back to check it. Leave the document open.
 ```
 
-1. Stay in qcodex. It opens the app and links one editor automatically. A new window can take a while to start. Avoid asking twice while a command is running.
+1. Ask qcodex to open the app. It links one editor automatically. A new window can take a while to start. Wait for the result before asking again.
 2. If two documents are open, name the exact file or window. **Apps** also lets you open a program yourself or choose **Edit together** beside one document. qcodex shows the linked editor and file above the terminal.
 3. Watch the changes in the editor. **Undo** and **Redo** use that editor's history. **View** takes you to the editor. On a phone, use **Back to qcodex** to return.
-4. **Stop** disconnects the editor. Taking over in the editor also stops live editing. To pause before linking a window, choose **Apps**, then **Pause desktop actions**. Only you can restart desktop access with **Allow requests**. Shell commands can still use Files until you end the terminal session.
+4. **Stop** disconnects the editor. To pause before linking a window, choose **Apps**, then **Pause desktop actions**. Only you can restart desktop access with **Allow requests**. Shell commands can still use Files until you end the terminal session.
 5. Check the result in the editor. Save a new document there and verify it in Files. An open draft can be unsaved. GridCraft can AutoSave an existing workbook.
 
 The menu lists launchable WebOS apps. WordCraft, GridCraft, CADCraft and PdfCraft offer live editing here. Each app has specific controls. You can also open a saved .docx, .xlsx, .dxf or .pdf from Files. If a call stops halfway through, check what already changed before continuing.
@@ -72,7 +72,13 @@ Save a document in **Documents** as `PicnicPlan.docx` and close its editor. Open
 /goal Find PicnicPlan.docx in my Documents. Open it in WordCraft and read it. Add a paragraph saying Pack fresh apples. Keep my original text. Read it back to verify the result and leave it open for me to save.
 ```
 
-Keep qcodex in front while it works. When it finishes, choose **View**, check the document and press **Ctrl+S** in WordCraft. Wait for the saved message before closing. You can open the file from **Files** to check it again. A completed goal can still leave edits in an unsaved draft.
+You can click into WordCraft and type while qcodex works. A small flag marks its cursor. It starts at the end of the document. Your selection stays yours. **View** brings WordCraft forward. Switching WebOS workspaces leaves the pair working together on the original workspace.
+
+If you type before a planned edit lands, WordCraft rejects the out-of-date edit. qcodex gets the current draft, including unsaved typing, and can decide what to do next. A long document comes back in sections. Review the result before saving. **Undo** and **Redo** follow the order of changes, whoever made them.
+
+Press **Ctrl+S** in WordCraft. Wait for the saved message before closing. You can open the file from **Files** to check it again. A completed goal can still leave edits in an unsaved draft. Saving a new document under a name or using **Save As** changes the target. Link the saved document again to keep editing.
+
+Leave both windows open. **Stop**, switching qcodex conversations, changing the linked file, minimizing a window or leaving the browser tab can end the link. If a goal has already stalled, check the document, choose **Allow requests** if shown, then use `/goal resume` in qcodex. Only resume if you still want the work. Other editors still pause live editing when you take over.
 
 ### Add a paragraph after formatting
 
@@ -112,6 +118,8 @@ webos stop
 ```
 
 Use `webos release LINK` instead of `webos stop` when you want to switch editors without pausing desktop access. This leaves the window open. List the windows again or open the next app to get its number.
+
+For WordCraft, use the new link when a response includes one. A `document-changed` result means the pending step made no edit. Read `current.text` or run `webos read NEW_LINK`, then plan a fresh step. Select a unique phrase again before replacing it. Old links cannot write.
 
 ## Ask about an image
 

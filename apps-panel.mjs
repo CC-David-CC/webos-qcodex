@@ -103,6 +103,7 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
     strip.hidden=!linked&&!paused&&!busy;
     location.textContent=linked?linked.name+' · '+linked.path:paused?'Desktop actions paused':'Checking desktop…';
     location.title=linked?'Window '+linked.window+' · '+linked.path:'';
+    view.title=linked?.separateCursor?'Show WordCraft and keep editing together':'Take over in the editor';
     activity.textContent=notice;
     view.hidden=undo.hidden=redo.hidden=!linked;
     undo.disabled=redo.disabled=busy;
@@ -114,6 +115,7 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
     windows.replaceChildren();
     if(linked||paused){
       windows.append(make('p','',paused?'Choose Allow requests to use apps again.':
+        linked?.separateCursor?'You can type and switch workspaces. The flag marks where qcodex is writing. Stop ends live editing.':
         'Use Stop to pause desktop actions, or ask qcodex to switch editors.'));
     }else{
       const choices=api.choices(true);

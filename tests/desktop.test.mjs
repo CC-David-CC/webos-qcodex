@@ -22,6 +22,28 @@ function fixture(app='wordcraft') {
   return {api,calls,ctl,req:(...args)=>desktopRequest(api,args,ctl.signal)};
 }
 
+test('WordCraft returns a fresh draft and retires the old cursor without repeating the edit',async()=>{
+  const lifetime=new AbortController(), calls=[];
+  let link='7-start';
+  const api={
+    state:()=>({linked:{app:'wordcraft',link,separateCursor:true}}),
+    run:(seen,id,args)=>{
+      calls.push([seen,id,args]);
+      if(id==='read-document')return {text:'Human words',truncated:false};
+      link='7-fresh';
+      return {link,status:'document-changed',applied:false,current:{text:'Human words'}};
+    }
+  };
+  const send=(...args)=>desktopRequest(api,args,lifetime.signal);
+  const changed=await send('insert','7-start','end');
+  assert.equal(changed.applied,false);
+  assert.equal(changed.current.text,'Human words');
+  await assert.rejects(send('insert','7-start','end'),/exact link/);
+  assert.equal((await send('read',changed.link)).text,'Human words');
+  assert.deepEqual(calls.map(([key,id])=>[key,id]),[['7-start','insert-text'],['7-fresh','read-document']]);
+  assert.match(desktopShell().at(-1),/document-changed.*preserve human changes/i);
+});
+
 test('guide belongs to the disposable guest, including for chats launched below /workspace',()=>{
   const args=desktopShell();
   assert.match(args[3],/\/opt\/webos-qcodex-home\/config\.toml/);
