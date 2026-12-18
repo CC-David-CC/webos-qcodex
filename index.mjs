@@ -275,8 +275,7 @@ export function mount(host) {
   host.onDispose(stop);
   function send(bytes) {
     if (!valid() || closing || !pty || input.state !== 'ready') return;
-    if (bytes==='\x03'||bytes==='\x1b'||bytes instanceof Uint8Array&&bytes.length===1&&[3,27].includes(bytes[0]))
-      desktop?.interrupt();
+    // Terminal shortcuts belong to the foreground program. Only explicit desktop controls pause the editor.
     void pty.write(bytes).catch(() => { if (valid()) state('ready','Input could not be sent. Check the terminal.'); });
   }
   function attach() {
@@ -329,14 +328,15 @@ export function mount(host) {
       }});
       const command = webosCommand({files:ctx.files,run,valid:()=>valid()&&!closing,lifetime:turns.signal,model:desktop?.model,
         progress:message=>{ if (valid() && !closing) state('ready',message); },mark,bill:receipt});
+      const exitId=crypto.randomUUID();
       vm = await createKernel({
         distro:new URL('linux.erofs',base),worker:true,cpus:1,signal,
         mounts:{'/workspace':device,'/opt/webos-qcodex-home/sessions':history.device},
         commands:{webos_responses:command,webos_resume:resumeCommand({history,valid}),
-          ...(desktop?{webos:desktopCommand(desktop,valid,turns.signal)}:{})},
+          ...(desktop?{webos:desktopCommand(desktop,valid,turns.signal,exitId)}:{})},
       });
       if (!valid() || closing) { vm.stop(); return; }
-      pty = await vm.spawn('/bin/bash',desktop?desktopShell():['--noprofile','--norc','-i'],{
+      pty = await vm.spawn('/bin/bash',desktop?desktopShell(exitId):['--noprofile','--norc','-i'],{
         cols:session.cols,rows:session.rows,cwd:'/workspace',signal,
         env:{TERM:'xterm-256color',LANG:'C.UTF-8',PS1:'\\w $ ',PATH:'/usr/local/bin:/usr/bin:/bin:/run/kw/bin'},
       });

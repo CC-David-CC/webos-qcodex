@@ -85,19 +85,19 @@ test('WordCraft shortcuts run one native operation on the linked document',async
   assert.equal(sheet.calls.length,1);
 });
 
-test('automatic desktop access can release only the current link without stopping',async()=>{
+test('only the user can end the editor link',async()=>{
   const {req,calls}=fixture();
   const help=await req('help');
-  assert.match(help,/webos release LINK/);
+  assert.doesNotMatch(help,/webos (release|stop)/);
   assert.doesNotMatch(help,/Ask to (open|link)/);
   const {link}=await req('use','2');
   await assert.rejects(req('release','old'));
   await assert.rejects(req('release',link,'extra'));
   assert.equal(calls.length,1);
-  assert.match(await req('release',link),/stays open/);
-  assert.deepEqual(calls.at(-1),['release',link]);
-  await assert.rejects(req('read',link));
-  assert.equal(calls.length,2);
+  await assert.rejects(req('release',link),/Only the user/);
+  await assert.rejects(req('stop'),/Only the user/);
+  assert.equal((await req('windows')).linked.link,link);
+  assert.equal(calls.length,1);
 });
 
 test('app discovery, automatic launches and an exact choice of window',async()=>{
@@ -124,8 +124,8 @@ test('app discovery, automatic launches and an exact choice of window',async()=>
     [link,'move-cursor',{position:'start'},ctl.signal],
     [link,'word-history',{direction:'undo'},ctl.signal],
   ]);
-  await req('stop');
-  await assert.rejects(req('read',link));
+  await assert.rejects(req('stop'));
+  assert.equal((await req('windows')).linked.link,link);
   assert.equal(calls.length,6);
 });
 
@@ -196,4 +196,21 @@ test('the VM receives bounded text, no terminal control codes and no late result
   assert.equal(await send(command),1);
   assert.equal(chunks.length,0);
   assert.equal(stdout.locked,false);
+});
+
+test('only the running shell exit marker releases its current editor',async()=>{
+  const {api,req,calls,ctl}=fixture();
+  const {link}=await req('use','2');
+  const id='25fd3d1b-308d-4103-9c23-5138b87c6964';
+  assert.throws(()=>desktopShell('x; echo bad'));
+  assert.ok(desktopShell(id)[3].includes('webos '+id));
+  const send=desktopCommand(api,()=>true,ctl.signal,id);
+  const exec=args=>send({args,stdout:new WritableStream(),signal:ctl.signal});
+  for (const arg of ['stop','release','exit','/exit',id+'x']) {
+    assert.equal(await exec([arg]),1);
+    assert.equal(api.state().linked.link,link);
+  }
+  assert.equal(await exec([id]),0);
+  assert.equal(api.state().linked,null);
+  assert.deepEqual(calls.at(-1),['release',link]);
 });

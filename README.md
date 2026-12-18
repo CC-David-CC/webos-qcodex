@@ -29,7 +29,7 @@ When you see the Bash prompt ending in `$`, try typing `cd Doc` and press **Tab*
 
 - **Up** recalls the previous shell command. **Left** and **Right** move through it.
 - **Ctrl+A** and **Ctrl+E** go to the start and end of the command. **Ctrl+W** removes the previous word and **Ctrl+U** clears back to the start.
-- **Ctrl+C** interrupts the running command. Select text and right-click **Copy** to copy it.
+- **Ctrl+C** interrupts the running command or clears the current prompt. **Esc** dismisses menus or returns to the prompt. Both keep the editor linked. Use **Stop** to pause desktop actions. Select text and right-click **Copy** to copy it.
 - Run `qcodex` to start the assistant in that folder. On a fresh start, Linux can still be loading the program when its first screen appears. Give it a few seconds if your first letters take a moment to show up. Check the line before pressing **Enter**. Type `/quit` to return to Bash.
 
 You can type the next shell command while a listing scrolls. The shell runs it when the previous command finishes. If a program asks for input, it can read those keys itself. Linux also controls whether your typing appears, so a password prompt can stay blank.
@@ -57,7 +57,7 @@ Find WordCraft in WebOS. Open a new WordCraft window, write "A picnic by the lak
 1. Ask qcodex to open the app. It links one editor automatically. A new window can take a while to start. Wait for the result before asking again.
 2. If two documents are open, name the exact file or window. **Apps** also lets you open a program yourself or choose **Edit together** beside one document. qcodex shows the linked editor and file above the terminal.
 3. Watch the changes in the editor. **Undo** and **Redo** use that editor's history. **View** takes you to the editor. On a phone, use **Back to qcodex** to return.
-4. **Stop** disconnects the editor. To pause before linking a window, choose **Apps**, then **Pause desktop actions**. Only you can restart desktop access with **Allow requests**. Shell commands can still use Files until you end the terminal session.
+4. Click **×** on the link bar or type `/exit` in qcodex to disconnect the editor. To pause before linking a window, choose **Apps**, then **Pause desktop actions**. Only you can restart desktop access with **Allow requests**. Shell commands can still use Files until you end the terminal session.
 5. Check the result in the editor. Save a new document there and verify it in Files. An open draft can be unsaved. GridCraft can AutoSave an existing workbook.
 
 The menu lists launchable WebOS apps. WordCraft, GridCraft, CADCraft and PdfCraft offer live editing here. Each app has specific controls. You can also open a saved .docx, .xlsx, .dxf or .pdf from Files. If a call stops halfway through, check what already changed before continuing.
@@ -78,7 +78,7 @@ If you type before a planned edit lands, WordCraft rejects the out-of-date edit.
 
 Press **Ctrl+S** in WordCraft. Wait for the saved message before closing. You can open the file from **Files** to check it again. A completed goal can still leave edits in an unsaved draft. Saving a new document under a name or using **Save As** changes the target. Link the saved document again to keep editing.
 
-Leave both windows open. **Stop**, switching qcodex conversations, changing the linked file, minimizing a window or leaving the browser tab can end the link. If a goal has already stalled, check the document, choose **Allow requests** if shown, then use `/goal resume` in qcodex. Only resume if you still want the work. Other editors still pause live editing when you take over.
+Leave both windows open. Closing the link, switching qcodex conversations, changing the linked file, minimizing a window or leaving the browser tab can end the link. If a goal has already stalled, check the document, choose **Allow requests** if shown, then use `/goal resume` in qcodex. Only resume if you still want the work. Other editors still pause live editing when you take over.
 
 ### Add a paragraph after formatting
 
@@ -114,10 +114,9 @@ webos move-cursor LINK end
 webos read LINK
 webos undo LINK
 webos redo LINK
-webos stop
 ```
 
-Use `webos release LINK` instead of `webos stop` when you want to switch editors without pausing desktop access. This leaves the window open. List the windows again or open the next app to get its number.
+Only the user closes the editor link. Esc and Ctrl+C go to the terminal. After closing the link with ×, choose **Allow requests** when you want to link another editor.
 
 For WordCraft, use the new link when a response includes one. A `document-changed` result means the pending step made no edit. Read `current.text` or run `webos read NEW_LINK`, then plan a fresh step. Select a unique phrase again before replacing it. Old links cannot write.
 

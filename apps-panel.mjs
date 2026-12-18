@@ -24,8 +24,9 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
   const redo=button('Redo',event=>perform(()=>api.history('redo',event)));
   undo.title='Undo the last change by you or qcodex';
   redo.title='Redo the last change';
-  const stop=button('Stop',()=>api.stop(),'qcodex-stop');
-  stop.title='Stop desktop actions. Bash and Files stay connected.';
+  const stop=button('×',()=>api.stop(),'qcodex-stop');
+  stop.setAttribute('aria-label','Close editor link');
+  stop.title='Close editor link and pause desktop actions. Bash and Files stay connected.';
   const allow=button('Allow requests',event=>api.resume(event));
   strip.append(info,view,undo,redo,stop,allow);
   strip.hidden=true;
@@ -115,8 +116,8 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
     windows.replaceChildren();
     if(linked||paused){
       windows.append(make('p','',paused?'Choose Allow requests to use apps again.':
-        linked?.separateCursor?'You can type and switch workspaces. The flag marks where qcodex is writing. Stop ends live editing.':
-        'Use Stop to pause desktop actions, or ask qcodex to switch editors.'));
+        linked?.separateCursor?'You can type and switch workspaces. The flag marks where qcodex is writing. Use × to close the link.':
+        'Use × to close the link before changing editors.'));
     }else{
       const choices=api.choices(true);
       if(choices.length)windows.append(make('h4','','Open documents'));
