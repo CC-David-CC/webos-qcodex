@@ -1,3 +1,4 @@
+import {warmTerminal} from './warm.mjs';
 import {mount as mountTerminal} from '../terminal/index.mjs';
 import {projectFs} from './project.mjs';
 import {MODEL, webosCommand} from './bridge.mjs';
@@ -16,7 +17,7 @@ export function mount(host) {
   const root = make('section','window-content qcodex');
   const intro = make('div','qcodex-intro');
   const title = make('h2','','qcodex');
-  const description = make('p','','Open Bash in this browser. Type qcodex to start or qcodex resume to continue a chat. The first start can download over 100 MB and take a minute or more. Your browser can reuse these downloads.');
+  const description = make('p','','Open Bash in this browser. Use Bash while qcodex loads. When ready, type qcodex or qcodex resume. The first start can download over 100 MB and take a minute or more. Your browser can reuse these downloads.');
   const status = make('p','qcodex-note');
   status.setAttribute('role','status');
   const button = (label, fn) => {
@@ -35,7 +36,7 @@ export function mount(host) {
   for (const [label,value] of [
     ['Files','All your WebOS Files appear in /workspace. Commands run automatically and can read, replace or delete them.'],
     ['Model',MODEL + ' uses WebOS credits (CC). Replies, chat titles and goal steps can each use credits. Opening Bash is free.'],
-    ['Apps','qcodex can open apps and edit one document at a time without asking. Use Apps to pause desktop actions.'],
+    ['Apps','qcodex can open apps and edit one document at a time without asking. Use × to close an editor link.'],
     ['History','File text, local images and command output may go to the model and be saved in your private chats. Wait for Saved before closing.'],
   ]) details.append(make('dt','',label),make('dd','',value));
   card.append(title,description,details,actions,status);
@@ -261,6 +262,7 @@ export function mount(host) {
     if (closing || signal.aborted) return;
     closing = true;
     turns.abort();
+    python.hidden=loading.hidden=true;
     state('closed','Closing Linux…');
     end.disabled = true;
     let lost = false;
@@ -275,9 +277,47 @@ export function mount(host) {
   host.onDispose(stop);
   function send(bytes) {
     if (!valid() || closing || !pty || input.state !== 'ready') return;
-    // Terminal shortcuts belong to the foreground program. Only explicit desktop controls pause the editor.
+    // Terminal shortcuts belong to the foreground program. They never disconnect the editor.
     void pty.write(bytes).catch(() => { if (valid()) state('ready','Input could not be sent. Check the terminal.'); });
   }
+  const python=make('div','qcodex-loading');
+  const pyText=make('span','','Loading Python…');
+  pyText.setAttribute('role','status');
+  const pyProgress=make('progress','');
+  pyProgress.setAttribute('aria-label','Starting Python');
+  const pyRetry=button('Retry',()=>preparePython());
+  pyRetry.hidden=python.hidden=true;
+  python.append(pyText,pyProgress,pyRetry);
+  async function preparePython(){
+    python.hidden=pyProgress.hidden=false;
+    pyRetry.hidden=true;
+    python.dataset.phase='loading';
+    pyText.textContent='Loading Python…';
+    try{
+      // Isolated mode ignores startup files and the user's workspace.
+      const result=await vm.exec('/usr/bin/python3',['-I','-c','import sys; print(sys.version.split()[0])'],
+        {cwd:'/workspace',signal:turns.signal});
+      if(turns.signal.aborted)return;
+      const version=String(result.stdout).trim();
+      if(result.exitCode!==0||!/^3\.\d+\.\d+$/.test(version))throw Error();
+      python.dataset.phase='ready';
+      pyText.textContent='Python '+version+' ready · Type python3';
+    }catch{
+      if(turns.signal.aborted)return;
+      python.dataset.phase='failed';
+      pyText.textContent='Could not start Python';
+      pyRetry.hidden=false;
+    }finally{pyProgress.hidden=true;}
+  }
+  const loading=make('div','qcodex-loading');
+  const progress=make('progress','');
+  progress.setAttribute('aria-label','Starting qcodex');
+  const stage=make('span','', 'Starting Linux…');
+  stage.setAttribute('role','status');
+  const retry=button('Retry',()=>warm.start());
+  retry.hidden=true;
+  loading.append(stage,progress,retry);
+  let warm,shell;
   function attach() {
     if(host.connectDesktop){
       apps=appsPanel(host,turns.signal,{focus:()=>screen?.terminal.focus(),hideCosts:()=>{
@@ -302,7 +342,7 @@ export function mount(host) {
     screen.dataset.architecture = 'aarch64';
     installSelection(screen,root,host.ui,turns.signal);
     intro.remove();
-    root.append(top,breakdown,terminal.element);
+    root.append(top,breakdown,python,loading,terminal.element);
     if(apps)top.after(apps.strip,apps.panel);
   }
   async function startShell() {
@@ -329,24 +369,40 @@ export function mount(host) {
       const command = webosCommand({files:ctx.files,run,valid:()=>valid()&&!closing,lifetime:turns.signal,model:desktop?.model,
         progress:message=>{ if (valid() && !closing) state('ready',message); },mark,bill:receipt});
       const exitId=crypto.randomUUID();
+      const options=()=>({cols:session.cols,rows:session.rows,cwd:'/workspace',signal,
+        env:{TERM:'xterm-256color',LANG:'C.UTF-8',PS1:'\\w $ ',PATH:'/usr/local/bin:/usr/bin:/bin:/run/kw/bin'}});
+      warm=warmTerminal({
+        signal:turns.signal,
+        spawn:()=>vm.spawn('/usr/local/bin/qcodex',[],options()),
+        display:data=>new Promise(resolve=>renderer.write(data,resolve)),
+        attach:arm=>{pty=arm;arm.resize(session.cols,session.rows);},
+        detach:()=>{pty=shell;shell.resize(session.cols,session.rows);},
+        status:(phase,text)=>{
+          if(phase==='attached')python.hidden=true;
+          loading.dataset.phase=phase;
+          loading.hidden=!text;
+          stage.textContent=text;
+          progress.hidden=phase!=='loading';
+          retry.hidden=phase!=='failed';
+        },
+      });
       vm = await createKernel({
         distro:new URL('linux.erofs',base),worker:true,cpus:1,signal,
         mounts:{'/workspace':device,'/opt/webos-qcodex-home/sessions':history.device},
-        commands:{webos_responses:command,webos_resume:resumeCommand({history,valid}),
+        commands:{['qcodex_gate_'+exitId.replaceAll('-','')]:warm.launch,webos_responses:command,webos_resume:resumeCommand({history,valid}),
           ...(desktop?{webos:desktopCommand(desktop,valid,turns.signal,exitId)}:{})},
       });
       if (!valid() || closing) { vm.stop(); return; }
-      pty = await vm.spawn('/bin/bash',desktop?desktopShell(exitId):['--noprofile','--norc','-i'],{
-        cols:session.cols,rows:session.rows,cwd:'/workspace',signal,
-        env:{TERM:'xterm-256color',LANG:'C.UTF-8',PS1:'\\w $ ',PATH:'/usr/local/bin:/usr/bin:/bin:/run/kw/bin'},
-      });
+      shell=pty=await vm.spawn('/bin/bash',desktopShell(exitId),options());
       guard();
       pty.resize(session.cols,session.rows);
-      state('ready','Type qcodex to start or qcodex resume to continue. All WebOS Files are in /workspace.');
+      state('ready','Bash is ready. WebOS Files are in /workspace.');
       screen.dataset.qcodexReady = 'true';
       screen.terminal.focus();
       const output=terminalOutput(()=>valid()&&!closing&&renderer,turns.signal);
-      await pty.output.pipeTo(output,{signal});
+      void preparePython();
+      void warm.start();
+      await shell.output.pipeTo(output,{signal});
       if (valid()) await finish('Shell exited.');
     } catch {
       if (!same() || signal.aborted || closing) { if (!same()) stop(); return; }

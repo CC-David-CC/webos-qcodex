@@ -136,3 +136,15 @@
   .qcodex-save { flex:1; min-width:80px; order:0; }
   .qcodex-top button { order:2; }
 }
+.qcodex-loading:not([hidden]) {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  padding:5px 10px;
+  background:#29323a;
+  color:#f2f5f8;
+  font-size:13px;
+  flex-wrap:wrap;
+}
+.qcodex-loading progress { flex:1; min-width:60px; height:8px; accent-color:#76e2d8; }
+.qcodex-loading[data-phase="ready"] {color:#8be8dd;}

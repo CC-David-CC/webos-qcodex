@@ -6,7 +6,7 @@ Use the interactive qcodex CLI in a separate ARM64 Linux terminal in your browse
 
 1. Sign in to WebOS. Open **Apps**, then **Programming**, then **qcodex**.
 2. Read the access and cost notice. Choose **Open terminal** to open Bash. Starting qcodex can take a minute or more. WebOS downloads the Linux disk in compressed pieces as they are needed. The browser can keep them between visits and discard them to free space. For a small Linux shell without the assistant, use the original **Terminal (ARM64)**.
-3. In the terminal, run these commands one line at a time.
+3. Python and qcodex start in the background. You can use Bash immediately. Try `ls` or change folders. Run the last line when the qcodex indicator says **Ready**. An early command returns to Bash without queuing a launch. The first plain `qcodex` in `/workspace` uses the prepared terminal. Other folders and saved chats start in their own context and can take extra time.
 
 ```sh
 mkdir -p Documents/project1
@@ -29,7 +29,7 @@ When you see the Bash prompt ending in `$`, try typing `cd Doc` and press **Tab*
 
 - **Up** recalls the previous shell command. **Left** and **Right** move through it.
 - **Ctrl+A** and **Ctrl+E** go to the start and end of the command. **Ctrl+W** removes the previous word and **Ctrl+U** clears back to the start.
-- **Ctrl+C** interrupts the running command or clears the current prompt. **Esc** dismisses menus or returns to the prompt. Both keep the editor linked. Use **Stop** to pause desktop actions. Select text and right-click **Copy** to copy it.
+- **Ctrl+C** interrupts the running command or clears the current prompt. **Esc** dismisses menus or returns to the prompt. Both keep the editor linked. Select text and right-click **Copy** to copy it.
 - Run `qcodex` to start the assistant in that folder. On a fresh start, Linux can still be loading the program when its first screen appears. Give it a few seconds if your first letters take a moment to show up. Check the line before pressing **Enter**. Type `/quit` to return to Bash.
 
 You can type the next shell command while a listing scrolls. The shell runs it when the previous command finishes. If a program asks for input, it can read those keys itself. Linux also controls whether your typing appears, so a password prompt can stay blank.
@@ -57,12 +57,12 @@ Find WordCraft in WebOS. Open a new WordCraft window, write "A picnic by the lak
 1. Ask qcodex to open the app. It links one editor automatically. A new window can take a while to start. Wait for the result before asking again.
 2. If two documents are open, name the exact file or window. **Apps** also lets you open a program yourself or choose **Edit together** beside one document. qcodex shows the linked editor and file above the terminal.
 3. Watch the changes in the editor. **Undo** and **Redo** use that editor's history. **View** takes you to the editor. On a phone, use **Back to qcodex** to return.
-4. Click **×** on the link bar or type `/exit` in qcodex to disconnect the editor. To pause before linking a window, choose **Apps**, then **Pause desktop actions**. Only you can restart desktop access with **Allow requests**. Shell commands can still use Files until you end the terminal session.
+4. Click **×** on the link bar or type `/exit` in qcodex to disconnect the editor. Shell commands can still use Files until you end the terminal session.
 5. Check the result in the editor. Save a new document there and verify it in Files. An open draft can be unsaved. GridCraft can AutoSave an existing workbook.
 
 The menu lists launchable WebOS apps. WordCraft, GridCraft, CADCraft and PdfCraft offer live editing here. Each app has specific controls. You can also open a saved .docx, .xlsx, .dxf or .pdf from Files. If a call stops halfway through, check what already changed before continuing.
 
-A linked document can send text, cell values or drawing details to the model and saved chat. WordCraft text can include hidden writing. Stop if the wrong window is linked. Use a separate account for work you want to keep out of reach of the terminal.
+A linked document can send text, cell values or drawing details to the model and saved chat. WordCraft text can include hidden writing. Click **×** if the wrong window is linked. Use a separate account for work you want to keep out of reach of the terminal.
 
 ### Edit a saved WordCraft file with a goal
 
@@ -78,7 +78,7 @@ If you type before a planned edit lands, WordCraft rejects the out-of-date edit.
 
 Press **Ctrl+S** in WordCraft. Wait for the saved message before closing. You can open the file from **Files** to check it again. A completed goal can still leave edits in an unsaved draft. Saving a new document under a name or using **Save As** changes the target. Link the saved document again to keep editing.
 
-Leave both windows open. Closing the link, switching qcodex conversations, changing the linked file, minimizing a window or leaving the browser tab can end the link. If a goal has already stalled, check the document, choose **Allow requests** if shown, then use `/goal resume` in qcodex. Only resume if you still want the work. Other editors still pause live editing when you take over.
+Keep both windows open. Changing focus, minimizing, switching workspaces or changing browser tabs keeps the editor linked. Browsers can suspend background work. A replaced document, a different conversation or a change of account invalidates the old link. Check an uncertain edit before continuing.
 
 ### Add a paragraph after formatting
 
@@ -94,7 +94,7 @@ Start with one of these requests. Leave qcodex in front while it works.
 
 > Open GridCraft. Put 947 in A1. Read it back and leave the workbook open.
 
-Check the result beside qcodex. **Undo** removes the last change and **Redo** restores it. Click **View** to take over. Save your drawing as a DXF or your workbook as an XLSX in the editor. You can also ask qcodex to leave the first window open and switch to a different editor.
+Check the result beside qcodex. **Undo** removes the last change and **Redo** restores it. Click **View** to show the editor. Save your drawing as a DXF or your workbook as an XLSX in the editor. Use **×** before linking another editor.
 
 CADCraft works in model space. It can draw lines, circles, rectangles and linear dimensions, fit the view, and report the count and up to five topmost objects. A rectangle appears as a closed polyline. This check shares limited 2D geometry. Finish any active drawing command before connecting. CADCraft file operations stay in the editor.
 

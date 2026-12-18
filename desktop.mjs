@@ -10,7 +10,7 @@ const instructions = [
   'If a result gives a new link for the same document, use that link. On document-changed your edit did not run. Review current.text (or webos read NEW_LINK), preserve human changes and continue the goal with a revised step. Select a replacement phrase again. Never blindly repeat an edit.',
   'To format a unique phrase, run webos select-text LINK "phrase" then webos format-selection LINK bold (or italic, underline). Formatting keeps text selected. Before appending ALWAYS run webos move-cursor LINK end, then insert the text with any needed newline. Never replace a selection just to append.',
   "For a new paragraph in WordCraft, use exactly one newline, for example webos insert LINK $'\\nNext line'. Two consecutive newlines leave a blank paragraph. Only add a blank paragraph if requested. Check the breaks when reading back.",
-  'If a preview says "No edit was made", correct the argument or move the cursor before proceeding. If paused or stopped, do not try to reconnect or poll.',
+  'If a preview says "No edit was made", correct the argument or move the cursor before proceeding. Window focus and tab changes do not require permission. Do not ask the user to enable desktop actions. After the user closes a link, do not try to reconnect.',
   'For GridCraft use webos set LINK A1 "value" and webos read LINK A1. For PDF use webos read LINK. webos tools LINK lists all native controls, invoked by webos call LINK ACTION \'{"field":"value"}\'.',
   'For CADCraft (cadcraft) use webos rectangle LINK X1 Y1 X2 Y2, webos line LINK X1 Y1 X2 Y2, webos circle LINK X Y RADIUS or webos dimension LINK X1 Y1 X2 Y2 X Y. Use webos fit LINK to show all shapes, then webos read LINK to verify.',
   'If a command is still running, use write_stdin with empty input on that session to wait for its result. Never repeat a pending command.',
@@ -23,7 +23,12 @@ export function desktopShell(exitId) {
   // Observe the foreground CLI returning to Bash. Never parse typed input.
   if (exitId !== undefined && !/^[0-9a-f-]{36}$/.test(exitId)) throw Error('Invalid shell marker');
   const rc='/opt/webos-qcodex-home/editor.bashrc';
-  const hook='qcodex() { if (( $# )) && [[ $1 != resume ]]; then command qcodex "$@"; return; fi; command qcodex "$@"; local result=$?; /run/kw/bin/webos '+exitId+' >/dev/null; return "$result"; }';
+  const gate='qcodex_gate_'+exitId?.replaceAll('-','');
+  const hook='qcodex() { local mode=normal rc; if (( $# == 0 )) && [[ $PWD == /workspace && -t 0 && -t 1 ]]; then mode=interactive; fi; '+
+    '/run/kw/bin/'+gate+' "$mode"; rc=$?; '+
+    'if (( rc == 0 )); then /run/kw/bin/webos '+exitId+' >/dev/null; return; fi; '+
+    'if (( rc != 76 )); then echo "qcodex is not ready. Check the loading bar and try again. Bash is available." >&2; return 75; fi; '+
+    'if (( $# )) && [[ $1 != resume ]]; then command qcodex "$@"; return; fi; command qcodex "$@"; local result=$?; /run/kw/bin/webos '+exitId+' >/dev/null; return "$result"; }';
   // Arguments are fixed app assets. Never interpolate a path or command from
   // the desktop, a chat or a file into this initial Bash command.
   return ['--noprofile','--norc','-c',[

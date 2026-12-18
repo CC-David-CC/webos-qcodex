@@ -19,16 +19,15 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
   const info=make('div','');
   info.append(location,activity);
   const view=button('View',event=>api.view(event));
-  view.title='Take over in the editor';
+  view.title='Show the linked editor';
   const undo=button('Undo',event=>perform(()=>api.history('undo',event)));
   const redo=button('Redo',event=>perform(()=>api.history('redo',event)));
   undo.title='Undo the last change by you or qcodex';
   redo.title='Redo the last change';
   const stop=button('×',()=>api.stop(),'qcodex-stop');
   stop.setAttribute('aria-label','Close editor link');
-  stop.title='Close editor link and pause desktop actions. Bash and Files stay connected.';
-  const allow=button('Allow requests',event=>api.resume(event));
-  strip.append(info,view,undo,redo,stop,allow);
+  stop.title='Close editor link. Bash and Files stay connected.';
+  strip.append(info,view,undo,redo,stop);
   strip.hidden=true;
 
   const panel=make('section','qcodex-apps');
@@ -37,8 +36,6 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
   const heading=make('div','qcodex-actions');
   heading.append(make('h3','','Apps and documents'),button('Close',()=>hide()));
   const description=make('p','','qcodex can open apps and read or edit one document at a time without asking. Results can go to the model and saved chat. GridCraft AutoSave can save edits.');
-  const pause=button('Pause desktop actions',()=>api.stop(),'qcodex-stop');
-  pause.title='Bash and WebOS Files stay connected.';
   const message=make('p','qcodex-apps-message');
   message.setAttribute('role','status');
   const windows=make('div','qcodex-picker');
@@ -49,7 +46,7 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
   input.autocomplete='off';
   const results=make('div','qcodex-launchers');
   const hint=make('p','','In Bash, type webos help. In qcodex, ask in your own words.');
-  panel.append(heading,description,pause,message,windows,make('h4','','Open an app'),input,results,hint);
+  panel.append(heading,description,message,windows,make('h4','','Open an app'),input,results,hint);
   function hide(restore=true){
     panel.hidden=true;
     toggle.setAttribute('aria-expanded','false');
@@ -85,7 +82,7 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
   }
   function search(){
     const query=input.value.trim().toLowerCase();
-    const {busy,linked,paused}=api.state();
+    const {busy,linked}=api.state();
     const matches=api.catalog().filter(({id,name})=>!query||[id,name].some(x=>x.toLowerCase().includes(query)))
       .sort((a,b)=>Number(b.editor)-Number(a.editor)||a.name.localeCompare(b.name));
     results.replaceChildren();
@@ -94,28 +91,24 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
       const item=button(name,()=>launch(id));
       item.dataset.appId=id;
       if(editor)item.append(make('small','','Live editing'));
-      item.disabled=busy||!!linked||paused;
+      item.disabled=busy||!!linked;
       results.append(item);
     }
   }
   function paint(){
     if(signal.aborted)return;
-    const {linked,busy,paused,notice}=api.state();
-    strip.hidden=!linked&&!paused&&!busy;
-    location.textContent=linked?linked.name+' · '+linked.path:paused?'Desktop actions paused':'Checking desktop…';
+    const {linked,busy,notice}=api.state();
+    strip.hidden=!linked&&!busy;
+    location.textContent=linked?linked.name+' · '+linked.path:'Checking desktop…';
     location.title=linked?'Window '+linked.window+' · '+linked.path:'';
-    view.title=linked?.separateCursor?'Show WordCraft and keep editing together':'Take over in the editor';
+    view.title=linked?.separateCursor?'Show WordCraft and keep editing together':'Show the linked editor';
     activity.textContent=notice;
     view.hidden=undo.hidden=redo.hidden=!linked;
     undo.disabled=redo.disabled=busy;
-    stop.hidden=paused;
-    allow.hidden=!paused;
-    allow.disabled=busy;
     if(panel.hidden)return;
-    pause.hidden=paused||!!linked||busy;
     windows.replaceChildren();
-    if(linked||paused){
-      windows.append(make('p','',paused?'Choose Allow requests to use apps again.':
+    if(linked){
+      windows.append(make('p',''?'Choose Allow requests to use apps again.':
         linked?.separateCursor?'You can type and switch workspaces. The flag marks where qcodex is writing. Use × to close the link.':
         'Use × to close the link before changing editors.'));
     }else{
