@@ -80,6 +80,33 @@ test('commands for different editors never borrow a link or accept unbounded arg
   assert.deepEqual(pdf.calls.at(-1).slice(1,3),['pdf-inspect-pages',{}]);
 });
 
+test('only the linked drawing receives typed numeric CAD commands', async()=>{
+  const {req,calls}=fixture('cadcraft');
+  const {link}=await req('use','2');
+  for (const bad of [['circle',link,'1','2','0'],['circle',link,'1','2','-2'],['line',link,'','1','3','2'],
+      ['rectangle',link,'0','0','0','1'],['dimension',link,'1','2'],['fit','old'],['set',link,'A1','2'],
+      ['line',link,'2','2','3','1e50'],['circle',link,'1','2','1;echo'],['read',link,'A1']]) {
+    await assert.rejects(req(...bad));
+  }
+  assert.equal(calls.length,1);
+  await req('line',link,'-2','.5','3','2');
+  await req('rectangle',link,'0','0','40','20');
+  await req('circle',link,'20','10','5');
+  await req('dimension',link,'0','0','40','0','20','-5');
+  await req('fit',link);
+  await req('read',link);
+  await req('undo',link);
+  await req('redo',link);
+  assert.deepEqual(calls.slice(1).map(row=>row.slice(1,3)),[
+    ['cad-line',{points:[[-2,0.5],[3,2]]}],['cad-rectangle',{p1:[0,0],p2:[40,20]}],
+    ['cad-circle',{center:[20,10],radius:5}],['cad-dimension',{p1:[0,0],p2:[40,0],at:[20,-5]}],
+    ['cad-fit',{}],['cad-inspect',{}],['cad-history',{direction:'undo'}],['cad-history',{direction:'redo'}]
+  ]);
+  const sheet=fixture('gridcraft');
+  await sheet.req('use','2');
+  await assert.rejects(sheet.req('circle',link,'1','1','2'));
+});
+
 test('the VM receives bounded text, no terminal control codes and no late result',async()=>{
   const {api,req,ctl}=fixture();
   const {link}=await req('use','2');

@@ -115,7 +115,7 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
     }else{
       const choices=api.choices();
       if(choices.length)windows.append(make('h4','','Open documents'));
-      else windows.append(make('p','','No documents ready. Open WordCraft, GridCraft or PdfCraft to get started.'));
+      else windows.append(make('p','','No documents ready. Open WordCraft, GridCraft, CADCraft or PdfCraft to get started.'));
       for(const choice of choices){
         const row=make('div','qcodex-choice');
         const name=make('div','');

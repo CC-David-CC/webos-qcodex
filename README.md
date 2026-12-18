@@ -49,7 +49,19 @@ Find WordCraft in WebOS. Open a new WordCraft window, write "A picnic by the lak
 4. **Stop** disconnects the editor. Taking over in the editor also stops live editing. Use **Allow requests**, then choose the document again to restart. You can switch documents this way. Shell commands still have access to Files until you end the terminal session.
 5. Check the result in the editor. Save a new document there and verify it in Files. An open draft can be unsaved. GridCraft can AutoSave an existing workbook.
 
-The menu lists launchable WebOS apps. Only WordCraft, GridCraft and PdfCraft offer live editing here. Try asking for a cell change and a read-back, or the number of pages in an open PDF. Each app supports a specific set of actions. qcodex can also open an existing .docx, .xlsx or .pdf from Files. If a call stops halfway through, check what already changed before continuing.
+The menu lists launchable WebOS apps. WordCraft, GridCraft, CADCraft and PdfCraft offer live editing here. Each app has specific controls. You can also open a saved .docx, .xlsx, .dxf or .pdf from Files. If a call stops halfway through, check what already changed before continuing.
+
+### Try a drawing or spreadsheet
+
+Start with one of these requests. Confirm the app name, then check the window number and allow live editing. Leave qcodex in front while it works.
+
+> Open CADCraft. Draw a rectangle from (0, 0) to (80, 40) and a circle of radius 10 centered at (40, 20). Fit the drawing to the window, check the shapes and leave it open.
+
+> Open GridCraft. Put 947 in A1. Read it back and leave the workbook open.
+
+Check the result beside qcodex. **Undo** removes the last change and **Redo** restores it. Click **View** to take over. Save your drawing as a DXF or your workbook as an XLSX in the editor. To work in a different window, disconnect first and choose the new one under **Apps**.
+
+CADCraft works in model space. It can draw lines, circles, rectangles and linear dimensions, fit the view, and report the count and up to five topmost objects. A rectangle appears as a closed polyline. This check shares limited 2D geometry. Finish any active drawing command before connecting. CADCraft file operations stay in the editor.
 
 ### Try it yourself in Bash
 
