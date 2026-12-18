@@ -65,6 +65,19 @@ class Billing:
                 raise web.HTTPForbidden() from None
             raise web.HTTPServiceUnavailable() from None
 
+    def refused_before_generation(self, owner, retry, request_id):
+        # A busy response alone cannot authorize a retry. Match the exact
+        # attempt to this account and require a settled zero-cost refusal.
+        kid = self.identity(owner)
+        with self.store.transaction() as db:
+            return db.execute("""
+                SELECT r.id FROM webos_inference.request r
+                JOIN webos_qcodex.billing_key b ON r.key_id=b.key_id
+                JOIN webos_inference.meter_order m ON m.request_id=r.id
+                WHERE r.owner=%s AND r.key_id=%s AND r.retry_key=%s AND r.id=%s
+                  AND r.status='tier_busy' AND r.cc=0 AND m.settled_at IS NOT NULL
+                """,(owner,kid,retry,request_id)).fetchone() is not None
+
     def receipt(self, owner, retry, request_id):
         # The authenticated join is authoritative. Never trust a client-reported
         # CC value or total an entire goal when displaying one model request.

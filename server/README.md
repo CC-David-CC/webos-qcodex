@@ -2,7 +2,13 @@
 
 ## Request size and available credit
 
-The CLI can omit `max_output_tokens`. After validating the one-use request, the qcodex relay supplies 8,192 tokens for an ordinary reply or tool step and 512 tokens for the native 36-character title schema. An explicit valid length is preserved. Each step goes through the normal account balance and settlement checks. A goal can make multiple requests.
+For omitted `max_output_tokens`, the signing service passes a read-only statement callback scoped to the signed-in subject. The qcodex relay selects 32,768 or 16,384 tokens with sufficient headroom. It falls back to 8,192 on smaller accounts and when no estimate is available. It uses 512 for the native 36-character title schema. An explicit valid length is preserved. Every call still goes through the normal API authorization, reservation and settlement checks.
+
+The headroom estimate uses a conservative prompt allowance between 12,000 and 400,000 tokens, based on packet bytes. It currently allows 1,250 milliCC per input token and 5,500 per output token. Review the estimate when the tariff changes. Only the API sets prices and bills the user.
+
+For a busy GPU the signed-in relay can wait 2, 4, 8 and 14 seconds before additional admission attempts within a 40-second budget. It requires a 429 with the expected retry delay, a `tier_busy` code and a settled, zero-cost row matching the dedicated account key, request ID and retry key. It reuses the same body, identity and idempotency key. The CC panel shows the final result of this model request. Refused attempts remain separate zero-cost rows in the API ledger. Connection errors, interrupted streams and other failures are final. Public API admission is unchanged.
+
+The guest, browser and server accept up to 128 MiB per encoded request. Validate both the incoming envelope and the attributed API body. The viewer and server limit streamed replies to 32 MiB each. Embedded PNG, JPEG, WebP and GIF images are allowed in user content and paired native `view_image` results. The gateway uses the shared image validator before requesting a key. The relay never downloads image URLs or accepts file IDs. The history limit remains 64 MiB per chat.
 
 Verify the deployed Responses adapter maps this field to `max_tokens`. A 32,768-token fallback can require a larger reserve than an entire new account grant before the model starts. Test an actual goal and title with a new signed-in account. Compare the request limits with the meter orders and the settled charges with the CC panel. A credit refusal must leave no hold, automatic retry or posted charge for that request. Keep the inference rates and worker configuration unchanged.
 
@@ -30,7 +36,7 @@ psql -X -v ON_ERROR_STOP=1 -v runtime="$GATEWAY_INFERENCE_ROLE" -f install.sql
 3. Install the matching private Python package as `webos_qcodex` beside the gateway's `run_development.py`. Keep it out of the static web root. The gateway uses its existing PostgreSQL service and active-session check. It verifies the required database permissions at startup.
 4. For the split deployment, set `WEBOS_INFERENCE_ACCOUNTS_ONLY=1` **only on the signing gateway**. This prevents an extra inference lifecycle from recovering the public API's active requests. The public API process and its workers retain their settings. A combined development server that genuinely owns inference uses the original default.
 5. Provision a stable random 32-byte credential named `qcodex-key` via the signing service's credential manager. Restrict access and include it in the operator's protected recovery plan. Keep it out of the repository, logs, browser, guest image and environment variables. Set `WEBOS_QCODEX=1` only when the private package and schema are ready.
-6. Test the exact staged viewer and service. Verify backup hashes and a rollback that retains account-only mode on the split gateway. Under the shared lock and a quiet window, start the updated gateway before switching both viewer roots. Check sign-in, ordinary Files, both chats, the separate ARM64 launcher, user access and final API receipts. On failure restore the preceding viewer, disable qcodex on the gateway and preserve data.
+6. Test the exact staged viewer and service. Verify backup hashes and a rollback that retains account-only mode on the split gateway. Under the shared lock and a quiet window, start the updated gateway before switching both viewer roots. Check sign-in, ordinary Files, both chats, the separate ARM64 launcher, user access and final API receipts. On failure restore the preceding viewer and gateway as a pair and preserve data. A rollback to a pre-qcodex deployment also removes the new qcodex route.
 
 A revoked key remains revoked when the user reopens the app. Replacing the service credential without migrating the corresponding verifiers blocks existing managed identities. Preserve the original credential for recovery. Deliberate rotation needs a separate verified migration covering active and revoked identities.
 
@@ -40,6 +46,7 @@ Use the matching WebOS parent checkout, Node 24, Python with the WebOS backend d
 
 ```sh
 node --test apps/qcodex/tests/*.test.mjs
+python3 -B apps/qcodex/tests/selection-browser.py
 (cd apps/qcodex/guest && python3 -B test_transport.py)
 sandbox=$(mktemp -d)
 ln -s "$PWD/apps/qcodex/server" "$sandbox/webos_qcodex"

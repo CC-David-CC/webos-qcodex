@@ -102,7 +102,6 @@ test('reject malformed, oversize, extra and mismatched packets before authorizat
     line(packet({turn:'bogus'})),line(packet({v:null})),
     line(packet({body:{stream:true,store:true,model:MODEL,input:[]}})),
     line(packet({body:{stream:true,store:false,model:'other',input:[]}})),
-    line(packet({body:{stream:true,store:false,model:MODEL,input:['x'.repeat(1<<20)]}})),
   ]) {
     const io=pipes(raw);
     assert.equal(await h.invoke(io),0);
@@ -111,6 +110,24 @@ test('reject malformed, oversize, extra and mismatched packets before authorizat
   assert.equal(await h.invoke(pipes(line(packet()),['unexpected'])),1);
   assert.deepEqual(h.permitted,[]);
   assert.deepEqual(h.receipts,[]);
+});
+test('the browser accepts a large packet, rejects more than 128 MiB before ticket issue',async()=>{
+  const h=host(), p=packet();
+  p.body.input[0].content='a'.repeat(2<<20);
+  const normal=pipes(line(p));
+  assert.equal(await h.invoke(normal),0);
+  assert.equal(normal.lines[0].status,200);
+  assert.equal(h.sent[0].body.byteLength,bytes(line(p)).byteLength);
+  const chunk=bytes('a'.repeat(1<<20));
+  const large=pipes(''), count=128;
+  large.stdin=new ReadableStream({start(c) {
+    for(let n=0;n<count;n++)c.enqueue(chunk);
+    c.enqueue(bytes('\n'));c.close();
+  }});
+  assert.equal(await h.invoke(large),0);
+  assert.equal(large.lines[0].status,413);
+  assert.equal(h.permitted.length,1);
+  assert.equal(h.sent.length,1);
 });
 test('a late authorization cannot dispatch after the user changes session or stops',async()=>{
   for (const event of ['window','account','guest']) {

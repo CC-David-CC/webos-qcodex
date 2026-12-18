@@ -1,6 +1,7 @@
 // The VM has a byte pipe, never a WebOS session, launch ticket or API key.
 export const MODEL = 'qwen4-llm-49-gpu';
-const maxRequest = 1 << 20, maxResponse = 8 << 20;
+const maxRequest = 128 << 20, maxResponse = 32 << 20;
+class RequestTooLarge extends Error {}
 const id = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const uuid = value => typeof value === 'string' && id.test(value);
 const denied = () => new DOMException('The connection has ended.', 'AbortError');
@@ -12,7 +13,7 @@ const messages = {
   402:'There are not enough credits. Check your WebOS balance.',
   403:'The connection expired. Sign in and open qcodex again.',
   409:'This request was already used. Check your previous reply.',
-  413:'The request is too large. Start a shorter conversation.',
+  413:'The request is too large. Try fewer or smaller images or start a shorter conversation.',
   429:'The GPU or account is busy. Try again when ready.',
   503:'The model is unavailable. Check your request history before trying again.',
 };
@@ -34,20 +35,26 @@ function readStream(stream, signal) {
 async function input(stdin, signal) {
   const incoming = readStream(stdin, signal);
   const decoder = new TextDecoder('utf-8', {fatal:true});
-  let text = '', size = 0;
+  const chunks = [];
+  let size = 0;
   try {
     for (;;) {
       const {value,done} = await incoming.read();
       signal.throwIfAborted();
       if (done) break;
       size += value.byteLength;
-      if (size > maxRequest) throw new Error('Large request');
-      text += decoder.decode(value,{stream:true});
+      if (size > maxRequest) throw new RequestTooLarge();
+      if (value.byteLength) chunks.push(value.slice());
     }
-    text += decoder.decode();
   } finally { incoming.close(); }
-  if (!text.endsWith('\n') || text.indexOf('\n') !== text.length-1) throw new Error('Invalid framing');
-  const packet = JSON.parse(text);
+  // Validate and hash the same bytes that will be sent. Avoid keeping a
+  // second encoded copy of a potentially large embedded image.
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const part of chunks) { bytes.set(part,offset); offset += part.length; }
+  chunks.length = 0;
+  if (bytes.at(-1) !== 10 || bytes.indexOf(10) !== size-1) throw new Error('Invalid framing');
+  const packet = JSON.parse(decoder.decode(bytes));
   const body = packet?.body;
   if (packet?.v !== 1 || !uuid(packet.requestId)
       || Object.keys(packet).sort().join(',') !== 'body,requestId,thread,turn,v'
@@ -59,7 +66,7 @@ async function input(stdin, signal) {
   const title = format?.type === 'json_schema' && format.name === 'codex_output_schema' &&
     format.schema?.required?.length === 1 && format.schema.required[0] === 'title' &&
     format.schema?.properties?.title?.maxLength === 36;
-  return {bytes:encoder.encode(text), call:packet.requestId, title};
+  return {bytes, call:packet.requestId, title, thread:packet.thread};
 }
 
 async function digest(bytes) {
@@ -67,7 +74,7 @@ async function digest(bytes) {
     n=>n.toString(16).padStart(2,'0')).join('');
 }
 
-export function webosCommand({files, run, valid, lifetime, progress, mark = () => {}, bill, send = fetch}) {
+export function webosCommand({files, run, valid, lifetime, progress, mark = () => {}, bill, model, send = fetch}) {
   if (!uuid(run)) throw new Error('Could not connect the account.');
   const seen = new Set();
   let busy = false;
@@ -93,6 +100,9 @@ export function webosCommand({files, run, valid, lifetime, progress, mark = () =
       call = item.call;
       if (seen.has(call)) { status = 409; throw new Error(); }
       seen.add(call);
+      // A correlation hint can revoke desktop access. It grants nothing and
+      // is never an identity, billing or authorization input.
+      if (!item.title) model?.(item.thread);
       const hash = await digest(item.bytes);
       check();
       status = 403;
@@ -138,7 +148,8 @@ export function webosCommand({files, run, valid, lifetime, progress, mark = () =
         progress('Connected to ' + MODEL + '.');
         return 0;
       } finally { source.close(); }
-    } catch {
+    } catch (error) {
+      if (error instanceof RequestTooLarge) status = 413;
       if (combined.aborted || !valid()) return 1;
       if (started) {
         progress('Reply interrupted. Check the document and the cost before trying again.');

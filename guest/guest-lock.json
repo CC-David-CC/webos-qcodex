@@ -305,8 +305,8 @@
   "wrapper": {
     "path": "/usr/local/bin/qcodex",
     "mode": "0755",
-    "bytes": 23685,
-    "sha256": "9fe29e3e95c75fd42a3e768d89ad4c23466b5b9d034fafdca02debd40bf42afa"
+    "bytes": 24471,
+    "sha256": "1aef210c8425563d2a9cee0e9a2c98886cb0fb15eb9d8e398e7ea6c7a8c34072"
   },
   "bwrap": {
     "path": "/usr/local/lib/qcodex/runtime/codex-resources/bwrap",
@@ -316,11 +316,11 @@
   },
   "bootstrap": {
     "bytes": 75251712,
-    "sha256": "eddf24dc7efea9df883e38f83a7df300d67153e81b604731bf056cd0774694d2"
+    "sha256": "fc3a066ac2c38a0df4d49affeca0e74656a23018fe6d25d95dce219130a9b27f"
   },
   "disk": {
     "bytes": 362532864,
-    "sha256": "fa9a56e3184773d4374d5868c112b15f3267548fe9fbaa206c41d760f1d74d40"
+    "sha256": "105b78e9080d409563f3795cfc15142bfdb1581e46c9e996113e979e0363e35d"
   },
   "binary": {
     "sha256": "7f3b71a01d51569a59ccc6d397ded5109773cbd97cefcc875a14829a3f2ba29b"

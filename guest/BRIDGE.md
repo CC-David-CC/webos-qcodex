@@ -16,7 +16,7 @@ The launcher watches complete new records in the guest's native `session_index.j
 
 ## Registered command
 
-Register webos_responses in Unkernel. The guest starts /run/kw/bin/webos_responses with no arguments per POST /v1/responses. Read a single UTF-8 JSON line from stdin through EOF, at most 1 MiB including LF. Each stdout line is a separate JSON object terminated by LF. Never log the input.
+Register webos_responses in Unkernel. The guest starts /run/kw/bin/webos_responses with no arguments per POST /v1/responses. Read a single UTF-8 JSON line from stdin through EOF, at most 128 MiB including LF. Each stdout line is a separate JSON object terminated by LF. Never log the input.
 
 ~~~json
 {"v":1,"requestId":"b94ddc44-1d20-4f6d-8804-46b90987c468","thread":null,"turn":null,"body":{"model":"qwen4-llm-49-gpu","input":[{"role":"user","content":"Say hello"}],"stream":true,"store":false}}
@@ -31,7 +31,11 @@ Example transport frames from the synthetic streaming fixture, shown as NDJSON. 
 {"done":true}
 ~~~
 
-The status object may have a requestId UUID. Each data value is standard padded base64 of 1–8192 raw bytes. Send at most 8 MiB of decoded response data in total. Preserve byte order and honor backpressure. On failure before output, use HTTP status 400–599 with data frames for a sanitized JSON error. End with done and exit code 0. Fatal transport failures must close the stream. Disconnects and the 900-second deadline terminate the helper. Wire its AbortSignal to upstream cancellation and enforce deadlines in the host as well.
+The status object may have a requestId UUID. Each data value is standard padded base64 of 1–8192 raw bytes. Send at most 32 MiB of decoded response data in total. Preserve byte order and honor backpressure. On failure before output, use HTTP status 400–599 with data frames for a sanitized JSON error. End with done and exit code 0. Fatal transport failures must close the stream. Disconnects and the 900-second deadline terminate the helper. Wire its AbortSignal to upstream cancellation and enforce deadlines in the host as well.
+
+## Desktop command
+
+The browser also registers `/run/kw/bin/webos` in this guest. The initial Bash process adds that folder to the native CLI command path and supplies instructions in its disposable home. This registration is exclusive to the signed-in qcodex app. The guest can search the filtered launcher list and request a launch. A separate trusted click binds the exact editor window. An edit must present its current link and pass the editor's own scope, version and foreground checks. Expiration, takeover or a new conversation invalidates the grant. The command never receives a general-purpose host execution interface.
 
 ## Scope and checks
 

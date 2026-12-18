@@ -30,11 +30,11 @@ The viewer serves the native notices, unkernel notices, `guest-lock.json` and `s
 
 ## Disk editions and caching
 
-WebOS keeps the ordinary Terminal (ARM64) image and runtime unchanged. The [parent builder](https://github.com/CC-David-CC/WebOS/blob/webos/qcodex/scripts/build_qcodex.mjs) checks the archive and original browser driver, then adapts the four disk reads in the pinned qcodex worker. `public-disk.mjs` serves just that worker's read-only Linux image. The regular Files, history, terminal, account and model bridges still use their own paths. There is no site-wide fetch hook or offline worker.
+WebOS keeps the ordinary Terminal (ARM64) image and runtime unchanged. The [parent builder](https://github.com/CC-David-CC/WebOS/blob/webos/qcodex-desktop/scripts/build_qcodex.mjs) checks the archive and original browser driver, then adapts the four disk reads in the pinned qcodex worker. `public-disk.mjs` serves just that worker's read-only Linux image. The regular Files, history, terminal, account and model bridges still use their own paths. There is no site-wide fetch hook or offline worker.
 
 The disk SHA-256 selects its directory. The builder compresses independent 512 KiB blocks and emits `parts.json`. Each row gives the compressed SHA-256, compressed size and uncompressed SHA-256. Each file in `parts/` has its compressed digest as its name. The browser requests only needed pieces without credentials, checks both hashes and lengths and retries a bad cache entry once from the origin. A second failure stops the read. A browser without gzip streaming can read and verify original disk ranges instead.
 
-After a disk change rebuild the disk, locks, runtime and viewer together. Never replace any bytes under an existing piece name. Before switching, follow [the WebOS edition checklist](https://github.com/CC-David-CC/WebOS/blob/webos/qcodex/deploy/PUBLIC-APP-CACHE.md). Recheck both a fresh profile and a full browser restart. The prompt, Files write, receipt and resume must work even with an empty or evicted cache. A new unkernel version requires reviewing the adapter and updating its pinned input hash.
+After a disk change rebuild the disk, locks, runtime and viewer together. Never replace any bytes under an existing piece name. Before switching, follow [the WebOS edition checklist](https://github.com/CC-David-CC/WebOS/blob/webos/qcodex-desktop/deploy/PUBLIC-APP-CACHE.md). Recheck both a fresh profile and a full browser restart. The prompt, Files write, receipt and resume must work even with an empty or evicted cache. A new unkernel version requires reviewing the adapter and updating its pinned input hash.
 
 ## Runtime layout
 

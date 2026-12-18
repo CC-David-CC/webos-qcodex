@@ -66,9 +66,21 @@ class Transport(unittest.TestCase):
         for h in ['Host','Authorization','Origin','Content-Type','Cookie','Transfer-Encoding','Content-Encoding','Expect']:
             self.assertEqual(self.send(headers={h:'denied'})[0],403)
         for body in [dict(request,stream=False),dict(request,store=0),dict(request,model='other'),
-                     dict(request,url='https://invalid.test/'),b'{}',b'{"x":1,"x":2}', b'\xff',
-                     dict(request,input=['x'*(module['MAX_REQUEST']-120)])]:
+                     dict(request,url='https://invalid.test/'),b'{}',b'{"x":1,"x":2}', b'\xff']:
             self.assertEqual(self.send(body)[0],400)
+        self.assertFalse(self.calls)
+
+    def test_limits_include_the_wire_envelope(self):
+        self.assertEqual(module['MAX_REQUEST'],128 << 20)
+        self.assertEqual(module['MAX_RESPONSE'],32 << 20)
+        body = dict(request,input=['a'*(2 << 20)])
+        self.assertEqual(self.send(body)[0],200)
+        size = len(self.calls.pop())
+        with patch.dict(globals_,MAX_REQUEST=size):
+            self.assertEqual(self.send(body)[0],200)
+            self.assertEqual(len(self.calls.pop()),size)
+        with patch.dict(globals_,MAX_REQUEST=size-1):
+            self.assertEqual(self.send(body)[0],413)
         self.assertFalse(self.calls)
 
     def test_headers_and_limits(self):

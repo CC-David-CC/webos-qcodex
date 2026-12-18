@@ -28,7 +28,7 @@
 .qcodex-card dl { display:grid; grid-template-columns:auto 1fr; gap:12px 20px; margin:22px 0; }
 .qcodex-card dt { color:#9ce5d0; font-weight:650; }
 .qcodex-card dd { color:#d0d6de; margin:0; }
-.qcodex-card button, .qcodex-top button, .qcodex-bills button {
+.qcodex-card button, .qcodex-top button, .qcodex-bills button, .qcodex-apps button, .qcodex-live button {
   appearance:none;
   cursor:pointer;
   background:#363942;
@@ -68,7 +68,7 @@
   border-bottom:1px solid #363b43;
 }
 .qcodex-top strong { color:#9ce5d0; font-weight:600; }
-.qcodex-bills {
+.qcodex-bills, .qcodex-apps {
   position:absolute;
   top:min(15%,80px);
   right:8px;
@@ -90,7 +90,38 @@
 .qcodex-save { font-size:12px; color:#c9d4de; flex:1; min-width:80px; overflow-wrap:anywhere; }
 .qcodex-save[data-state=error] { color:#ffb78d; }
 .qcodex-cost { font-variant-numeric:tabular-nums; }
+.qcodex-apps { width:min(405px,100% - 16px); max-height:calc(100% - 94px); padding:14px; overscroll-behavior:contain; }
+.qcodex-apps button:hover, .qcodex-live button:hover { filter:brightness(1.13); }
+.qcodex-apps button:disabled, .qcodex-live button:disabled { opacity:.68; cursor:default; }
+.qcodex-apps :focus-visible, .qcodex-live :focus-visible { outline:2px solid #9ce5d0; outline-offset:2px; }
+.qcodex-apps h3 { font-size:16px; margin:0 auto 0 0; align-self:center; }
+.qcodex-apps h4 { margin:14px 0 8px; font-size:14px; color:#f3f5f7; }
+.qcodex-apps p { font-size:13px; color:#d4dae4; margin:8px 0; }
+.qcodex-apps .qcodex-apps-message { color:#9ce5d0; }
+.qcodex-apps input { box-sizing:border-box; width:100%; padding:8px 10px; border-radius:5px; border:1px solid #707681;
+  background:#1b1d22; color:#fff; font:16px/1.45 system-ui,sans-serif; }
+.qcodex-apps input::placeholder { color:#b4bdca; }
+.qcodex-launchers { display:grid; gap:6px; grid-template-columns:repeat(2,minmax(0,1fr)); margin-top:10px; }
+.qcodex-launchers button { text-align:left; white-space:normal; overflow-wrap:anywhere; min-height:46px; }
+.qcodex-apps small { display:block; color:#c1d2df; font-size:12px; font-weight:400; }
+.qcodex-launchers small { color:#9ce5d0; padding-top:4px; }
+.qcodex-choice { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 0; border-top:1px solid #494f59; }
+.qcodex-choice>div { flex:1 1 135px; overflow-wrap:anywhere; }
+.qcodex-choice button { background:#9ce5d0; color:#102e27; }
+.qcodex-live:not([hidden]) { display:flex; flex:none; align-items:center; flex-wrap:wrap; gap:5px; padding:6px 10px;
+  font:13px/1.4 system-ui,sans-serif; color:#e8edf3; background:#1b322f; border-bottom:1px solid #36514d; }
+.qcodex-live>div { flex:1 1 170px; min-width:0; }
+.qcodex-live strong { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; color:#a5eee0; }
+.qcodex-live .qcodex-stop { color:#ffcdbe; background:#47262a; border-color:#e78b71; }
+.qcodex-copy { position:absolute; z-index:20; padding:4px; background:#272a32; border:1px solid #707783; border-radius:7px; box-shadow:0 5px 18px #0008; }
+.qcodex-copy button { background:transparent; color:#fff; border:0; border-radius:4px; min-width:110px;
+  padding:8px 12px; text-align:left; font:600 14px system-ui,sans-serif; cursor:pointer; }
+.qcodex-copy button:hover,.qcodex-copy button:focus { background:#37564f; outline:1px solid #9ce5d0; }
 @container (max-width:560px) {
+  .qcodex-apps { top:6px; max-height:calc(100% - 12px); }
+  .qcodex-live:not([hidden]) { padding:6px; }
+  .qcodex-apps button,.qcodex-live button { min-height:42px; }
+  .qcodex-live button { flex-grow:1; padding:6px; }
   .qcodex-top { gap:4px 8px; padding:6px; font-size:12px; }
   .qcodex-top button { min-height:42px; padding-inline:9px; }
   .qcodex-top strong { margin-right:auto; }
@@ -100,8 +131,8 @@
   .qcodex-chats .qcodex-actions { flex-basis:100%; }
 }
 @container (max-width:395px) {
-  .qcodex-top strong { flex-basis:47%; }
-  .qcodex-cost { flex:1 0 37%; text-align:center; }
+  .qcodex-top strong { flex-basis:52%; }
+  .qcodex-cost { flex:1 0 auto; text-align:center; }
   .qcodex-save { flex:1; min-width:80px; order:0; }
   .qcodex-top button { order:2; }
 }

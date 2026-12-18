@@ -1,7 +1,10 @@
 """Local-only gateway tests. Both application servers use loopback sockets."""
 import asyncio
+import base64
 import hashlib
+import io
 import json
+import os
 import secrets
 import time
 import unittest
@@ -13,7 +16,8 @@ from uuid import uuid4
 
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
-from webos_qcodex import MODEL, PATH, Qcodex, Billing, decode, identity
+from webos_qcodex import MODEL, PATH, Qcodex, Billing, decode, identity, MAX_BYTES, MAX_STREAM, TITLE_FORMAT
+from PIL import Image
 from test_history_store import private_store
 
 ORIGIN = 'https://test.invalid'
@@ -25,6 +29,13 @@ def packet():
                 body=dict(model=MODEL,stream=True,store=False,input=[{'role':'user','content':'Hello'}]))
 
 
+def picture(fmt='PNG'):
+    buf=io.BytesIO()
+    Image.new('RGB',(12,13),'purple').save(buf,fmt)
+    url='data:image/'+fmt.lower()+';base64,'+base64.b64encode(buf.getvalue()).decode()
+    return {'type':'input_image','image_url':url,'detail':'high'}
+
+
 def enter(broker, owner='alpha', sid='session-one'):
     principal=SimpleNamespace(kind='registered',sub=owner,sid=sid,deadline=time.time()+120)
     def use(op, **fields):
@@ -33,6 +44,67 @@ def enter(broker, owner='alpha', sid='session-one'):
 
 
 class Protocol(unittest.TestCase):
+    def test_reply_headroom_uses_only_the_authenticated_account(self):
+        data=packet()
+        seen=[]
+        def apply(available,**extra):
+            def statement(subject,*,limit):
+                seen.append((subject,limit))
+                return {'available':str(available)}
+            raw=json.dumps(dict(data,body=dict(data['body'],**extra))).encode()
+            return json.loads(decode(raw,data['requestId'],attribution=(run_id(),run_id()),
+                                     statement=statement,owner='alpha'))['max_output_tokens']
+        self.assertEqual(apply(100000),8192)
+        self.assertEqual(apply(135000),16384)
+        self.assertEqual(apply(200000),32768)
+        self.assertEqual(apply(200000,input=['x'*120000]),8192)
+        self.assertEqual(apply(700000,input=['x'*470000]),32768)
+        self.assertEqual(apply('unknown'),8192)
+        self.assertEqual(apply(1000000,max_output_tokens=400),400)
+        self.assertEqual(apply(1000000,text={'format':TITLE_FORMAT}),512)
+        self.assertEqual(seen,[('alpha',1)]*6)
+
+    def test_only_embedded_user_images_and_linked_view_image_results(self):
+        data=packet()
+        def check(*items):
+            data['body']['input']=items
+            return json.loads(decode(json.dumps(data).encode(),data['requestId']))['input']
+        def user(part):
+            return dict(type='message',role='user',content=[part])
+        call=dict(type='function_call',name='view_image',call_id='see',arguments='{}')
+        output=dict(type='function_call_output',call_id='see',output=[picture()])
+        for fmt in ('PNG','JPEG','GIF','WEBP'):
+            img=user(picture(fmt))
+            self.assertEqual(check(img),[img])
+        self.assertEqual(check(call,output),[call,output])
+        for changed in [dict(image_url=value) for value in (
+                'https://images.invalid/p.png','//images.invalid/p','http://localhost/p',
+                'file:///workspace/image.png','blob:https://example.invalid/id','data:image/svg+xml;base64,eA==',
+                'data:image/png;base64,','data:image/png;base64,!!!','data:image/png;base64,Zm9v',
+                picture()['image_url'].replace('png','jpeg'),{'url':picture()['image_url']},None
+            )]+[dict(file_id='reference'),dict(url='https://example.invalid'),dict(detail='bad')]:
+            bad=dict(picture(),**changed)
+            for items in [(user(bad),),(call,dict(output,output=[bad]))]:
+                with self.assertRaises(web.HTTPBadRequest):
+                    check(*items)
+        for items in [(output,),(call,output,output),(call,dict(output,call_id='wrong')),
+                      (dict(call,name='exec_command'),output),(dict(user(picture()),role='assistant'),),
+                      (dict(user(picture()),role='system'),),(picture(),),(user([picture()]),),
+                      (dict(user(picture()),content=[picture()]*65),)]:
+            with self.assertRaises(web.HTTPBadRequest):
+                check(*items)
+
+    def test_enforce_request_ceiling_on_both_sides_of_attribution(self):
+        self.assertEqual((MAX_BYTES,MAX_STREAM),(128<<20,32<<20))
+        data=dict(packet(),thread=None,turn=None)
+        raw=json.dumps(data,separators=(',',':')).encode()
+        with patch('webos_qcodex.MAX_BYTES',len(raw)):
+            decode(raw,data['requestId'])
+            with self.assertRaises(web.HTTPRequestEntityTooLarge):
+                decode(raw+b' ',data['requestId'])
+            with self.assertRaises(web.HTTPRequestEntityTooLarge):
+                decode(raw,data['requestId'],attribution=(run_id(),run_id()))
+
     def test_unspecified_output_uses_a_workable_per_request_default(self):
         data=packet()
         def forwarded(**fields):
@@ -147,10 +219,17 @@ class Proxy(unittest.IsolatedAsyncioTestCase):
         self.cancelled=asyncio.Event()
         self.allow=asyncio.Event()
         self.status=200
+        self.refusals=[]
         self.rid=run_id()
         async def upstream(request):
             self.calls.append((dict(request.headers),await request.json()))
             self.sent.set()
+            if self.refusals:
+                code,rid=self.refusals.pop(0)
+                headers={'Retry-After':'2'}
+                if rid:
+                    headers['X-Request-ID']=rid
+                return web.json_response({'error':{'code':code}},status=429,headers=headers)
             if self.status != 200:
                 return web.Response(status=self.status,text='private upstream detail')
             resp=web.StreamResponse(headers={'Content-Type':'text/event-stream','X-Request-ID':self.rid})
@@ -169,7 +248,7 @@ class Proxy(unittest.IsolatedAsyncioTestCase):
                 raise
             await resp.write(b'data: second\n\n')
             return resp
-        api=web.Application()
+        api=web.Application(client_max_size=MAX_BYTES+1)
         api.router.add_post('/v1/responses',upstream)
         self.remote=TestServer(api)
         await self.remote.start_server()
@@ -187,12 +266,44 @@ class Proxy(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.client.close)
         self.use,self.run=enter(self.broker)
 
-    def issue(self):
-        data=packet()
+    def issue(self,data=None,pad_to=0):
+        data=data or packet()
         self.call=data['requestId']
-        self.raw=json.dumps(data).encode()
+        self.raw=json.dumps(data).encode().ljust(pad_to)
         ticket=self.use('authorize',run=self.run,call=self.call,digest=hashlib.sha256(self.raw).hexdigest())['ticket']
         return {'Origin':ORIGIN,'Content-Type':'application/json','X-WebOS-Qcodex':ticket}
+
+    async def test_remote_images_never_reach_billing_or_the_provider(self):
+        data=packet()
+        data['body']['input'][0]['content']=[dict(picture(),image_url='https://images.invalid/photo')]
+        with patch.object(self.broker.billing,'credential') as key:
+            headers=self.issue(data)
+            response=await self.client.post(PATH,data=self.raw,headers=headers)
+            self.assertEqual(response.status,400)
+            key.assert_not_called()
+        self.assertFalse(self.calls)
+        self.assertEqual(self.use('receipt',run=self.run,call=self.call)['cc'],0)
+
+    async def test_embedded_image_and_scoped_reply_budget_traverse_the_relay(self):
+        data=packet()
+        data['body']['input'][0]['content']=[picture()]
+        self.broker.statement=lambda sub,**kw:{'available':'900000' if sub=='alpha' else '0'}
+        headers=self.issue(data)
+        self.allow.set()
+        resp=await self.client.post(PATH,data=self.raw,headers=headers)
+        self.assertEqual(resp.status,200)
+        await resp.read()
+        self.assertEqual(self.calls[0][1]['input'],data['body']['input'])
+        self.assertEqual(self.calls[0][1]['max_output_tokens'],32768)
+
+    @unittest.skipUnless(os.getenv('QCODEX_TEST_LARGE')=='1','opt in to the 128 MiB boundary test')
+    async def test_full_request_limit_at_loopback(self):
+        self.allow.set()
+        headers=self.issue(pad_to=MAX_BYTES)
+        resp=await self.client.post(PATH,data=self.raw,headers=headers)
+        self.assertEqual(resp.status,200)
+        await resp.read()
+        self.assertEqual(len(self.calls),1)
 
     async def test_stream_once_and_settled_receipt(self):
         headers=self.issue()
@@ -244,6 +355,56 @@ class Proxy(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('private',await resp.text())
             self.assertEqual(self.use('receipt',run=self.run,call=self.call),dict(pending=False,cc=0))
         self.assertEqual(len(self.calls),2)
+
+    async def test_waits_only_for_confirmed_unserved_attempts(self):
+        first,second=run_id(),run_id()
+        self.refusals=[('tier_busy',first),('tier_busy',second)]
+        seen=[]
+        def refused(owner,retry,rid):
+            seen.append((owner,retry,str(rid)))
+            return True
+        self.broker.billing.refused_before_generation=refused
+        self.allow.set()
+        with patch('webos_qcodex.BUSY_DELAYS',(.02,.03)):
+            headers=self.issue()
+            resp=await self.client.post(PATH,data=self.raw,headers=headers)
+        self.assertEqual(resp.status,200)
+        await resp.read()
+        self.assertEqual(len(self.calls),3)
+        key=self.calls[0][0]['Idempotency-Key']
+        self.assertEqual(seen,[('alpha',key,first),('alpha',key,second)])
+        for header,body in self.calls:
+            self.assertEqual(header,self.calls[0][0])
+            self.assertEqual(body,self.calls[0][1])
+        self.assertEqual(resp.headers.get('X-Request-ID'),self.rid)
+        self.assertEqual(self.use('receipt',run=self.run,call=self.call),dict(pending=False,cc=14))
+
+    async def test_refusal_is_bounded_and_uncertainty_is_final(self):
+        with patch('webos_qcodex.BUSY_DELAYS',(.01,.01)):
+            for code,rid,proof,expected in [('tier_busy',None,True,1),('account_busy',run_id(),True,1),
+                    ('tier_busy',run_id(),False,1),('tier_busy',run_id(),True,3)]:
+                self.broker.billing.refused_before_generation=lambda *_:proof
+                self.refusals=[(code,rid)]*4
+                headers=self.issue()
+                before=len(self.calls)
+                resp=await self.client.post(PATH,data=self.raw,headers=headers)
+                self.assertEqual(resp.status,429)
+                self.assertEqual(len(self.calls)-before,expected)
+                await resp.read()
+
+    async def test_stop_cancels_a_pending_busy_wait(self):
+        self.refusals=[('tier_busy',run_id())]
+        self.broker.billing.refused_before_generation=lambda *_:True
+        self.allow.set()
+        with patch('webos_qcodex.BUSY_DELAYS',(.25,)):
+            headers=self.issue()
+            client=asyncio.create_task(self.client.post(PATH,data=self.raw,headers=headers))
+            await asyncio.wait_for(self.sent.wait(),3)
+            await asyncio.sleep(.04)
+            self.use('stop',run=self.run)
+            await asyncio.gather(client,return_exceptions=True)
+            await asyncio.sleep(.3)
+        self.assertEqual(len(self.calls),1)
 
     async def test_stop_during_stream(self):
         headers=self.issue()
@@ -340,6 +501,19 @@ class Ledger(unittest.TestCase):
                 db.execute('UPDATE webos_inference.meter_order SET settled_at=now()')
             self.assertEqual(billing.receipt('alpha','test-retry',request_id),{'pending':False,'cc':1})
             self.assertEqual(billing.receipt('beta','test-retry',request_id),{'pending':True})
+            self.assertFalse(billing.refused_before_generation('alpha','test-retry',request_id))
+            refused=uuid4()
+            with store.transaction() as db:
+                db.execute("""INSERT INTO webos_inference.request(id,owner,key_id,model,retry_key,status,input_messages,input_chars,cc)
+                    VALUES(%s,'alpha',%s,%s,'no-slot','tier_busy',1,20,0)""",(refused,kid,MODEL))
+                db.execute('INSERT INTO webos_inference.meter_order VALUES (%s,NULL)',(refused,))
+            self.assertFalse(billing.refused_before_generation('alpha','no-slot',refused))
+            with store.transaction() as db:
+                db.execute('UPDATE webos_inference.meter_order SET settled_at=now() WHERE request_id=%s',(refused,))
+            self.assertTrue(billing.refused_before_generation('alpha','no-slot',refused))
+            self.assertFalse(billing.refused_before_generation('alpha','other',refused))
+            self.assertFalse(billing.refused_before_generation('beta','no-slot',refused))
+            self.assertFalse(billing.refused_before_generation('alpha','no-slot',request_id))
             flat=uuid4()
             with store.transaction() as db:
                 db.execute("""INSERT INTO webos_inference.request(id,owner,key_id,model,retry_key,status,input_messages,input_chars,cc)

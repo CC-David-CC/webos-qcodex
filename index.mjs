@@ -3,6 +3,9 @@ import {projectFs} from './project.mjs';
 import {MODEL, webosCommand} from './bridge.mjs';
 import {resumeCommand} from './resume.mjs';
 import {createHistory} from './history.mjs';
+import {desktopCommand,desktopShell} from './desktop.mjs';
+import {appsPanel} from './apps-panel.mjs';
+import {installSelection} from './selection.mjs';
 import disk from './runtime-lock.json';
 import './style.css';
 
@@ -31,7 +34,8 @@ export function mount(host) {
   for (const [label,value] of [
     ['Files','All your WebOS Files appear in /workspace. Commands run automatically and can read, replace or delete them.'],
     ['Model',MODEL + ' uses WebOS credits (CC). Replies, chat titles and goal steps can each use credits. Opening Bash is free.'],
-    ['History','File contents and output may be sent to the model. Conversations save privately to your account. Wait for Saved before closing.'],
+    ['Apps','Use Apps to open programs or link one editor. You can stop access at any time.'],
+    ['History','File text, local images and command output may go to the model and be saved in your private chats. Wait for Saved before closing.'],
   ]) details.append(make('dt','',label),make('dd','',value));
   card.append(title,description,details,actions,status);
   intro.append(card);
@@ -39,6 +43,7 @@ export function mount(host) {
 
   const life = new AbortController();
   const turns = new AbortController();
+  let desktop,apps;
   const {signal} = life;
   let session, ctx, vm, pty, renderer, terminal, screen, home, history, run, monitor, closing = false;
   const pending = new Set();
@@ -81,6 +86,7 @@ export function mount(host) {
   top.append(label,saved,costs,files,end);
   const receipts = new Map();
   function toggleCosts() {
+    apps?.hide(false);
     breakdown.hidden = !breakdown.hidden;
     costs.setAttribute('aria-expanded',String(!breakdown.hidden));
     if (breakdown.hidden) {
@@ -271,9 +277,18 @@ export function mount(host) {
   host.onDispose(stop);
   function send(bytes) {
     if (!valid() || closing || !pty || input.state !== 'ready') return;
+    if (bytes==='\x03'||bytes==='\x1b'||bytes instanceof Uint8Array&&bytes.length===1&&[3,27].includes(bytes[0]))
+      desktop?.interrupt();
     void pty.write(bytes).catch(() => { if (valid()) state('ready','Input could not be sent. Check the terminal.'); });
   }
   function attach() {
+    if(host.connectDesktop){
+      apps=appsPanel(host,turns.signal,{focus:()=>screen?.terminal.focus(),hideCosts:()=>{
+        if(!breakdown.hidden)toggleCosts();
+      }});
+      desktop=apps.api;
+      files.before(apps.toggle);
+    }
     session = {cols:96,rows:28,inputStatus:()=>input};
     terminal = mountTerminal({...host, terminal:{
       accountHome:()=>true, workspacePath:'/workspace',
@@ -288,8 +303,10 @@ export function mount(host) {
     }});
     screen = terminal.element.querySelector('[data-serial-view]');
     screen.dataset.architecture = 'aarch64';
+    installSelection(screen,root,host.ui,turns.signal);
     intro.remove();
     root.append(top,breakdown,terminal.element);
+    if(apps)top.after(apps.strip,apps.panel);
   }
   async function startShell() {
     if (start.disabled || !valid()) return;
@@ -312,15 +329,16 @@ export function mount(host) {
       const device = projectFs(home,{valid,notifyError:() => {
         if (valid()) host.ui.feedback('Could not save a file. Check for changes in Files.');
       }});
-      const command = webosCommand({files:ctx.files,run,valid:()=>valid()&&!closing,lifetime:turns.signal,
+      const command = webosCommand({files:ctx.files,run,valid:()=>valid()&&!closing,lifetime:turns.signal,model:desktop?.model,
         progress:message=>{ if (valid() && !closing) state('ready',message); },mark,bill:receipt});
       vm = await createKernel({
         distro:new URL('linux.erofs',base),worker:true,cpus:1,signal,
         mounts:{'/workspace':device,'/opt/webos-qcodex-home/sessions':history.device},
-        commands:{webos_responses:command,webos_resume:resumeCommand({history,valid})},
+        commands:{webos_responses:command,webos_resume:resumeCommand({history,valid}),
+          ...(desktop?{webos:desktopCommand(desktop,valid,turns.signal)}:{})},
       });
       if (!valid() || closing) { vm.stop(); return; }
-      pty = await vm.spawn('/bin/bash',['--noprofile','--norc','-i'],{
+      pty = await vm.spawn('/bin/bash',desktop?desktopShell():['--noprofile','--norc','-i'],{
         cols:session.cols,rows:session.rows,cwd:'/workspace',signal,
         env:{TERM:'xterm-256color',LANG:'C.UTF-8',PS1:'\\w $ ',PATH:'/usr/local/bin:/usr/bin:/bin:/run/kw/bin'},
       });

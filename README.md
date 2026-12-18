@@ -31,9 +31,46 @@ qcodex
 
 **Bash is free to open.** The model is `qwen4-llm-49-gpu`. Model requests use the signed-in account's credits. One goal can require multiple requests. qcodex can also ask the model to name a new conversation. That request appears as **Chat title** in the CC breakdown. Reading a file in an assistant task can put its contents into a model request and a saved conversation. Keep secrets out of the terminal and prompts.
 
-The assistant can run programs, read terminal output, check files and run tests. It cannot see your screen or the contents of other windows.
+The assistant can run programs, read terminal output and use files. It can also find WebOS apps and work with a document you link. It cannot see your screen. To copy a few words, drag across the terminal text, right-click the highlight and choose **Copy**. Ctrl+C still interrupts a terminal program.
 
-Before a request starts, the service checks whether your balance covers the input and the longest possible reply for that step. The browser normally requests room for up to 8,192 output tokens per step and 512 for a chat title. This check can exceed the final cost. A rejected request can cost 0 CC even if earlier steps used credits. Check the **CC** panel before retrying.
+The model can use a 400,000-token context. The client starts shortening older context around 320,000 tokens. Each reply has a separate limit. The service normally asks for room for 32,768 output tokens when your balance can cover it. Smaller budgets use 16,384 or 8,192. A chat title normally gets 512. A rejected request can cost 0 CC even if earlier steps used credits. Check the **CC** panel before trying again.
+
+## Work beside a document
+
+Try this at the interactive qcodex prompt.
+
+```text
+Find WordCraft in WebOS. Open a new WordCraft window, write "A picnic by the lake." in the visible document and read it back to check it. Leave the document open.
+```
+
+1. Choose **Open** for the requested app. A window can take a while to start. Avoid asking twice while a command is running.
+2. Check the file and window number before allowing live editing. **Apps** also lets you open a program yourself or choose **Edit together** beside one open document. If two files are open, link the one you want.
+3. Watch the changes in the editor. **Undo** and **Redo** use that editor's history. **View** takes you to the editor. On a phone, use **Back to qcodex** to return.
+4. **Stop** disconnects the editor. Taking over in the editor also stops live editing. Use **Allow requests**, then choose the document again to restart. You can switch documents this way. Shell commands still have access to Files until you end the terminal session.
+5. Check the result in the editor. Save a new document there and verify it in Files. An open draft can be unsaved. GridCraft can AutoSave an existing workbook.
+
+The menu lists launchable WebOS apps. Only WordCraft, GridCraft and PdfCraft offer live editing here. Try asking for a cell change and a read-back, or the number of pages in an open PDF. Each app supports a specific set of actions. qcodex can also open an existing .docx, .xlsx or .pdf from Files. If a call stops halfway through, check what already changed before continuing.
+
+### Try it yourself in Bash
+
+Run `webos help`, `webos apps word` or `webos windows`. To open a file, try `webos open "/workspace/Documents/My notes.docx"`. Use your actual path. For a blank document, use `webos open wordcraft`.
+
+Run `webos use 12` with the window number shown on your screen. After you approve, the terminal prints a short link. Replace LINK below with that value. Each link applies only to the current window and approval.
+
+```sh
+webos tools LINK
+webos insert LINK "A picnic by the lake."
+webos read LINK
+webos undo LINK
+webos redo LINK
+webos stop
+```
+
+## Ask about an image
+
+Save a picture called `card.png` in **Files**, **Documents**. Ask “What words are visible in /workspace/Documents/card.png?” The assistant can send local images to the model automatically. The image and reply can become part of your private chat and use credits. The relay accepts embedded PNG, JPEG, WebP and GIF data. It never follows image links or takes screenshots.
+
+The 128 MiB limit covers one encoded request, including the conversation, tools and image data. Encoding adds about a third to the original image size. Device memory and model limits still apply. Saved history has a separate 64 MiB limit per chat. Try a smaller picture or start a new chat if needed.
 
 ## Stay in control
 

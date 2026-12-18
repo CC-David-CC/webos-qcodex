@@ -24,8 +24,8 @@ RESUME = "/run/kw/bin/webos_resume"
 LAUNCHER = "/usr/local/lib/qcodex/launcher"
 MODEL = "qwen4-llm-49-gpu"
 PLACEHOLDER = "webos-local-placeholder"  # Deliberately public. Never a grant.
-MAX_REQUEST = 1 << 20
-MAX_RESPONSE = 8 << 20
+MAX_REQUEST = 128 << 20
+MAX_RESPONSE = 32 << 20
 MAX_LINE = 11264
 TIMEOUT = 900
 
@@ -73,8 +73,14 @@ def envelope(data, headers):
                              "text", "instructions", "max_output_tokens"})
     packet = dict(v=1, requestId=str(uuid4()), thread=thread,
                   turn=uuid_hint(turn.get("turn_id")) if thread else None, body=body)
-    line = json.dumps(packet, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode() + b"\n"
-    require(len(line) <= MAX_REQUEST)
+    # Stream the serialization into a single buffer. A Files image may be
+    # much larger than the rest of the conversation in this browser VM.
+    line = bytearray()
+    for part in json.JSONEncoder(ensure_ascii=False, separators=(",", ":"), allow_nan=False).iterencode(packet):
+        line.extend(part.encode())
+        if len(line) >= MAX_REQUEST:
+            raise OverflowError
+    line.append(10)
     return line
 
 
@@ -155,10 +161,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         try:
             raw = h["Content-Length"]
-            require(raw.isascii() and raw.isdecimal() and 0 < int(raw) <= MAX_REQUEST)
+            require(raw.isascii() and raw.isdecimal() and 0 < int(raw))
+            if int(raw) > MAX_REQUEST:
+                return self.send_error(413)
             data = self.rfile.read(int(raw))
             require(len(data) == int(raw))
             line = envelope(data, h)
+            del data
+        except (OverflowError, MemoryError):
+            return self.send_error(413)
         except (ValueError, RecursionError, TypeError):
             return self.send_error(400)
         started = False
@@ -477,11 +488,15 @@ def main(args):
   qcodex resume --all       Include conversations from other folders
   qcodex exec 'Say hello'   Run one request
   qcodex --version          Show the launcher and CLI versions
+  webos help                List WebOS app and document commands in Bash
 
 Type cd Documents/project1 before launching to start in that folder.
 Commands run automatically. The whole WebOS Files drive is available at
 /workspace. Commands can read, overwrite or delete your account files.
 Model requests use your account credits, including continued goal work.
+Local images can go to the model and be saved in your private chat.
+Use Apps to link one editor. Stop pauses desktop access.
+Drag to select terminal text, then right-click and choose Copy.
 
 In the interactive terminal, type /model to inspect the configured model.
 Type /goal followed by an objective to start work. Use /goal to check it,
@@ -522,6 +537,7 @@ indicator before closing. Running work ends when you close this app.""")
         argv = native_command(launcher, server.server_port, HOME, args)
         print(f"Loading native qcodex with {MODEL}. Startup can take a minute.\n"
               "Commands run automatically in this browser guest. All WebOS Files are connected.\n"
+              "Local images can go to the model and be saved in your private chat.\n"
               "Model requests use your account credits.", flush=True)
         if saved_name is not None:
             print("Restoring the conversation name…", flush=True)

@@ -8,6 +8,7 @@ import secrets
 import threading
 import time
 from dataclasses import dataclass, field
+from contextlib import asynccontextmanager
 from uuid import UUID, uuid4
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, DummyCookieJar, web
@@ -18,14 +19,16 @@ from .history_store import HistoryStore, HistoryError
 MODEL = 'qwen4-llm-49-gpu'
 ENDPOINT = 'https://api.ksu.codes/v1/responses'
 PATH = '/api/qcodex/responses'
-MAX_BYTES = 1 << 20
-MAX_STREAM = 8 << 20
+MAX_BYTES = 128 << 20
+MAX_STREAM = 32 << 20
 TICKET_LIFETIME = 30
+BUSY_DELAYS = (2,4,8,14)
 IDLE = 86400
 # The API reserves input plus the entire requested reply before starting.
 # Use a per-call default for this browser guest only. A goal can make more
 # calls and a client that specifies a valid output length keeps its choice.
 DEFAULT_OUTPUT_TOKENS = 8192
+MAX_OUTPUT_TOKENS = 32768
 TITLE_OUTPUT_TOKENS = 512
 TITLE_FORMAT = {
     'type': 'json_schema', 'name': 'codex_output_schema', 'strict': True,
@@ -55,17 +58,82 @@ def _unique(pairs):
 
 
 def _local_items(value, depth=0):
-    """Only text and client-executed calls. Never request networked content from a guest."""
+    """Reject remote content, including references hidden in extra fields."""
     require(depth < 40)
     if isinstance(value, list):
         for item in value:
             _local_items(item, depth+1)
     if isinstance(value, dict):
         require(not {'url','image_url','file_url','file_id','server_url','connector_id'} & value.keys())
-        require(value.get('type') not in ('input_image','input_file','item_reference','computer_call',
+        require(value.get('type') not in ('input_image','image_url','input_file','item_reference','computer_call',
                                          'mcp_call','web_search_call','file_search_call'))
         for item in value.values():
             _local_items(item, depth+1)
+
+
+def _local_input(items):
+    """Only direct user attachments and the native local image tool can carry images."""
+    pending = set()
+    count = pixels = 0
+    for item in items:
+        if not isinstance(item,dict):
+            _local_items(item)
+            continue
+        kind, call = item.get('type'), item.get('call_id')
+        field = None
+        if kind in (None,'message') and item.get('role') == 'user':
+            field = 'content'
+        elif kind == 'function_call' and isinstance(call,str) and call:
+            if item.get('name') == 'view_image':
+                pending.add(call)
+            else:
+                pending.discard(call)
+        elif kind == 'function_call_output' and isinstance(call,str) and call in pending:
+            pending.remove(call)
+            field = 'output'
+        if not field or not isinstance(item.get(field),list):
+            _local_items(item)
+            continue
+        _local_items({k:v for k,v in item.items() if k != field})
+        for part in item[field]:
+            if not isinstance(part,dict) or part.get('type') != 'input_image':
+                _local_items(part)
+                continue
+            url = part.get('image_url')
+            require(set(part) <= {'type','image_url','detail'} and isinstance(url,str)
+                    and re.match(r'data:image/(?:png|jpeg|webp|gif);base64,',url)
+                    and part.get('detail','auto') in ('auto','low','high'))
+            count += 1
+            require(count <= 64)
+            # Shared parser checks the base64, declared format, dimensions and
+            # file integrity. It receives only inline data and never a location.
+            from webos_inference.chat_tools import image_pixels
+            from webos_inference.store import InferenceError
+            try:
+                pixels += image_pixels({'url':url,'detail':part.get('detail','auto')})
+            except InferenceError:
+                raise web.HTTPBadRequest(text='Unsupported local image.') from None
+            require(pixels <= 128_000_000)
+
+
+def _reply_limit(statement, owner, size):
+    """Estimate headroom only. The API still prices and authorizes every call."""
+    if statement is None or not owner:
+        return DEFAULT_OUTPUT_TOKENS
+    try:
+        available = int(statement(owner,limit=1)['available'])
+    except Exception:
+        # A balance lookup failure must not change the existing trial default
+        # or retry a potentially billable request.
+        return DEFAULT_OUTPUT_TOKENS
+    # Reserve room for the projected prompt before asking for longer output.
+    # One token per byte is conservative for ordinary text. Image payloads
+    # can be much larger than the entire model context in bytes.
+    prompt = max(12000,min(size,400000))
+    for tokens in (MAX_OUTPUT_TOKENS,16384):
+        if available * 1000 >= prompt * 1250 + tokens * 5500:
+            return tokens
+    return DEFAULT_OUTPUT_TOKENS
 
 
 def _client_tool(tool):
@@ -83,7 +151,9 @@ def _client_tool(tool):
             all(isinstance(t,dict) and t.get('type') in ('function','custom') for t in members))
 
 
-def decode(raw, call, *, attribution=None):
+def decode(raw, call, *, attribution=None, statement=None, owner=None):
+    if len(raw) > MAX_BYTES:
+        raise web.HTTPRequestEntityTooLarge(max_size=MAX_BYTES,actual_size=len(raw))
     try:
         packet = json.loads(raw.decode('utf8'), object_pairs_hook=_unique,
                             parse_constant=lambda _:require(False))
@@ -98,18 +168,23 @@ def decode(raw, call, *, attribution=None):
         tools = body.get('tools',[])
         require(isinstance(tools,list))
         require(all(_client_tool(t) for t in tools))
-        _local_items(body['input'])
+        _local_input(body['input'])
         if 'max_output_tokens' in body:
             limit = body['max_output_tokens']
-            require(type(limit) is int and 1 <= limit <= 32768)
+            require(type(limit) is int and 1 <= limit <= MAX_OUTPUT_TOKENS)
         # Never forward guest HTTP headers, provider choices, IDs or retry policy.
         if attribution:
             thread, turn = attribution
             text = body.get('text')
             title = isinstance(text, dict) and text.get('format') == TITLE_FORMAT
-            body.setdefault('max_output_tokens', TITLE_OUTPUT_TOKENS if title else DEFAULT_OUTPUT_TOKENS)
+            if 'max_output_tokens' not in body:
+                body['max_output_tokens'] = (TITLE_OUTPUT_TOKENS if title else
+                                             _reply_limit(statement,owner,len(raw)))
             body['client_metadata'] = dict(thread_id=thread, turn_id=turn, webos_goal_id=turn)
-        return json.dumps(body, ensure_ascii=False, allow_nan=False, separators=(',',':')).encode()
+        data = json.dumps(body, ensure_ascii=False, allow_nan=False, separators=(',',':')).encode()
+        if len(data) > MAX_BYTES:
+            raise web.HTTPRequestEntityTooLarge(max_size=MAX_BYTES,actual_size=len(data))
+        return data
     except (TypeError,ValueError,RecursionError,UnicodeError):
         raise web.HTTPBadRequest(text='Unsupported qcodex request.') from None
 
@@ -140,10 +215,12 @@ class Session:
 
 
 class Qcodex:
-    def __init__(self, active_session, origin, store, secret):
+    def __init__(self, active_session, origin, store, secret, *, statement=None):
         self.active_session = active_session
         self.origin = origin.rstrip('/')
         self.billing = Billing(store,secret)
+        self.statement = statement
+        self.large_upload = asyncio.Semaphore(1)
         self.history = HistoryStore(store)
         self.lock = threading.Lock()
         self.sessions = {}
@@ -309,7 +386,9 @@ class Qcodex:
                 or request.content_type!='application/json' or 'Content-Encoding' in request.headers
                 or len(request.headers.getall('X-WebOS-Qcodex',[]))!=1):
             raise web.HTTPForbidden()
-        if not 0 < (request.content_length or 0) <= MAX_BYTES:
+        if (request.content_length or 0) > MAX_BYTES:
+            raise web.HTTPRequestEntityTooLarge(max_size=MAX_BYTES,actual_size=request.content_length)
+        if not (request.content_length or 0):
             raise web.HTTPBadRequest()
         with self.lock:
             self._expire()
@@ -339,11 +418,63 @@ class Qcodex:
                     item.no_charge = True
             await asyncio.gather(watcher,return_exceptions=True)
 
+    def _prepare(self, raw, session, item):
+        require(hmac.compare_digest(hashlib.sha256(raw).hexdigest(),item.digest))
+        return decode(raw,item.call_id,attribution=(session.name,item.turn),
+                      statement=self.statement,owner=session.owner)
+
+    async def _read(self, request, session, item):
+        # Content-Length is required and bounded before accepting the ticket.
+        # Don't retain a second copy in request._read_bytes while streaming.
+        try:
+            raw = await request.content.readexactly(request.content_length)
+        except asyncio.IncompleteReadError:
+            raise web.HTTPBadRequest() from None
+        return await asyncio.to_thread(self._prepare,raw,session,item)
+
+    async def _refused(self, response, session, item):
+        if (response.status != 429 or not item.request_id or
+                response.headers.getall('Retry-After',[]) != ['2'] or
+                response.content_type != 'application/json' or
+                not 0 < (response.content_length or 0) <= 4096):
+            return False
+        try:
+            error = (await response.json())['error']
+            if error['code'] != 'tier_busy':
+                return False
+            return await asyncio.to_thread(self.billing.refused_before_generation,
+                                           session.owner,item.retry,item.request_id)
+        except Exception:
+            return False
+
+    @asynccontextmanager
+    async def _attempt(self, client, request, session, item, data, headers):
+        # Public admission stays immediate. Only the signed terminal waits.
+        # Same model, bytes, account, turn and idempotency key throughout.
+        # Never repeat an editor command, interrupted stream or uncertain call.
+        until = time.monotonic()+40
+        for delay in (*BUSY_DELAYS,None):
+            item.started=True
+            async with client.post(ENDPOINT,data=data,headers=headers,allow_redirects=False) as response:
+                rid = response.headers.getall('X-Request-ID',[])
+                item.request_id = UUID(rid[0]) if len(rid)==1 and canonical(rid[0]) else None
+                if (delay is None or time.monotonic()+delay>until or
+                        not await self._refused(response,session,item)):
+                    yield response
+                    return
+            await asyncio.sleep(delay)
+            if not await self._current(request,session):
+                raise web.HTTPForbidden()
+            if time.monotonic()>until:
+                raise web.HTTPTooManyRequests()
+
     async def _relay(self, request, session, item, deadline):
         async with asyncio.timeout_at(asyncio.get_running_loop().time()+max(0,deadline-time.monotonic())):
-            raw = await request.read()
-        require(hmac.compare_digest(hashlib.sha256(raw).hexdigest(),item.digest))
-        data = decode(raw,item.call_id,attribution=(session.name,item.turn))
+            if request.content_length > 4 << 20:
+                async with self.large_upload:
+                    data = await self._read(request,session,item)
+            else:
+                data = await self._read(request,session,item)
         if not await self._current(request,session):
             raise web.HTTPForbidden()
         try:
@@ -359,13 +490,9 @@ class Qcodex:
                    'Accept':'text/event-stream','Idempotency-Key':item.retry,
                    'X-WebOS-QCodex-Thread':session.name,'X-WebOS-QCodex-Turn':item.turn,
                    'X-WebOS-QCodex-Goal':item.turn}
-        async with ClientSession(timeout=ClientTimeout(total=885,connect=15),
+        async with asyncio.timeout(885), ClientSession(timeout=ClientTimeout(total=885,connect=15),
                                  cookie_jar=DummyCookieJar(),trust_env=False) as client:
-            item.started=True
-            async with client.post(ENDPOINT,data=data,headers=headers,allow_redirects=False) as upstream:
-                rid = upstream.headers.get('X-Request-ID')
-                if canonical(rid):
-                    item.request_id = UUID(rid)
+            async with self._attempt(client,request,session,item,data,headers) as upstream:
                 if upstream.status!=200 or upstream.content_type!='text/event-stream':
                     status = upstream.status if upstream.status in (400,401,402,403,409,413,429) else 503
                     if status in (400,401,402,403,409,413,429) and not item.request_id:
