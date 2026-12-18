@@ -319,10 +319,10 @@
     "sha256": "fc3a066ac2c38a0df4d49affeca0e74656a23018fe6d25d95dce219130a9b27f"
   },
   "disk": {
-    "bytes": 362532864,
-    "sha256": "105b78e9080d409563f3795cfc15142bfdb1581e46c9e996113e979e0363e35d"
+    "bytes": 362582016,
+    "sha256": "2ebd29a84773b3e1ae4aa89a68279e1d0b12da40c5e469b4ea8edc96b50dac8e"
   },
   "binary": {
-    "sha256": "7f3b71a01d51569a59ccc6d397ded5109773cbd97cefcc875a14829a3f2ba29b"
+    "sha256": "250a98fd693ba5b6935fa8244da274c4fc8618409e47b910bd8addd79ecd84bf"
   }
 }

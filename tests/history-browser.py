@@ -1,7 +1,9 @@
-"""Boot the pinned browser guest and a synthetic history account without network access."""
+"""Run offline guest history or interactive prompt checks against a local ARM64 build."""
 import argparse
 import hashlib
+import json
 import mimetypes
+import os
 import re
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -12,6 +14,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument('--runtime', type=Path, required=True, help='Guest runtime root with dist/web.mjs')
 parser.add_argument('--disk', type=Path, required=True, help='qcodex EROFS disk with Python')
 parser.add_argument('--resume', type=Path, help='Override resume.mjs for an isolated test')
+parser.add_argument('--composer', action='store_true', help='Type into the interactive CLI with the WebOS xterm')
 options = parser.parse_args()
 here = Path(__file__).resolve().parent
 origin = 'https://guest.invalid'
@@ -19,6 +22,28 @@ assets = {'/': here / 'history-browser.html', '/history.mjs': here.parent / 'his
           '/resume.mjs': options.resume or here.parent / 'resume.mjs',
           '/tests/history-fixture.mjs': here / 'history-fixture.mjs', '/tests/history-guest.py': here / 'history-guest.py',
           '/linux.erofs': options.disk}
+with options.disk.open('rb') as file:
+    digest = hashlib.file_digest(file, 'sha256').hexdigest()
+print('disk', digest)
+disk = '/linux.erofs'
+if (options.runtime / 'parts.json').is_file():
+    parts = json.loads((options.runtime / 'parts.json').read_bytes())
+    assert parts['disk'] == digest
+    prefix = '/assets/qcodex/' + digest + '/'
+    disk = prefix + 'linux.erofs'
+    assets[disk] = options.disk
+    for name, size, _ in parts['parts']:
+        assert re.fullmatch('[a-f0-9]{64}', name)
+        part = options.runtime / 'parts' / name
+        assert part.stat().st_size == size
+        assets[prefix + 'parts/' + name] = part
+if options.composer:
+    app = here.parent
+    builder = app.parents[1] / 'platform/runtime/active-system/tools/app-builder'
+    xterm = Path(os.environ.get('XTERM_ROOT', builder / 'node_modules/@xterm/xterm'))
+    assets.update({'/': here / 'composer-browser.html', '/desktop.mjs': app / 'desktop.mjs',
+                   '/output.mjs': app.parent / 'terminal-arm64/output.mjs',
+                   '/xterm.mjs': xterm / 'lib/xterm.mjs', '/xterm.css': xterm / 'css/xterm.css'})
 errors = []
 
 
@@ -34,7 +59,7 @@ def serve(route):
         return route.fulfill(status=404)
     headers = {'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp'}
     mime = mimetypes.guess_type(file.name)[0] or 'application/octet-stream'
-    if path == '/linux.erofs':
+    if path == disk:
         headers['Accept-Ranges'] = 'bytes'
         bounds = re.fullmatch(r'bytes=(\d+)-(\d*)', request.headers.get('range', ''))
         if bounds:
@@ -48,19 +73,18 @@ def serve(route):
     return route.fulfill(path=file, content_type=mime, headers=headers)
 
 
-with options.disk.open('rb') as file:
-    print('disk', hashlib.file_digest(file, 'sha256').hexdigest())
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(args=['--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND'])
     context = browser.new_context(service_workers='block')
     context.route('**/*', serve)
     context.route_web_socket('**/*', lambda socket: (errors.append('socket'), socket.close()))
     page = context.new_page()
+    page.add_init_script('window.guestDisk = ' + json.dumps(disk))
     page.on('pageerror', lambda err: (print('page error', str(err.stack)), errors.append(str(err))))
     page.on('console', lambda msg: print(msg.type, msg.text.strip()))
     try:
         page.goto(origin)
-        page.wait_for_function('window.result?.done', timeout=180000)
+        page.wait_for_function('window.result?.done', timeout=300000 if options.composer else 180000)
         outcome = page.evaluate('result')
         print(outcome, errors)
         assert outcome['ok'] and not errors

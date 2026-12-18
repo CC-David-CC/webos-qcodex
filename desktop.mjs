@@ -3,9 +3,13 @@
 const instructions = [
   'You are qcodex in the WebOS desktop. For WebOS apps use the shell command webos (absolute path /run/kw/bin/webos).',
   'Apps run outside Linux. Discover them with webos apps [filter], never by looking for Linux packages. Use webos windows to see open supported editors.',
-  'When asked to launch an app use webos open APP_ID. To open a saved file use webos open "/workspace/Documents/Example.docx" (also .xlsx, .pdf or .dxf).',
-  'To work in a visible document use webos windows, then webos use WINDOW_NUMBER for the exact requested window if not already linked. Ask if ambiguous.',
-  'Wait for the person to confirm. Use the returned link exactly. Run one command at a time. For WordCraft use webos insert LINK "text" at the cursor, then webos read LINK to verify. Insert literal text, not markup.',
+  'Launch with webos open APP_ID. For an existing file, find the exact name with ls /workspace/Documents then webos open "/workspace/Documents/Example.docx" (also .xlsx, .pdf or .dxf). Quote paths. Do not create a blank substitute.',
+  'Opening and linking are automatic. Use the window returned by webos open, or webos windows for an existing editor. Run webos use WINDOW_NUMBER for the exact requested window unless already linked. Ask if ambiguous.',
+  'Run commands one at a time with the returned link. To switch editors at the user’s request, webos release LINK disconnects the current editor without closing or saving it.',
+  'For WordCraft use webos insert LINK "text" at the cursor, then webos read LINK to verify. Insert literal text, not markup.',
+  'To format a unique phrase, run webos select-text LINK "phrase" then webos format-selection LINK bold (or italic, underline). Formatting keeps text selected. Before appending ALWAYS run webos move-cursor LINK end, then insert the text with any needed newline. Never replace a selection just to append.',
+  "For a new paragraph in WordCraft, use exactly one newline, for example webos insert LINK $'\\nNext line'. Two consecutive newlines leave a blank paragraph. Only add a blank paragraph if requested. Check the breaks when reading back.",
+  'If a preview says "No edit was made", correct the argument or move the cursor before proceeding. If paused or stopped, do not try to reconnect or poll.',
   'For GridCraft use webos set LINK A1 "value" and webos read LINK A1. For PDF use webos read LINK. webos tools LINK lists all native controls, invoked by webos call LINK ACTION \'{"field":"value"}\'.',
   'For CADCraft (cadcraft) use webos rectangle LINK X1 Y1 X2 Y2, webos line LINK X1 Y1 X2 Y2, webos circle LINK X Y RADIUS or webos dimension LINK X1 Y1 X2 Y2 X Y. Use webos fit LINK to show all shapes, then webos read LINK to verify.',
   'If a command is still running, use write_stdin with empty input on that session to wait for its result. Never repeat a pending command.',
@@ -23,6 +27,10 @@ export function desktopShell() {
     'exec /bin/bash --noprofile --norc -i',
   ].join('\n'),'webos-start',[
     'developer_instructions = '+JSON.stringify(instructions),
+    // xterm explicitly marks pasted text. Treat fast individual keys as
+    // typing so the CLI does not wait for a possible unmarked paste.
+    '[tui]',
+    'disable_paste_burst = true',
     '[shell_environment_policy.set]',
     'PATH = "/usr/local/bin:/usr/bin:/bin:/run/kw/bin"',
   ].join('\n')];
@@ -30,13 +38,17 @@ export function desktopShell() {
 
 const help = [
   'webos apps [name]              Find WebOS apps by name or ID',
-  'webos open APP                 Ask to open an app, such as wordcraft',
+  'webos open APP                 Open an app, such as wordcraft',
   'webos open "/workspace/..."    Open a saved .docx, .xlsx, .pdf or .dxf',
   'webos windows                  List supported editors on this desktop',
-  'webos use WINDOW               Ask to link one open window. Use its number.',
+  'webos use WINDOW               Link the exact number from open or windows',
+  'webos release LINK             Unlink this editor so you can switch apps',
   'webos tools LINK               List native actions and arguments',
   'webos read LINK [A1:B2]        Read text, cells, PDF page details or drawing shapes',
   'webos insert LINK "text"       Insert text at the WordCraft cursor',
+  'webos select-text LINK "text"  Select one unique WordCraft phrase',
+  'webos format-selection LINK bold [on|off]  Use bold, italic or underline',
+  'webos move-cursor LINK end     Go to start or end and clear selection',
   'webos set LINK B2 "value"      Set a GridCraft cell',
   'webos line LINK X1 Y1 X2 Y2    Draw a line in CADCraft',
   'webos rectangle LINK X1 Y1 X2 Y2  Draw using opposite corners',
@@ -46,7 +58,7 @@ const help = [
   'webos undo LINK                Undo one edit. Use redo to restore it.',
   'webos call LINK ACTION \'{}\'    Run an action with a JSON object',
   'webos stop                     Pause desktop actions. Use Apps to allow again.',
-  'Opening a window does not share it. Stop leaves Bash and WebOS Files connected.',
+  'Apps open and link automatically. Stop leaves Bash and WebOS Files connected.',
 ].join('\n');
 
 const failure = message => { throw Error(message); };
@@ -71,12 +83,17 @@ export async function desktopRequest(api,argv,signal) {
   if (command==='stop' && !args.length) { api.stop(); return 'Desktop actions paused. Bash and Files remain connected.'; }
   if (command==='open' && args.length) return api.open(args.join(' '),signal);
   if (command==='use' && args.length===1 && /^\d+$/.test(args[0])) return api.share(args[0],signal);
-  if (!['tools','call','insert','set','read','undo','redo'].includes(command) && !Object.hasOwn(drawing,command))
+  if (!['tools','call','insert','select-text','format-selection','move-cursor','set','read','undo','redo','release'].includes(command) &&
+      !Object.hasOwn(drawing,command))
     failure('Use webos help for commands.');
   const [link,...values] = args;
   const current = api.state().linked;
   if (!current || link!==current.link) failure('Check webos windows. Use the exact link for the current document.');
   const run = (id,data) => api.run(link,id,data,signal);
+  if (command==='release' && !values.length) {
+    api.release(link);
+    return 'Editor disconnected. Its window stays open.';
+  }
   if (command==='tools' && !values.length) return api.tools(link);
   if (command==='call' && values.length===2) {
     let data;
@@ -88,6 +105,16 @@ export async function desktopRequest(api,argv,signal) {
   if ((command==='undo'||command==='redo') && !values.length) return run(history[current.app],{direction:command});
   if (command==='insert' && current.app==='wordcraft' && values.length===1 && values[0] && values[0].length<=1200)
     return run('insert-text',{mode:'at-cursor',text:values[0]});
+  if (current.app==='wordcraft') {
+    if (command==='select-text' && values.length===1 && values[0].trim() &&
+        !/[\r\n]/.test(values[0]) && [...values[0]].length<=160)
+      return run(command,{text:values[0]});
+    if (command==='format-selection' && values.length<=2 && ['bold','italic','underline'].includes(values[0]) &&
+        (values.length===1 || ['on','off'].includes(values[1])))
+      return run(command,{style:values[0],enabled:values[1]!=='off'});
+    if (command==='move-cursor' && values.length===1 && ['start','end'].includes(values[0]))
+      return run(command,{position:values[0]});
+  }
   if (command==='set' && current.app==='gridcraft' && values.length===2)
     return run('grid-set-cell',{cell:values[0],input:values[1]});
   if (current.app==='cadcraft' && Object.hasOwn(drawing,command) && values.length===drawing[command]) {

@@ -1,0 +1,274 @@
+diff --git a/codex-rs/tui/src/app/owned_transcript.rs b/codex-rs/tui/src/app/owned_transcript.rs
+index 88453e3..efe954a 100644
+--- a/codex-rs/tui/src/app/owned_transcript.rs
++++ b/codex-rs/tui/src/app/owned_transcript.rs
+@@ -1278,6 +1278,23 @@ impl App {
+             .map_or(viewport, |area| area.intersection(viewport))
+     }
+
++    // Only an ordinary prompt at the live end of the conversation can
++    // defer screen geometry. Keep the original routing in other views.
++    pub(super) fn can_batch_composer_input(&self, tui: &tui::Tui) -> bool {
++        tui.is_owned_screen()
++            && self.overlay.is_none()
++            && !self.reconnect.offline
++            && !self.backtrack.overlay_preview_active
++            && self.conversation_frame.panel_area().is_none()
++            && self.transcript_view.is_following()
++            && !self.transcript_view.is_detailed()
++            && !self.transcript_view.has_active_interaction()
++            && self.chat_widget.no_modal_or_popup_active()
++            && !self.chat_widget.is_read_only_view()
++            && !self.chat_widget.shortcut_overlay_visible()
++            && !self.key_chord_matcher.is_pending()
++    }
++
+     pub(super) fn refresh_owned_transcript(&mut self, tui: &mut tui::Tui) -> Result<()> {
+         let size = tui.prepare_draw_size()?;
+         let rendered_area = self.render_owned_transcript(tui, size)?;
+@@ -1434,14 +1451,17 @@ impl App {
+                 return Ok(false);
+             }
+         }
+-        // Raw pastes can arrive as thousands of Char/Enter/Tab events. Honor the composer's
+-        // paste batching instead of rendering the entire screen before each buffered key.
+-        // Keys owned by the transcript and non-text keys still need fresh geometry immediately.
++        // Plain composer text does not use transcript geometry. Render it in
++        // the scheduled frame, retaining the existing paste and shortcut rules.
++        let plain_composer_text = matches!(event, TuiEvent::Key(key)
++            if crate::key_hint::is_plain_text_key_event(*key)
++                && !self.keymap.app.select_transcript.is_pressed(*key)
++                && self.can_batch_composer_input(tui));
+         if let TuiEvent::Key(key) = event
+             && key.kind != KeyEventKind::Release
+             // Route this key against the hint it arrived on, before refreshing geometry.
+             && !self.chat_widget.interrupts_acknowledged_steer(*key)
+-            && (!self.chat_widget.is_in_paste_burst()
++            && ((!plain_composer_text && !self.chat_widget.is_in_paste_burst())
+                 || self.transcript_view.is_search_editing()
+                 || self.transcript_view.is_activity_focused()
+                 || self.transcript_view.owns_interaction_key(*key)
+@@ -1540,6 +1560,8 @@ impl App {
+             self.close_transcript_overlay(tui);
+             return Ok(true);
+         }
++        // The active keymap is stable during a single event's binding scan.
++        let mut key_contexts = None;
+         let empty_enter_returns_to_latest = matches!(
+             event,
+             TuiEvent::Key(KeyEvent {
+@@ -1555,7 +1577,9 @@ impl App {
+             && keymap_action_ids().any(|action| {
+                 action.context != KeymapContext::Pager
+                     && !matches!(action.action, "find_transcript" | "focus_activity")
+-                    && self.active_keymap_contexts().contains_action(action)
++                    && key_contexts
++                        .get_or_insert_with(|| self.active_keymap_contexts())
++                        .contains_action(action)
+                     && !(empty_enter_returns_to_latest
+                         && action.context == KeymapContext::Composer
+                         && action.action == "submit")
+diff --git a/codex-rs/tui/src/app/startup.rs b/codex-rs/tui/src/app/startup.rs
+index 7cd825e..7d63879 100644
+--- a/codex-rs/tui/src/app/startup.rs
++++ b/codex-rs/tui/src/app/startup.rs
+@@ -1691,6 +1691,9 @@ See the Codex keymap documentation for supported actions and examples."
+                     cloud_inventory_poll.reset();
+                 }
+                 tui_events.coalesce_divider_drags = app.divider_drag.is_some();
++                tui_events.batch_composer_input = !waiting_for_initial_session_configured
++                    && !app.startup_protected_input_boundary
++                    && app.can_batch_composer_input(tui);
+                 let control = select! {
+                     // Leave the previous frame visible and let other app work run between batches.
+                     Some(transition) = std::future::ready(app.pending_input_drain), if app.pending_input_drain.is_some() => {
+diff --git a/codex-rs/tui/src/tui/event_stream.rs b/codex-rs/tui/src/tui/event_stream.rs
+index dc75552..0c6363e 100644
+--- a/codex-rs/tui/src/tui/event_stream.rs
++++ b/codex-rs/tui/src/tui/event_stream.rs
+@@ -206,6 +206,18 @@ fn is_left_drag(event: &Event) -> bool {
+     matches!(event, Event::Mouse(mouse) if mouse.kind == crossterm::event::MouseEventKind::Drag(crossterm::event::MouseButton::Left))
+ }
+
++// WebOS runs inside a single emulated CPU. A redraw between each pair of
++// keystrokes can make input queue behind the whole screen. Give a short run
++// of already queued printable keys priority, without joining them into paste.
++const MAX_TYPING_RUN: u8 = 16;
++
++fn is_typed_text(key: &crossterm::event::KeyEvent) -> bool {
++    use crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
++    key.kind != KeyEventKind::Release
++        && matches!(key.code, KeyCode::Char(c) if !c.is_control())
++        && (key.modifiers.is_empty() || key.modifiers == KeyModifiers::SHIFT)
++}
++
+ /// TuiEventStream is a struct for reading TUI events (draws and user input).
+ /// Each instance has its own draw subscription (the draw channel is broadcast, so
+ /// multiple receivers are fine), while crossterm input is funneled through a
+@@ -219,6 +231,8 @@ pub struct TuiEventStream<S: EventSource + Default + Unpin = CrosstermEventSourc
+     resume_stream: WatchStream<()>,
+     terminal_focused: Arc<AtomicBool>,
+     poll_draw_first: bool,
++    pub(crate) batch_composer_input: bool,
++    typing_run: u8,
+     pub(crate) dialog_status: crate::terminal_program_status::DialogStatus,
+     pub(crate) coalesce_divider_drags: bool,
+     #[cfg(unix)]
+@@ -242,6 +256,8 @@ impl<S: EventSource + Default + Unpin> TuiEventStream<S> {
+             resume_stream,
+             terminal_focused,
+             poll_draw_first: false,
++            batch_composer_input: false,
++            typing_run: 0,
+             dialog_status: Default::default(),
+             coalesce_divider_drags: false,
+             #[cfg(unix)]
+@@ -398,6 +414,29 @@ impl<S: EventSource + Default + Unpin> TuiEventStream<S> {
+             Event::Mouse(mouse) => Some(TuiEvent::Mouse(mouse)),
+         }
+     }
++
++    // Peek into the existing broker slot. Events stay ordered, including
++    // paste, focus, resize, Enter and Ctrl+C. A pause still drops lookahead.
++    fn queued_text(&self, cx: &mut Context<'_>) -> bool {
++        let mut state = self
++            .broker
++            .state
++            .lock()
++            .unwrap_or_else(std::sync::PoisonError::into_inner);
++        if state.drain_failed || !state.pending_focus.is_empty() {
++            return false;
++        }
++        let BrokerInput {
++            source, lookahead, ..
++        } = &mut *state;
++        let EventBrokerState::Running(events) = source else {
++            return false;
++        };
++        if lookahead.is_pending() {
++            *lookahead = Pin::new(events).poll_next(cx);
++        }
++        matches!(lookahead, Poll::Ready(Some(Ok(Event::Key(key)))) if is_typed_text(key))
++    }
+ }
+
+ impl<S: EventSource + Default + Unpin> Unpin for TuiEventStream<S> {}
+@@ -406,27 +445,35 @@ impl<S: EventSource + Default + Unpin> Stream for TuiEventStream<S> {
+     type Item = TuiEvent;
+
+     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+-        // approximate fairness + no starvation via round-robin.
+-        let draw_first = self.poll_draw_first;
+-        self.poll_draw_first = !self.poll_draw_first;
+-
+-        if draw_first {
+-            if let Poll::Ready(event) = self.poll_draw_event(cx) {
+-                return Poll::Ready(event);
+-            }
+-            if let Poll::Ready(event) = self.poll_crossterm_event(cx) {
+-                return Poll::Ready(event);
+-            }
++        // Keep round-robin scheduling outside a typing run. Give the next
++        // pending draw a turn before crossing an input boundary or the cap.
++        let draw_first = if self.typing_run == 0 {
++            self.poll_draw_first
+         } else {
+-            if let Poll::Ready(event) = self.poll_crossterm_event(cx) {
+-                return Poll::Ready(event);
+-            }
+-            if let Poll::Ready(event) = self.poll_draw_event(cx) {
+-                return Poll::Ready(event);
+-            }
++            !self.batch_composer_input || self.typing_run >= MAX_TYPING_RUN || !self.queued_text(cx)
++        };
++        self.poll_draw_first = !draw_first;
++        let mut event = if draw_first {
++            self.poll_draw_event(cx)
++        } else {
++            self.poll_crossterm_event(cx)
++        };
++        if event.is_pending() {
++            event = if draw_first {
++                self.poll_crossterm_event(cx)
++            } else {
++                self.poll_draw_event(cx)
++            };
+         }
+-
+-        Poll::Pending
++        self.typing_run = match &event {
++            Poll::Ready(Some(TuiEvent::Key(key)))
++                if self.batch_composer_input && is_typed_text(key) =>
++            {
++                self.typing_run.saturating_add(1)
++            }
++            _ => 0,
++        };
++        event
+     }
+ }
+
+@@ -644,6 +691,63 @@ mod tests {
+         }
+     }
+
++    #[tokio::test(flavor = "current_thread")]
++    async fn printable_keys_keep_their_identity_and_draw_at_a_bounded_interval() {
++        let (broker, handle, draw_tx, draw_rx, terminal_focused) = setup();
++        let mut stream = make_stream(broker, draw_rx, terminal_focused);
++        stream.batch_composer_input = true;
++        let keys: Vec<_> = "0123456789abcdefg"
++            .chars()
++            .map(|c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE))
++            .collect();
++        for key in &keys {
++            handle.send(Ok(Event::Key(*key)));
++        }
++        let _ = draw_tx.send(());
++        for (i, expected) in keys.iter().enumerate() {
++            if i == usize::from(MAX_TYPING_RUN) {
++                assert!(matches!(stream.next().await, Some(TuiEvent::Draw)));
++            }
++            assert!(matches!(stream.next().await, Some(TuiEvent::Key(k)) if k == *expected));
++        }
++    }
++
++    #[tokio::test(flavor = "current_thread")]
++    async fn pending_draw_precedes_control_keys_and_paste_keeps_its_boundary() {
++        let (broker, handle, draw_tx, draw_rx, terminal_focused) = setup();
++        let mut stream = make_stream(broker, draw_rx, terminal_focused);
++        stream.batch_composer_input = true;
++        let letter = KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE);
++        let interrupt = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
++        handle.send(Ok(Event::Key(letter)));
++        handle.send(Ok(Event::Key(interrupt)));
++        handle.send(Ok(Event::Paste("a\nb".to_string())));
++        assert!(matches!(stream.next().await, Some(TuiEvent::Key(k)) if k == letter));
++        let _ = draw_tx.send(());
++        assert!(matches!(stream.next().await, Some(TuiEvent::Draw)));
++        assert!(matches!(stream.next().await, Some(TuiEvent::Key(k)) if k == interrupt));
++        assert!(matches!(stream.next().await, Some(TuiEvent::Paste(s)) if s == "a\nb"));
++    }
++
++    #[tokio::test(flavor = "current_thread")]
++    async fn switching_out_of_the_composer_restores_draw_priority() {
++        let (broker, handle, draw_tx, draw_rx, terminal_focused) = setup();
++        let mut stream = make_stream(broker, draw_rx, terminal_focused);
++        let key = KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE);
++        for _ in 0..3 {
++            handle.send(Ok(Event::Key(key)));
++        }
++        stream.batch_composer_input = true;
++        assert!(matches!(stream.next().await, Some(TuiEvent::Key(k)) if k == key));
++        stream.batch_composer_input = false;
++        let _ = draw_tx.send(());
++        assert!(matches!(stream.next().await, Some(TuiEvent::Draw)));
++        let _ = draw_tx.send(());
++        assert!(matches!(stream.next().await, Some(TuiEvent::Key(k)) if k == key));
++        assert!(matches!(stream.next().await, Some(TuiEvent::Draw)));
++        assert!(matches!(stream.next().await, Some(TuiEvent::Key(k)) if k == key));
++    }
++
+     #[tokio::test(flavor = "current_thread")]
+     async fn draw_and_key_events_yield_both() {
+         let (broker, handle, draw_tx, draw_rx, terminal_focused) = setup();

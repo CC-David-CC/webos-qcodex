@@ -35,7 +35,9 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
   panel.setAttribute('aria-label','WebOS apps and documents');
   const heading=make('div','qcodex-actions');
   heading.append(make('h3','','Apps and documents'),button('Close',()=>hide()));
-  const description=make('p','','Open an app, then choose a document to work on together. You decide which window to share.');
+  const description=make('p','','qcodex can open apps and read or edit one document at a time without asking. Results can go to the model and saved chat. GridCraft AutoSave can save edits.');
+  const pause=button('Pause desktop actions',()=>api.stop(),'qcodex-stop');
+  pause.title='Bash and WebOS Files stay connected.';
   const message=make('p','qcodex-apps-message');
   message.setAttribute('role','status');
   const windows=make('div','qcodex-picker');
@@ -46,7 +48,7 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
   input.autocomplete='off';
   const results=make('div','qcodex-launchers');
   const hint=make('p','','In Bash, type webos help. In qcodex, ask in your own words.');
-  panel.append(heading,description,message,windows,make('h4','','Open an app'),input,results,hint);
+  panel.append(heading,description,pause,message,windows,make('h4','','Open an app'),input,results,hint);
   function hide(restore=true){
     panel.hidden=true;
     toggle.setAttribute('aria-expanded','false');
@@ -69,11 +71,11 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
     try{await fn();}
     catch(error){if(!signal.aborted)explain(error);}
   }
-  function launch(id,event){
+  function launch(id){
     if(api.state().busy)return;
     message.textContent='';
     void perform(async()=>{
-      const result=await api.open(id,signal,event);
+      const result=await api.open(id,signal);
       if(signal.aborted)return;
       if(result.editor===false)hide(false);
       else if(result.next)message.textContent='Choose the window above to start live editing.';
@@ -88,7 +90,7 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
     results.replaceChildren();
     if(!matches.length)results.append(make('p','','No matching apps.'));
     for(const {id,name,editor} of matches){
-      const item=button(name,event=>launch(id,event));
+      const item=button(name,()=>launch(id));
       item.dataset.appId=id;
       if(editor)item.append(make('small','','Live editing'));
       item.disabled=busy||!!linked||paused;
@@ -108,12 +110,13 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
     allow.hidden=!paused;
     allow.disabled=busy;
     if(panel.hidden)return;
+    pause.hidden=paused||!!linked||busy;
     windows.replaceChildren();
     if(linked||paused){
       windows.append(make('p','',paused?'Choose Allow requests to use apps again.':
-        'Use Stop to disconnect this document before choosing another app.'));
+        'Use Stop to pause desktop actions, or ask qcodex to switch editors.'));
     }else{
-      const choices=api.choices();
+      const choices=api.choices(true);
       if(choices.length)windows.append(make('h4','','Open documents'));
       else windows.append(make('p','','No documents ready. Open WordCraft, GridCraft, CADCraft or PdfCraft to get started.'));
       for(const choice of choices){
@@ -122,7 +125,7 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
         name.append(make('strong','',choice.path),make('small','',choice.name+' · Window '+choice.window));
         const use=button(choice.busy?'In use':'Edit together',()=>perform(async()=>{
           message.textContent='';
-          await api.share(choice.window,signal);
+          await api.share(choice.window,signal,true);
           hide();
         }));
         use.disabled=busy||choice.busy;
@@ -138,7 +141,7 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
     if(event.key==='Enter'&&event.target===input&&results.querySelectorAll('button').length===1){
       event.preventDefault();
       const item=results.querySelector('button');
-      if(event.isTrusted&&!item.disabled)launch(item.dataset.appId,event);
+      if(event.isTrusted&&!item.disabled)launch(item.dataset.appId);
     }
   });
   input.addEventListener('input',search);

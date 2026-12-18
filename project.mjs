@@ -4,7 +4,7 @@ import {workspaceFs} from '../terminal-arm64/workspace.mjs';
 // current directory. WebOS owns path validation, permission and version checks.
 // Remember reads so an external save cannot be silently lost on a later
 // open-for-write, rename or remove in this VM.
-export function projectFs(home, {valid, changed = () => {}, notifyError}) {
+export function projectFs(home, {valid, signal, changed = () => {}, notifyError}) {
   const revisions = new Map();
   const stale = () => Object.assign(new Error('A file changed outside qcodex. Reopen the app to use its new contents.'), {code:'ESTALE'});
   const check = () => {
@@ -61,7 +61,7 @@ export function projectFs(home, {valid, changed = () => {}, notifyError}) {
       revisions.set(to, revision);
       changed(to);
     },
-  }, {valid, notifyError});
+  }, {valid, signal, notifyError});
   return {
     ...device,
     async create(path) {

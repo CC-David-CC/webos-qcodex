@@ -16,6 +16,7 @@ function fixture(app='wordcraft') {
     },
     tools:()=>['read-document'],
     run:(link,id,args,signal)=>{calls.push([link,id,args,signal]);return {status:'done'};},
+    release:link=>{calls.push(['release',link]);linked=null;},
     stop:()=>{linked=null;},
   };
   return {api,calls,ctl,req:(...args)=>desktopRequest(api,args,ctl.signal)};
@@ -27,10 +28,57 @@ test('guide belongs to the disposable guest, including for chats launched below 
   assert.doesNotMatch(args[3],/\/workspace|\/usr\/local\/bin/);
   assert.match(args.at(-1),/developer_instructions.*webos apps.*webos windows.*webos use/);
   assert.match(args.at(-1),/PATH = ".*:\/run\/kw\/bin"/);
+  assert.ok(args.at(-1).includes('\n[tui]\ndisable_paste_burst = true\n[shell_environment_policy.set]\n'));
+  assert.doesNotMatch(args.at(-1),/wait for the person to confirm/i);
+  assert.match(args.at(-1),/automatic.*webos release.*Formatting keeps text selected.*move-cursor.*do not try to reconnect/);
+  const guide=JSON.parse(args.at(-1).split('\n')[0].split(' = ')[1]);
+  assert.ok(guide.includes("webos insert LINK $'\\nNext line'"));
+  assert.match(guide,/Two consecutive newlines leave a blank paragraph/);
   assert.deepEqual(args,desktopShell());
 });
 
-test('app discovery, explicit launches and a separate choice of window',async()=>{
+test('WordCraft shortcuts run one native operation on the linked document',async()=>{
+  const {req,calls,ctl}=fixture();
+  const {link}=await req('use','2');
+  await req('select-text',link,'Winter plan');
+  await req('format-selection',link,'bold');
+  await req('format-selection',link,'italic','on');
+  await req('format-selection',link,'underline','off');
+  await req('move-cursor',link,'end');
+  assert.deepEqual(calls.slice(1),[
+    [link,'select-text',{text:'Winter plan'},ctl.signal],
+    [link,'format-selection',{style:'bold',enabled:true},ctl.signal],
+    [link,'format-selection',{style:'italic',enabled:true},ctl.signal],
+    [link,'format-selection',{style:'underline',enabled:false},ctl.signal],
+    [link,'move-cursor',{position:'end'},ctl.signal],
+  ]);
+  for (const args of [['select-text',link,'a\nb'],['select-text',link,'x'.repeat(161)],
+    ['format-selection',link,'bold','maybe'],['format-selection',link,'strike'],
+    ['move-cursor',link,'end','extra'],['move-cursor','stale','end']])
+    await assert.rejects(req(...args));
+  assert.equal(calls.length,6);
+  const sheet=fixture('gridcraft');
+  const grid=await sheet.req('use','2');
+  await assert.rejects(sheet.req('select-text',grid.link,'Winter plan'));
+  assert.equal(sheet.calls.length,1);
+});
+
+test('automatic desktop access can release only the current link without stopping',async()=>{
+  const {req,calls}=fixture();
+  const help=await req('help');
+  assert.match(help,/webos release LINK/);
+  assert.doesNotMatch(help,/Ask to (open|link)/);
+  const {link}=await req('use','2');
+  await assert.rejects(req('release','old'));
+  await assert.rejects(req('release',link,'extra'));
+  assert.equal(calls.length,1);
+  assert.match(await req('release',link),/stays open/);
+  assert.deepEqual(calls.at(-1),['release',link]);
+  await assert.rejects(req('read',link));
+  assert.equal(calls.length,2);
+});
+
+test('app discovery, automatic launches and an exact choice of window',async()=>{
   const {req,calls,ctl}=fixture();
   assert.match(await req('apps','woRd'),/WordCraft.*live editing/);
   assert.doesNotMatch(await req('apps','wea'),/WordCraft|live editing/);

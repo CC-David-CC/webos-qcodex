@@ -35,7 +35,9 @@ The status object may have a requestId UUID. Each data value is standard padded 
 
 ## Desktop command
 
-The browser also registers `/run/kw/bin/webos` in this guest. The initial Bash process adds that folder to the native CLI command path and supplies instructions in its disposable home. This registration is exclusive to the signed-in qcodex app. The guest can search the filtered launcher list and request a launch. A separate trusted click binds the exact editor window. An edit must present its current link and pass the editor's own scope, version and foreground checks. Expiration, takeover or a new conversation invalidates the grant. The command never receives a general-purpose host execution interface.
+The browser also registers `/run/kw/bin/webos` in this guest. The initial Bash process adds that folder to the native CLI command path and supplies instructions in its disposable home. This registration is exclusive to the signed-in qcodex app. Desktop actions start enabled. The guest can search the filtered launcher list and open an app. Opening an editor and linking it are separate steps that can both run without a confirmation dialog. Use `webos open` or `webos windows` to identify the exact window, then `webos use NUMBER` to link it. Only one editor can be linked at a time. A user can also choose **Edit together** from **Apps**.
+
+Each edit must present the current link and pass the editor's scope, version and foreground checks. **Stop**, takeover, expiration or a different conversation invalidates the link. `webos release LINK` disconnects it while keeping the window open. The guest can recover from a rejected preview when the host verifies the same document and selection before any edit ran. Uncertain results still stop editing. These commands provide no general-purpose host execution interface. The guest's access to the account's Files is separate.
 
 ## Scope and checks
 

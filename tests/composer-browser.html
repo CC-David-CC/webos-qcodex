@@ -1,0 +1,125 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/xterm.css">
+<div id="screen"></div>
+<script type="module">
+import {Terminal} from '/xterm.mjs';
+import {createKernel} from '/dist/web.mjs';
+import {desktopShell} from '/desktop.mjs';
+import {terminalOutput} from '/output.mjs';
+import {createHistory} from '/history.mjs';
+import {resumeCommand} from '/resume.mjs';
+import {fixture} from '/tests/history-fixture.mjs';
+
+const api = fixture();
+const history = createHistory({...api, valid:()=>true, run:'synthetic-typing'});
+const abort = new AbortController(), {signal} = abort;
+const workspace = {
+  getattr(path) {
+    if (path === '/') return {type:'dir', mode:0o700};
+    throw Object.assign(Error('ENOENT'), {code:'ENOENT'});
+  },
+  readdir() { return []; },
+};
+const terminal = new Terminal({cols:128, rows:28, fontSize:13});
+terminal.open(document.querySelector('#screen'));
+terminal.focus();
+function visible() {
+  const b = terminal.buffer.active;
+  return Array.from({length:terminal.rows}, (_,i)=>b.getLine(b.baseY+i)?.translateToString(true) || '').join('\n');
+}
+const check = (ok, msg) => { if (!ok) throw Error(msg); };
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const type = text => terminal.input(text, true);
+let vm, requests = 0, failure;
+async function until(test, label, timeout = 12000) {
+  const start = performance.now();
+  while (!test(visible())) {
+    if (failure) throw failure;
+    check(performance.now() - start < timeout, 'Timed out at '+label);
+    await wait(12);
+  }
+}
+try {
+  await history.ready;
+  vm = await createKernel({
+    distro:new URL(window.guestDisk, location.href), worker:true, cpus:1, signal,
+    mounts:{'/workspace':workspace, '/opt/webos-qcodex-home/sessions':history.device},
+    commands:{
+      webos_resume:resumeCommand({history, valid:()=>true}),
+      webos_responses:async () => { requests++; return 1; },
+    },
+  });
+  const pty = await vm.spawn('/bin/bash', desktopShell(), {
+    cwd:'/workspace', signal, cols:terminal.cols, rows:terminal.rows,
+    env:{TERM:'xterm-256color', LANG:'C.UTF-8', PATH:'/usr/local/bin:/usr/bin:/bin:/run/kw/bin'},
+  });
+  terminal.onData(data=>{ pty.write(data).catch(error=>{ failure=error; }); });
+  pty.output.pipeTo(terminalOutput(()=>terminal,signal),{signal}).catch(error=>{ failure=error; });
+  const shell = s=>s.trimEnd().endsWith('/workspace $');
+  await until(shell, 'Bash', 35000);
+  type('qcodex\r');
+  await until(s=>s.includes('YOLO mode') && s.includes('qwen4-llm-49-gpu') &&
+    !s.includes('Waiting for startup') && s.includes('/workspace'), 'qcodex startup', 180000);
+  await wait(500);
+  console.log('Interactive qcodex ready');
+  check(terminal.modes.bracketedPasteMode, 'Bracketed paste is off');
+  type('PromptIsReady');
+  await until(s=>s.includes('PromptIsReady'), 'first input');
+  type('\x15');
+  await until(s=>!s.includes('PromptIsReady'), 'clear line');
+
+  // Observe completed xterm parses. A whole screen painted per letter makes
+  // a short burst appear in dozens of prefixes even on a fast computer.
+  const line = 'DisplayQcodexLettersInOrder0123456789ABCDE';
+  let length = 0;
+  const prefixes = [];
+  const start = performance.now();
+  const observer = terminal.onWriteParsed(()=>{
+    const text = visible(), before = length;
+    while (length < line.length && text.includes(line.slice(0,length+1))) length++;
+    if (length > before) prefixes.push(length);
+  });
+  type(line);
+  await until(s=>s.includes(line), 'full line');
+  observer.dispose();
+  const elapsed = Math.round(performance.now()-start);
+  console.log('Typing',line.length,'keys in',elapsed,'ms. Visible prefix lengths',JSON.stringify(prefixes));
+  type('\x1b[D\x7fZ');
+  const corrected = line.slice(0,-2)+'ZE';
+  await until(s=>s.includes(corrected), 'cursor and Backspace');
+  type('\x05\x15');
+  await until(s=>!s.includes('DisplayQcodex'), 'End and Ctrl+U');
+  for (const char of 'Café in Zürich') type(char);
+  await until(s=>s.includes('Café in Zürich'), 'UTF-8');
+  type('\x15');
+  await until(s=>!s.includes('Café'), 'clear UTF-8');
+  terminal.paste('First pasted line\nSecond pasted line');
+  await until(s=>s.includes('First pasted line') && s.includes('Second pasted line'), 'multiline paste');
+  type('\x15');
+  await until(s=>!s.includes('Second pasted line'), 'clear paste');
+  if (visible().includes('First pasted line')) type('\x7f\x15');
+  await until(s=>!s.includes('First pasted line'), 'clear first line');
+  console.log('Correction, Ctrl+U, UTF-8 and bracketed paste passed');
+  for (const char of 'CancelThisDraft') type(char);
+  await until(s=>s.includes('CancelThisDraft'), 'separate keys');
+  type('\x03');
+  await until(s=>!s.includes('CancelThisDraft') && s.includes('YOLO mode'), 'interrupt unsent draft');
+  for (const char of '/go') type(char);
+  await until(s=>s.includes('/goal'), 'goal suggestion');
+  type('\x15');
+  await until(s=>!s.includes('/go'), 'close slash suggestions');
+  console.log('Separate keys, Ctrl+C and goal suggestion passed');
+  for (const char of '/quit\r') type(char);
+  await until(shell, 'return to Bash', 45000);
+  console.log('Fast /quit and Enter returned to Bash');
+  check(requests === 0 && !failure, 'Unexpected model request or terminal failure');
+  check(length === line.length && prefixes.length <= 12, 'Screen redrew between too many letters');
+  window.result = {done:true, ok:true, requests, elapsed, prefixes};
+} catch (error) {
+  window.result = {done:true, ok:false, error:String(error), screen:visible().slice(-600)};
+} finally {
+  abort.abort();
+  vm?.stop();
+  terminal.dispose();
+  await history.close();
+}
+</script>

@@ -1,8 +1,10 @@
 # Qcodex ARM64 guest
 
-The Qcodex app runs its own Linux image in the browser. The image extends the verified Terminal (ARM64) Alpine disk. The original terminal and its guest disk remain unchanged.
+The Qcodex app runs its own Linux image in the browser. The image extends the verified Terminal (ARM64) Alpine disk. The two apps share browser code and keep separate guest disks.
 
 ## Build the guest
+
+For this edition, follow the [native ARM64 build](native/README.md) including its terminal input patch. Verify the CLI against `binary.sha256` in `guest-lock.json` and the finished disk against `disk.sha256`. Keep the original Terminal (ARM64) guest disk as the base.
 
 Use a Linux x86-64 build host with Python 3.12 or newer, Node.js 24, curl and dpkg-deb. The image builder extracts the pinned Ubuntu erofs-utils 1.9.1-1 package in a temporary directory. It requires no system installation. You can pass the same extracted executable with `--mkfs`. The builder checks its SHA-256.
 
@@ -30,11 +32,24 @@ The viewer serves the native notices, unkernel notices, `guest-lock.json` and `s
 
 ## Disk editions and caching
 
-WebOS keeps the ordinary Terminal (ARM64) image and runtime unchanged. The [parent builder](https://github.com/CC-David-CC/WebOS/blob/webos/qcodex-desktop/scripts/build_qcodex.mjs) checks the archive and original browser driver, then adapts the four disk reads in the pinned qcodex worker. `public-disk.mjs` serves just that worker's read-only Linux image. The regular Files, history, terminal, account and model bridges still use their own paths. There is no site-wide fetch hook or offline worker.
+WebOS keeps the ordinary Terminal (ARM64) image and runtime unchanged. The [parent builder](https://github.com/CC-David-CC/WebOS/blob/webos/qcodex-auto/scripts/build_qcodex.mjs) checks the archive and original browser driver, then adapts the four disk reads in the pinned qcodex worker. `public-disk.mjs` serves just that worker's read-only Linux image. The regular Files, history, terminal, account and model bridges still use their own paths. There is no site-wide fetch hook or offline worker.
 
 The disk SHA-256 selects its directory. The builder compresses independent 512 KiB blocks and emits `parts.json`. Each row gives the compressed SHA-256, compressed size and uncompressed SHA-256. Each file in `parts/` has its compressed digest as its name. The browser requests only needed pieces without credentials, checks both hashes and lengths and retries a bad cache entry once from the origin. A second failure stops the read. A browser without gzip streaming can read and verify original disk ranges instead.
 
-After a disk change rebuild the disk, locks, runtime and viewer together. Never replace any bytes under an existing piece name. Before switching, follow [the WebOS edition checklist](https://github.com/CC-David-CC/WebOS/blob/webos/qcodex-desktop/deploy/PUBLIC-APP-CACHE.md). Recheck both a fresh profile and a full browser restart. The prompt, Files write, receipt and resume must work even with an empty or evicted cache. A new unkernel version requires reviewing the adapter and updating its pinned input hash.
+After a disk change rebuild the disk, locks, runtime and viewer together. Never replace any bytes under an existing piece name. Before switching, follow [the WebOS edition checklist](https://github.com/CC-David-CC/WebOS/blob/webos/qcodex-auto/deploy/PUBLIC-APP-CACHE.md). Recheck both a fresh profile and a full browser restart. The prompt, Files write, receipt and resume must work even with an empty or evicted cache. A new unkernel version requires reviewing the adapter and updating its pinned input hash.
+
+## Test the interactive prompt without an account
+
+Run the following from `apps/qcodex` after building the viewer. Set `RUNTIME` to the packaged `assets/qcodex/<disk SHA-256>` directory. Install Playwright for Python and Chromium. The composer test uses the same xterm package as the viewer. If its dependencies are installed elsewhere, point `XTERM_ROOT` to the installed `@xterm/xterm` directory.
+
+```sh
+python3 -B tests/history-browser.py --runtime "$RUNTIME" --disk "$RUNTIME/linux.erofs"
+python3 -B tests/history-browser.py --runtime "$RUNTIME" --disk "$RUNTIME/linux.erofs" --composer
+```
+
+The first test opens one saved conversation at a time. The second starts the interactive CLI, types a line, checks how often the visible text advances and tries cursor editing, accented letters, bracketed paste and a quick `/quit` followed by Enter. Both use a synthetic account and local files. Playwright blocks outside requests. A model call fails the composer test.
+
+At the prompt, WebOS uses xterm’s bracketed paste markers. The guest disables timing-based paste detection so fast typing stays ordinary keyboard input. Never treat a series of typed characters as a pasted block in the terminal bridge.
 
 ## Runtime layout
 

@@ -6,6 +6,7 @@ import {createHistory} from './history.mjs';
 import {desktopCommand,desktopShell} from './desktop.mjs';
 import {appsPanel} from './apps-panel.mjs';
 import {installSelection} from './selection.mjs';
+import {terminalOutput} from '../terminal-arm64/output.mjs';
 import disk from './runtime-lock.json';
 import './style.css';
 
@@ -34,7 +35,7 @@ export function mount(host) {
   for (const [label,value] of [
     ['Files','All your WebOS Files appear in /workspace. Commands run automatically and can read, replace or delete them.'],
     ['Model',MODEL + ' uses WebOS credits (CC). Replies, chat titles and goal steps can each use credits. Opening Bash is free.'],
-    ['Apps','Use Apps to open programs or link one editor. You can stop access at any time.'],
+    ['Apps','qcodex can open apps and edit one document at a time without asking. Use Apps to pause desktop actions.'],
     ['History','File text, local images and command output may go to the model and be saved in your private chats. Wait for Saved before closing.'],
   ]) details.append(make('dt','',label),make('dd','',value));
   card.append(title,description,details,actions,status);
@@ -46,7 +47,6 @@ export function mount(host) {
   let desktop,apps;
   const {signal} = life;
   let session, ctx, vm, pty, renderer, terminal, screen, home, history, run, monitor, closing = false;
-  const pending = new Set();
   const owner = () => host.session?.() === account &&
     account?.public?.kind === 'registered' && (!ctx || ctx.valid());
   const same = () => !host.signal.aborted && owner();
@@ -252,8 +252,6 @@ export function mount(host) {
     // authenticated account is unchanged. Never keep a model request alive.
     if (history) void history.close().catch(()=>{}).finally(()=>retire(run));
     else retire(run);
-    for (const done of pending) done();
-    pending.clear();
     if (!same()) {
       screen?.terminal.reset();
       root.replaceChildren(make('p','qcodex-note','This account session ended.'));
@@ -326,7 +324,7 @@ export function mount(host) {
       guard();
       home = createAccountHome({...ctx,valid,
         onChange:()=>window.dispatchEvent(new Event('codi-guest-files-changed'))});
-      const device = projectFs(home,{valid,notifyError:() => {
+      const device = projectFs(home,{valid,signal,notifyError:() => {
         if (valid()) host.ui.feedback('Could not save a file. Check for changes in Files.');
       }});
       const command = webosCommand({files:ctx.files,run,valid:()=>valid()&&!closing,lifetime:turns.signal,model:desktop?.model,
@@ -347,15 +345,8 @@ export function mount(host) {
       state('ready','Type qcodex to start or qcodex resume to continue. All WebOS Files are in /workspace.');
       screen.dataset.qcodexReady = 'true';
       screen.terminal.focus();
-      await pty.output.pipeTo(new WritableStream({
-        write(bytes) {
-          return new Promise(resolve=>{
-            if (!renderer || !valid() || closing) return resolve();
-            pending.add(resolve);
-            renderer.write(bytes,()=>{pending.delete(resolve); resolve();});
-          });
-        },
-      }),{signal});
+      const output=terminalOutput(()=>valid()&&!closing&&renderer,turns.signal);
+      await pty.output.pipeTo(output,{signal});
       if (valid()) await finish('Shell exited.');
     } catch {
       if (!same() || signal.aborted || closing) { if (!same()) stop(); return; }

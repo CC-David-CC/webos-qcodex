@@ -28,7 +28,7 @@ try {
     check(seen().length === 0 && h.device.readdir('/').length === 0, 'Session visible before selection');
     const choice = phase === 1 ? 7 : 21;
     const picker = resumeCommand({history:h, valid:()=>true});
-    vm = await createKernel({distro:new URL('/linux.erofs',location.href),cpus:1,worker:true,
+    vm = await createKernel({distro:new URL(window.guestDisk,location.href),cpus:1,worker:true,
       mounts:{'/workspace':workspace,'/opt/webos-qcodex-home/sessions':h.device},
       commands:{webos_resume:async request=>{
         const code = await picker(request);

@@ -23,6 +23,17 @@ qcodex
 5. Follow the commands and results in the terminal. Choose **Files**, open **Documents**, then **project1**, then **hello.txt**. For a file directly in Documents, start qcodex in `/workspace/Documents` instead.
 6. Select the **CC** amount to see the requests for this window. Check that the chat says **Conversation saved** before closing.
 
+## Use the terminal
+
+When you see the Bash prompt ending in `$`, try typing `cd Doc` and press **Tab** to complete `Documents/`. Press **Enter**, then type `ls -la` and press **Enter** to list your files. A new listing checks WebOS Files again. The Files drive leaves out hidden names such as `.git`.
+
+- **Up** recalls the previous shell command. **Left** and **Right** move through it.
+- **Ctrl+A** and **Ctrl+E** go to the start and end of the command. **Ctrl+W** removes the previous word and **Ctrl+U** clears back to the start.
+- **Ctrl+C** interrupts the running command. Select text and right-click **Copy** to copy it.
+- Run `qcodex` to start the assistant in that folder. On a fresh start, Linux can still be loading the program when its first screen appears. Give it a few seconds if your first letters take a moment to show up. Check the line before pressing **Enter**. Type `/quit` to return to Bash.
+
+You can type the next shell command while a listing scrolls. The shell runs it when the previous command finishes. If a program asks for input, it can read those keys itself. Linux also controls whether your typing appears, so a password prompt can stay blank.
+
 ## What can it change?
 
 **Commands run automatically** in this guest. qcodex starts with `--yolo`. Both you and the assistant can read, create, change and delete files anywhere in **your WebOS Files**, including folders outside the one where you started. Keep a separate copy before asking it to change important files. The terminal has no general Undo for shell commands.
@@ -31,7 +42,7 @@ qcodex
 
 **Bash is free to open.** The model is `qwen4-llm-49-gpu`. Model requests use the signed-in account's credits. One goal can require multiple requests. qcodex can also ask the model to name a new conversation. That request appears as **Chat title** in the CC breakdown. Reading a file in an assistant task can put its contents into a model request and a saved conversation. Keep secrets out of the terminal and prompts.
 
-The assistant can run programs, read terminal output and use files. It can also find WebOS apps and work with a document you link. It cannot see your screen. To copy a few words, drag across the terminal text, right-click the highlight and choose **Copy**. Ctrl+C still interrupts a terminal program.
+The assistant can run programs, read terminal output and use files. It can also find WebOS apps and link and edit a document automatically. It cannot see your screen. To copy a few words, drag across the terminal text, right-click the highlight and choose **Copy**. Ctrl+C still interrupts a terminal program.
 
 The model can use a 400,000-token context. The client starts shortening older context around 320,000 tokens. Each reply has a separate limit. The service normally asks for room for 32,768 output tokens when your balance can cover it. Smaller budgets use 16,384 or 8,192. A chat title normally gets 512. A rejected request can cost 0 CC even if earlier steps used credits. Check the **CC** panel before trying again.
 
@@ -43,23 +54,41 @@ Try this at the interactive qcodex prompt.
 Find WordCraft in WebOS. Open a new WordCraft window, write "A picnic by the lake." in the visible document and read it back to check it. Leave the document open.
 ```
 
-1. Choose **Open** for the requested app. A window can take a while to start. Avoid asking twice while a command is running.
-2. Check the file and window number before allowing live editing. **Apps** also lets you open a program yourself or choose **Edit together** beside one open document. If two files are open, link the one you want.
+1. Stay in qcodex. It opens the app and links one editor automatically. A new window can take a while to start. Avoid asking twice while a command is running.
+2. If two documents are open, name the exact file or window. **Apps** also lets you open a program yourself or choose **Edit together** beside one document. qcodex shows the linked editor and file above the terminal.
 3. Watch the changes in the editor. **Undo** and **Redo** use that editor's history. **View** takes you to the editor. On a phone, use **Back to qcodex** to return.
-4. **Stop** disconnects the editor. Taking over in the editor also stops live editing. Use **Allow requests**, then choose the document again to restart. You can switch documents this way. Shell commands still have access to Files until you end the terminal session.
+4. **Stop** disconnects the editor. Taking over in the editor also stops live editing. To pause before linking a window, choose **Apps**, then **Pause desktop actions**. Only you can restart desktop access with **Allow requests**. Shell commands can still use Files until you end the terminal session.
 5. Check the result in the editor. Save a new document there and verify it in Files. An open draft can be unsaved. GridCraft can AutoSave an existing workbook.
 
 The menu lists launchable WebOS apps. WordCraft, GridCraft, CADCraft and PdfCraft offer live editing here. Each app has specific controls. You can also open a saved .docx, .xlsx, .dxf or .pdf from Files. If a call stops halfway through, check what already changed before continuing.
 
+A linked document can send text, cell values or drawing details to the model and saved chat. WordCraft text can include hidden writing. Stop if the wrong window is linked. Use a separate account for work you want to keep out of reach of the terminal.
+
+### Edit a saved WordCraft file with a goal
+
+Save a document in **Documents** as `PicnicPlan.docx` and close its editor. Open qcodex, start the terminal and run `qcodex`. Then try this at its prompt.
+
+```text
+/goal Find PicnicPlan.docx in my Documents. Open it in WordCraft and read it. Add a paragraph saying Pack fresh apples. Keep my original text. Read it back to verify the result and leave it open for me to save.
+```
+
+Keep qcodex in front while it works. When it finishes, choose **View**, check the document and press **Ctrl+S** in WordCraft. Wait for the saved message before closing. You can open the file from **Files** to check it again. A completed goal can still leave edits in an unsaved draft.
+
+### Add a paragraph after formatting
+
+Try asking “Make the heading bold, put the second paragraph in italics, then add a new paragraph at the end.” WordCraft keeps formatted text selected. qcodex can move the cursor to the end before adding text. If you see **No edit was made**, the editor refused that step before changing anything. qcodex can correct it without reconnecting.
+
+If WebOS cannot confirm a change, it stops live editing. Check the document before continuing. Save any work you want to keep before reloading the desktop. After an update, reopen qcodex in the new desktop and use `qcodex resume` to continue a saved chat. Link the current document again. A chat can remember an old window number.
+
 ### Try a drawing or spreadsheet
 
-Start with one of these requests. Confirm the app name, then check the window number and allow live editing. Leave qcodex in front while it works.
+Start with one of these requests. Leave qcodex in front while it works.
 
 > Open CADCraft. Draw a rectangle from (0, 0) to (80, 40) and a circle of radius 10 centered at (40, 20). Fit the drawing to the window, check the shapes and leave it open.
 
 > Open GridCraft. Put 947 in A1. Read it back and leave the workbook open.
 
-Check the result beside qcodex. **Undo** removes the last change and **Redo** restores it. Click **View** to take over. Save your drawing as a DXF or your workbook as an XLSX in the editor. To work in a different window, disconnect first and choose the new one under **Apps**.
+Check the result beside qcodex. **Undo** removes the last change and **Redo** restores it. Click **View** to take over. Save your drawing as a DXF or your workbook as an XLSX in the editor. You can also ask qcodex to leave the first window open and switch to a different editor.
 
 CADCraft works in model space. It can draw lines, circles, rectangles and linear dimensions, fit the view, and report the count and up to five topmost objects. A rectangle appears as a closed polyline. This check shares limited 2D geometry. Finish any active drawing command before connecting. CADCraft file operations stay in the editor.
 
@@ -67,16 +96,22 @@ CADCraft works in model space. It can draw lines, circles, rectangles and linear
 
 Run `webos help`, `webos apps word` or `webos windows`. To open a file, try `webos open "/workspace/Documents/My notes.docx"`. Use your actual path. For a blank document, use `webos open wordcraft`.
 
-Run `webos use 12` with the window number shown on your screen. After you approve, the terminal prints a short link. Replace LINK below with that value. Each link applies only to the current window and approval.
+Run `webos use 12` with the number returned by `webos open` or `webos windows`. The terminal prints a short link. Replace LINK below with that value. The link applies only to that document in that window. If it changed, inspect the window list again.
 
 ```sh
 webos tools LINK
+webos move-cursor LINK end
 webos insert LINK "A picnic by the lake."
+webos select-text LINK "A picnic by the lake."
+webos format-selection LINK italic
+webos move-cursor LINK end
 webos read LINK
 webos undo LINK
 webos redo LINK
 webos stop
 ```
+
+Use `webos release LINK` instead of `webos stop` when you want to switch editors without pausing desktop access. This leaves the window open. List the windows again or open the next app to get its number.
 
 ## Ask about an image
 
@@ -114,7 +149,7 @@ To remove a saved conversation, select **Manage saved chats** on the opening scr
 
 ## How it fits together
 
-This is a separate WebOS app. Terminal (ARM64) remains available on its own. The dedicated disk includes Bash, Python, Git, ripgrep and the [pinned native qcodex fork](https://github.com/CC-David-CC/codex/tree/24deab8113c9e5a2ef5d57220731e29d87209405). The WebOS wrapper uses the current folder and a browser bridge. There is no need to paste an API key into the guest.
+This is a separate WebOS app. Terminal (ARM64) remains available on its own. Both apps import the same [terminal output and Files code](https://github.com/CC-David-CC/terminal-arm64/tree/93a251910dcba38985323d93699e2f4c29c54407). You can keep typing while output scrolls. Linux controls echo and **Ctrl+C** interrupts a running command in Bash. The dedicated disk includes Bash, Python, Git, ripgrep and the [pinned native qcodex fork](https://github.com/CC-David-CC/codex/tree/24deab8113c9e5a2ef5d57220731e29d87209405). The browser build applies a [small input change](guest/native/README.md#inputs-and-isolation) so the assistant can handle a run of keystrokes between screen updates. The WebOS wrapper uses the current folder and a browser bridge. There is no need to paste an API key into the guest.
 
 Only public software goes into the app download cache. Saved chats live in your account. Your files stay on the Files drive. If WebOS offers an update, wait for your conversation to finish saving before you reload. See the [WebOS edition and cache guide](https://github.com/CC-David-CC/WebOS/blob/webos/qcodex-credit/deploy/PUBLIC-APP-CACHE.md).
 

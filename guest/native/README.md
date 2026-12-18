@@ -23,7 +23,13 @@ Use only the matching pair under `remap/target/aarch64-unknown-linux-musl/releas
 
 ## Inputs and isolation
 
-The fork's Cargo.lock lists 182 local workspace versions as 0.0.0 while the manifest declares 0.174.0. A second checkout takes the exact version correction in `workspace-versions.patch`. `check-lock.py` verifies both SHA-256 digests and rejects changes outside the 182 version records. The Rust and Python program sources stay untouched.
+The fork's Cargo.lock lists 182 local workspace versions as 0.0.0 while the manifest declares 0.174.0. A second checkout takes the exact version correction in `workspace-versions.patch`. `check-lock.py` verifies both SHA-256 digests and rejects changes outside the 182 version records. The Python launcher stays at the pinned commit.
+
+The browser build applies `typed-queue.patch` in that second checkout. At the regular prompt, qcodex processes up to 16 queued printable keys before a pending screen update. It still handles each key in order. The conversation redraws on the scheduled frame. The existing routing for cursor keys, selection, menus, commands, interrupts and bracketed paste stays in place. The list of active shortcuts is computed once per key while checking transcript bindings.
+
+This change covers the Rust terminal input stream, application loop and transcript handler. The recipe verifies the patch and all three source files by SHA-256. Terminal (ARM64) uses its own unchanged guest disk.
+
+Run the event stream tests with `cargo test -p codex-tui --lib tui::event_stream::tests` in a native development checkout under `lock-audit/codex-rs`. After cross-compiling, check the browser terminal with fast typing, Backspace, cursor keys, Ctrl+U, Ctrl+C, single-line and multiline paste, and a return to Bash with `/quit`.
 
 Rust 1.99.1 targets `aarch64-unknown-linux-musl`. Cargo uses the release profile, four jobs, stripped symbols, zero debug info and a locked dependency graph. The linker is Bootlin aarch64 musl GCC. C dependencies use Zig 0.14.0, static libcap 2.75 and OpenSSL 3.6.4. `musl-tools.sh` adapts the fork's [musl build script](https://github.com/CC-David-CC/codex/blob/24deab8113c9e5a2ef5d57220731e29d87209405/.github/scripts/install-musl-build-tools.sh) for the local cross compiler, static target and verified libcap tarball. The V8 binding uses the exact source tree from Cargo.lock without engine submodules. Its prebuilt archive and bindings are checked against the pinned repository's `third_party/v8` manifest. The default CLI does not load a separate V8 runtime.
 
