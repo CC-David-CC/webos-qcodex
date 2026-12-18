@@ -1,5 +1,11 @@
 # Operating qcodex
 
+## Request size and available credit
+
+The CLI can omit `max_output_tokens`. After validating the one-use request, the qcodex relay supplies 8,192 tokens for an ordinary reply or tool step and 512 tokens for the native 36-character title schema. An explicit valid length is preserved. Each step goes through the normal account balance and settlement checks. A goal can make multiple requests.
+
+Verify the deployed Responses adapter maps this field to `max_tokens`. A 32,768-token fallback can require a larger reserve than an entire new account grant before the model starts. Test an actual goal and title with a new signed-in account. Compare the request limits with the meter orders and the settled charges with the CC panel. A credit refusal must leave no hold, automatic retry or posted charge for that request. Keep the inference rates and worker configuration unchanged.
+
 WebOS owns login, request authorization, the user's Files and billing. Use this package with the matching WebOS parent and Desktop pins. The app has no public login form and no public command executor. Guest commands run in the browser.
 
 ## Services

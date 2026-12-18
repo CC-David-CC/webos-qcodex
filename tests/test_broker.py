@@ -33,6 +33,27 @@ def enter(broker, owner='alpha', sid='session-one'):
 
 
 class Protocol(unittest.TestCase):
+    def test_unspecified_output_uses_a_workable_per_request_default(self):
+        data=packet()
+        def forwarded(**fields):
+            body={**data['body'],**fields}
+            raw=json.dumps({**data,'body':body}).encode()
+            return json.loads(decode(raw,data['requestId'],attribution=(run_id(),run_id())))
+        self.assertEqual(forwarded()['max_output_tokens'],8192)
+        for requested in (1,128,16384,32768):
+            self.assertEqual(forwarded(max_output_tokens=requested)['max_output_tokens'],requested)
+        for invalid in (0,-1,32769,True,None,1.5,'1024'):
+            with self.assertRaises(web.HTTPBadRequest):
+                forwarded(max_output_tokens=invalid)
+        title={'format':{'type':'json_schema','name':'codex_output_schema','strict':True,
+               'schema':{'type':'object','properties':{'title':{'type':'string','minLength':1,'maxLength':36}},
+                         'required':['title'],'additionalProperties':False}}}
+        self.assertEqual(forwarded(text=title)['max_output_tokens'],512)
+        self.assertEqual(forwarded(text=title,max_output_tokens=200)['max_output_tokens'],200)
+        title['format']['schema']['properties']['extra']={'type':'string'}
+        self.assertEqual(forwarded(text=title)['max_output_tokens'],8192)
+        self.assertEqual(forwarded(text={'format':{'type':'text'}})['max_output_tokens'],8192)
+
     def test_builtin_namespaces_are_local_functions_only(self):
         data=packet()
         def check(*tools):
@@ -187,6 +208,7 @@ class Proxy(unittest.IsolatedAsyncioTestCase):
         observed,body=self.calls[0]
         self.assertEqual(body.pop('client_metadata'),dict(thread_id=self.run,
                          turn_id=observed['X-WebOS-QCodex-Turn'],webos_goal_id=observed['X-WebOS-QCodex-Goal']))
+        self.assertEqual(body.pop('max_output_tokens'),8192)
         self.assertEqual(json.loads(self.raw)['body'],body)
         self.assertNotIn('Cookie',observed)
         self.assertNotIn('X-WebOS-Qcodex',observed)

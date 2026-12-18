@@ -22,6 +22,16 @@ MAX_BYTES = 1 << 20
 MAX_STREAM = 8 << 20
 TICKET_LIFETIME = 30
 IDLE = 86400
+# The API reserves input plus the entire requested reply before starting.
+# Use a per-call default for this browser guest only. A goal can make more
+# calls and a client that specifies a valid output length keeps its choice.
+DEFAULT_OUTPUT_TOKENS = 8192
+TITLE_OUTPUT_TOKENS = 512
+TITLE_FORMAT = {
+    'type': 'json_schema', 'name': 'codex_output_schema', 'strict': True,
+    'schema': {'type': 'object', 'required': ['title'], 'additionalProperties': False,
+               'properties': {'title': {'type': 'string', 'minLength': 1, 'maxLength': 36}}},
+}
 ALLOWED = frozenset('model stream store input tools tool_choice parallel_tool_calls reasoning '
                     'stream_options include text instructions max_output_tokens'.split())
 
@@ -89,9 +99,15 @@ def decode(raw, call, *, attribution=None):
         require(isinstance(tools,list))
         require(all(_client_tool(t) for t in tools))
         _local_items(body['input'])
+        if 'max_output_tokens' in body:
+            limit = body['max_output_tokens']
+            require(type(limit) is int and 1 <= limit <= 32768)
         # Never forward guest HTTP headers, provider choices, IDs or retry policy.
         if attribution:
             thread, turn = attribution
+            text = body.get('text')
+            title = isinstance(text, dict) and text.get('format') == TITLE_FORMAT
+            body.setdefault('max_output_tokens', TITLE_OUTPUT_TOKENS if title else DEFAULT_OUTPUT_TOKENS)
             body['client_metadata'] = dict(thread_id=thread, turn_id=turn, webos_goal_id=turn)
         return json.dumps(body, ensure_ascii=False, allow_nan=False, separators=(',',':')).encode()
     except (TypeError,ValueError,RecursionError,UnicodeError):

@@ -33,6 +33,8 @@ qcodex
 
 The assistant can run programs, read terminal output, check files and run tests. It cannot see your screen or the contents of other windows.
 
+Before a request starts, the service checks whether your balance covers the input and the longest possible reply for that step. The browser normally requests room for up to 8,192 output tokens per step and 512 for a chat title. This check can exceed the final cost. A rejected request can cost 0 CC even if earlier steps used credits. Check the **CC** panel before retrying.
+
 ## Stay in control
 
 - Type `/goal` to check the goal. Use `/goal pause`, `/goal resume`, `/goal edit` or `/goal clear` to manage it while qcodex is running.
@@ -65,6 +67,6 @@ To remove a saved conversation, select **Manage saved chats** on the opening scr
 
 This is a separate WebOS app. Terminal (ARM64) remains available on its own. The dedicated disk includes Bash, Python, Git, ripgrep and the [pinned native qcodex fork](https://github.com/CC-David-CC/codex/tree/24deab8113c9e5a2ef5d57220731e29d87209405). The WebOS wrapper uses the current folder and a browser bridge. There is no need to paste an API key into the guest.
 
-Only public software goes into the app download cache. Saved chats live in your account. Your files stay on the Files drive. If WebOS offers an update, wait for your conversation to finish saving before you reload. See the [WebOS edition and cache guide](https://github.com/CC-David-CC/WebOS/blob/webos/qcodex/deploy/PUBLIC-APP-CACHE.md).
+Only public software goes into the app download cache. Saved chats live in your account. Your files stay on the Files drive. If WebOS offers an update, wait for your conversation to finish saving before you reload. See the [WebOS edition and cache guide](https://github.com/CC-David-CC/WebOS/blob/webos/qcodex-credit/deploy/PUBLIC-APP-CACHE.md).
 
 See [building the Linux guest](guest/GUEST.md), [the local bridge](guest/BRIDGE.md), [service setup and verification](server/README.md) and [how the Responses API handles chat names](https://github.com/CC-David-CC/litellm/blob/90df145d78b7229726e85afe3f9003830447953c/webos/README.md#structured-answers-and-qcodex-chat-names).
