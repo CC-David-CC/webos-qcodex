@@ -1,0 +1,25 @@
+# Only the recipe belongs in version control.
+/bootlin/
+/cargo/
+/home/
+/lock-audit/
+/provenance/
+/remap/
+/rustup/
+/source/
+/target/
+/tmp/
+/vendor/
+/wheel/
+/bin/zig
+/*.log
+/*.whl
+/*.tar.xz
+/*.tar.gz
+/*.vars
+/*.json
+/*.dynamic
+/*.sections
+/*.segments
+/QCODEX-NOTICES.txt
+/__pycache__/

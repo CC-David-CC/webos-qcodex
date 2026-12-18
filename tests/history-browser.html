@@ -1,0 +1,67 @@
+<!doctype html><meta charset=utf-8>
+<script type="module">
+import {createKernel} from '/dist/web.mjs';
+import {createHistory} from '/history.mjs';
+import {resumeCommand} from '/resume.mjs';
+import {fixture, path, rollout, event} from '/tests/history-fixture.mjs';
+
+const api = fixture();
+const check = (ok, message) => { if (!ok) throw new Error(message); };
+const workspace = {
+  getattr(key) {
+    if (key === '/' || key === '/Documents') return {type:'dir', mode:0o700};
+    throw Object.assign(new Error('ENOENT'), {code:'ENOENT'});
+  },
+  readdir(key) { return key === '/' ? [{type:'dir',name:'Documents'}] : []; },
+  open() { throw Object.assign(new Error('EISDIR'), {code:'EISDIR'}); },
+};
+const program = await (await fetch('/tests/history-guest.py')).text();
+let vm;
+try {
+  await api.seed(20);
+  for (const phase of [1, 2]) {
+    const run = 'synthetic-' + phase;
+    const h = createHistory({...api, valid:()=>true, run, status:(s, state)=>{api.status(s, state); console.log(state,s);}});
+    await h.ready;
+    check(h.list().length === 19 + phase, 'Wrong metadata count');
+    const seen = () => api.calls.filter(c => c.run === run && c.op === 'history-read');
+    check(seen().length === 0 && h.device.readdir('/').length === 0, 'Session visible before selection');
+    const choice = phase === 1 ? 7 : 21;
+    const picker = resumeCommand({history:h, valid:()=>true});
+    vm = await createKernel({distro:new URL('/linux.erofs',location.href),cpus:1,worker:true,
+      mounts:{'/workspace':workspace,'/opt/webos-qcodex-home/sessions':h.device},
+      commands:{webos_resume:async request=>{
+        const code = await picker(request);
+        const selected = request.args[0] === 'select' && code === 0;
+        if (request.args[0] === 'list' || (request.args[0] === 'select' && !selected)) {
+          check(seen().length === 0, 'Picker leaked content');
+        } else {
+          check(seen().length === 1 && seen()[0].path === path(choice), 'Unexpected selected body');
+        }
+        return code;
+      }}});
+    const child = await vm.spawn('/usr/bin/python3',['-B','-I','-u','-c',program,String(phase)],{
+      cwd:'/workspace',cols:110,rows:24,env:{TERM:'xterm-256color',LANG:'C.UTF-8'}});
+    let output = '';
+    const decoder = new TextDecoder();
+    await child.output.pipeTo(new WritableStream({write(chunk){
+      const s = decoder.decode(chunk, {stream:true});output += s;console.log(s);
+    }}));
+    const end = await child.ended;
+    check(end.type === 'exit' && end.code === 0 && output.includes('HISTORY-PASS'), 'Guest phase failed ' + JSON.stringify(end));
+    await h.flush();
+    check(seen().length === 1 && seen()[0].path === path(choice), 'Unexpected read');
+    check(api.content(path(7)) === rollout(7) + event('New leaf 🪴'), 'Resumed bytes changed');
+    check(api.records.size === 21, 'Unexpected persisted files');
+    if (phase === 2) check(api.content(path(21)).endsWith(event('Welcome back')), 'Missing second append');
+    console.log('phase', phase, 'list', h.list().length, 'reads', seen().length, 'saved', api.records.get(path(21)).entry.bytes);
+    vm.stop(); vm = undefined;
+    await h.flush();
+    await h.close();
+  }
+  window.result = {done:true, ok:!api.statuses.some(s=>s.state==='error'), calls:api.calls.map(c=>c.op)};
+} catch(error) {
+  console.error(error.stack);
+  window.result = {done:true, ok:false, error:String(error)};
+} finally {vm?.stop();}
+</script>

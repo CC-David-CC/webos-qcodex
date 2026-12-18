@@ -1,0 +1,162 @@
+// The VM has a byte pipe, never a WebOS session, launch ticket or API key.
+export const MODEL = 'qwen4-llm-49-gpu';
+const maxRequest = 1 << 20, maxResponse = 8 << 20;
+const id = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+const uuid = value => typeof value === 'string' && id.test(value);
+const denied = () => new DOMException('The connection has ended.', 'AbortError');
+const encoder = new TextEncoder();
+const encode = bytes => btoa(String.fromCharCode(...bytes));
+const messages = {
+  400:'This request is unsupported. Check the model and prompt.',
+  401:'Check qcodex API access in Account Management. Reopening the app cannot restore a revoked key.',
+  402:'There are not enough credits. Check your WebOS balance.',
+  403:'The connection expired. Sign in and open qcodex again.',
+  409:'This request was already used. Check your previous reply.',
+  413:'The request is too large. Start a shorter conversation.',
+  429:'The GPU or account is busy. Try again when ready.',
+  503:'The model is unavailable. Check your request history before trying again.',
+};
+
+function readStream(stream, signal) {
+  const reader = stream.getReader();
+  const cancel = () => { reader.cancel().catch(() => {}); };
+  signal.addEventListener('abort', cancel, {once:true});
+  if (signal.aborted) cancel();
+  return {
+    read: () => reader.read(),
+    close() {
+      signal.removeEventListener('abort',cancel);
+      cancel();
+      reader.releaseLock();
+    },
+  };
+}
+async function input(stdin, signal) {
+  const incoming = readStream(stdin, signal);
+  const decoder = new TextDecoder('utf-8', {fatal:true});
+  let text = '', size = 0;
+  try {
+    for (;;) {
+      const {value,done} = await incoming.read();
+      signal.throwIfAborted();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxRequest) throw new Error('Large request');
+      text += decoder.decode(value,{stream:true});
+    }
+    text += decoder.decode();
+  } finally { incoming.close(); }
+  if (!text.endsWith('\n') || text.indexOf('\n') !== text.length-1) throw new Error('Invalid framing');
+  const packet = JSON.parse(text);
+  const body = packet?.body;
+  if (packet?.v !== 1 || !uuid(packet.requestId)
+      || Object.keys(packet).sort().join(',') !== 'body,requestId,thread,turn,v'
+      || (packet.thread !== null && !uuid(packet.thread))
+      || (packet.turn !== null && !uuid(packet.turn))
+      || body?.model !== MODEL || body.stream !== true || body.store !== false || !Array.isArray(body.input))
+    throw new Error('Unsupported request');
+  const format = body.text?.format;
+  const title = format?.type === 'json_schema' && format.name === 'codex_output_schema' &&
+    format.schema?.required?.length === 1 && format.schema.required[0] === 'title' &&
+    format.schema?.properties?.title?.maxLength === 36;
+  return {bytes:encoder.encode(text), call:packet.requestId, title};
+}
+
+async function digest(bytes) {
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),
+    n=>n.toString(16).padStart(2,'0')).join('');
+}
+
+export function webosCommand({files, run, valid, lifetime, progress, mark = () => {}, bill, send = fetch}) {
+  if (!uuid(run)) throw new Error('Could not connect the account.');
+  const seen = new Set();
+  let busy = false;
+  return async function webos_responses({args,stdin,stdout,signal}) {
+    if (!valid() || lifetime.aborted || signal.aborted || args.length || busy) return 1;
+    busy = true;
+    const operation = new AbortController();
+    const combined = AbortSignal.any([signal,lifetime,operation.signal,AbortSignal.timeout(895000)]);
+    const sink = stdout.getWriter();
+    const check = () => {
+      if (!valid()) throw denied();
+      combined.throwIfAborted();
+    };
+    const write = async obj => {
+      check();
+      await sink.write(JSON.stringify(obj)+'\n');
+      check();
+    };
+    let started = false, admitted = false, keyLimit = false, call, status = 400;
+    try {
+      const item = await input(stdin,combined);
+      check();
+      call = item.call;
+      if (seen.has(call)) { status = 409; throw new Error(); }
+      seen.add(call);
+      const hash = await digest(item.bytes);
+      check();
+      status = 403;
+      progress('Connecting to ' + MODEL + '…');
+      const {ticket} = await files.request('authorize', {resource:'qcodex',run,call,digest:hash});
+      check();
+      if (typeof ticket !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(ticket)) throw new Error();
+      progress(item.title ? 'Naming the conversation…' : 'Waiting for the GPU…');
+      admitted = true;
+      mark(call,item.title ? 'Chat title' : 'Model');
+      status = 503;
+      const response = await send('/api/qcodex/responses', {
+        method:'POST', credentials:'omit', redirect:'error', cache:'no-store',
+        headers:{'Content-Type':'application/json','X-WebOS-Qcodex':ticket},
+        body:item.bytes, signal:combined,
+      });
+      check();
+      if (response.status !== 200 || !response.body ||
+          !/^text\/event-stream(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
+        status = Object.hasOwn(messages,response.status) ? response.status : 503;
+        keyLimit = status === 429 && response.headers.get('X-WebOS-Qcodex-Error') === 'key-limit';
+        await response.body?.cancel();
+        throw new Error();
+      }
+      const source = readStream(response.body,combined);
+      try {
+        const requestId = response.headers.get('X-Request-ID');
+        await write(uuid(requestId) ? {status:200,requestId} : {status:200});
+        started = true;
+        progress(item.title ? 'Receiving the chat title…' : 'Receiving the reply…');
+        let total = 0;
+        for (;;) {
+          const {value,done} = await source.read();
+          check();
+          if (done) break;
+          total += value.length;
+          if (total > maxResponse) throw new Error();
+          for (let i=0;i<value.length;i+=8192)
+            await write({data:encode(value.subarray(i,i+8192))});
+        }
+        if (!total) throw new Error();
+        await write({done:true});
+        progress('Connected to ' + MODEL + '.');
+        return 0;
+      } finally { source.close(); }
+    } catch {
+      if (combined.aborted || !valid()) return 1;
+      if (started) {
+        progress('Reply interrupted. Check the document and the cost before trying again.');
+        return 1;
+      }
+      try {
+        const message = keyLimit ? 'You have 20 active API keys. Check API keys in Account Management.' : messages[status];
+        progress(message);
+        await write({status});
+        await write({data:encode(encoder.encode(JSON.stringify({error:{message}})))});
+        await write({done:true});
+        return 0;
+      } catch { return 1; }
+    } finally {
+      operation.abort();
+      sink.releaseLock();
+      busy = false;
+      if (admitted && valid() && !lifetime.aborted) bill(call);
+    }
+  };
+}

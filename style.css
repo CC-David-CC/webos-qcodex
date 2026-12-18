@@ -1,0 +1,107 @@
+.window-content.qcodex {
+  display:flex;
+  flex-direction:column;
+  min-height:0;
+  overflow:hidden;
+  position:relative;
+  padding:0;
+  isolation:isolate;
+  background:#202125;
+  color:#f4f6f8;
+  font:14px/1.5 system-ui,sans-serif;
+  container-type:inline-size;
+}
+.qcodex .terminal-content {
+  flex:1;
+  min-height:0;
+  width:100%;
+  padding:0;
+  display:flex;
+  flex-direction:column;
+  box-sizing:border-box;
+}
+.qcodex .terminal-content .xterm-terminal { flex:1; min-height:0; color:#f4f6f8; }
+.qcodex-intro { display:flex; flex:1; overflow:auto; }
+.qcodex-card { max-width:34rem; margin:auto; padding:clamp(18px,5cqw,38px); }
+.qcodex-card h2 { font:600 25px/1.2 DesktopMono,monospace; letter-spacing:-.035em; margin:0 0 10px; }
+.qcodex-card p, .qcodex-card dl { margin:0; }
+.qcodex-card dl { display:grid; grid-template-columns:auto 1fr; gap:12px 20px; margin:22px 0; }
+.qcodex-card dt { color:#9ce5d0; font-weight:650; }
+.qcodex-card dd { color:#d0d6de; margin:0; }
+.qcodex-card button, .qcodex-top button, .qcodex-bills button {
+  appearance:none;
+  cursor:pointer;
+  background:#363942;
+  border:1px solid #606571;
+  border-radius:6px;
+  font:600 13px/1.25 system-ui,sans-serif;
+  color:inherit;
+  padding:7px 11px;
+  min-height:36px;
+  white-space:nowrap;
+}
+.qcodex-card button { background:#9ce5d0; border-color:#9ce5d0; color:#092a25; padding:11px 20px; }
+.qcodex-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.qcodex-card .qcodex-secondary { color:inherit; background:transparent; border-color:#7e858e; }
+.qcodex-card .qcodex-danger { color:#ffcdbe; background:#47262a; border-color:#e78b71; }
+.qcodex-chats { width:100%; box-sizing:border-box; max-width:48rem; }
+.qcodex-chats > button { margin:14px 0 4px; }
+.qcodex-chats ul { list-style:none; margin:8px 0; padding:0; }
+.qcodex-chats li { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:14px 0; border-top:1px solid #484c52; }
+.qcodex-chats li > div:first-child { flex:1 1 205px; overflow-wrap:anywhere; }
+.qcodex-chats li p { color:#c9d4de; font-size:13px; }
+.qcodex-chats li button { padding:8px 12px; }
+.qcodex-card button:hover, .qcodex-top button:hover { filter:brightness(1.1); }
+.qcodex-card button:focus-visible, .qcodex-top button:focus-visible { outline:2px solid white; outline-offset:3px; }
+.qcodex-card button:disabled, .qcodex-top button:disabled { opacity:.72; cursor:default; }
+.qcodex-card .qcodex-note:not(:empty) { color:#e0e7ed; margin-top:10px; }
+.qcodex-top {
+  flex:none;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px 10px;
+  padding:7px 10px;
+  background:#1b1d22;
+  color:#e8edf3;
+  font-size:13px;
+  border-bottom:1px solid #363b43;
+}
+.qcodex-top strong { color:#9ce5d0; font-weight:600; }
+.qcodex-bills {
+  position:absolute;
+  top:min(15%,80px);
+  right:8px;
+  z-index:10;
+  max-height:72%;
+  box-sizing:border-box;
+  width:min(340px,100% - 16px);
+  background:#272a32;
+  border:1px solid #555d6c;
+  padding:16px;
+  box-shadow:0 6px 25px #0007;
+  border-radius:10px;
+  overflow:auto;
+}
+.qcodex-bills p { margin:8px 0 12px; color:#d2dce3; font-size:13px; }
+.qcodex-bills ol { margin:0; padding:0; }
+.qcodex-bills li { display:flex; justify-content:space-between; padding:6px 0; border-top:1px solid #454953; }
+.qcodex-bills li strong { color:#9ce5d0; font-variant-numeric:tabular-nums; }
+.qcodex-save { font-size:12px; color:#c9d4de; flex:1; min-width:80px; overflow-wrap:anywhere; }
+.qcodex-save[data-state=error] { color:#ffb78d; }
+.qcodex-cost { font-variant-numeric:tabular-nums; }
+@container (max-width:560px) {
+  .qcodex-top { gap:4px 8px; padding:6px; font-size:12px; }
+  .qcodex-top button { min-height:42px; padding-inline:9px; }
+  .qcodex-top strong { margin-right:auto; }
+  .qcodex-save { flex:1 0 100%; order:4; }
+  .qcodex-card dl { gap:9px 12px; }
+  .qcodex-card button { width:100%; }
+  .qcodex-chats .qcodex-actions { flex-basis:100%; }
+}
+@container (max-width:395px) {
+  .qcodex-top strong { flex-basis:47%; }
+  .qcodex-cost { flex:1 0 37%; text-align:center; }
+  .qcodex-save { flex:1; min-width:80px; order:0; }
+  .qcodex-top button { order:2; }
+}

@@ -1,0 +1,47 @@
+# Operating qcodex
+
+WebOS owns login, request authorization, the user's Files and billing. Use this package with the matching WebOS parent and Desktop pins. The app has no public login form and no public command executor. Guest commands run in the browser.
+
+## Services
+
+The signing gateway uses its existing authenticated FileGateway for the `qcodex` resource. A registered user opens a run in one signed-in session. The same session can list, read, save and delete its chat records and request charge receipts. A model call also requires a fresh signed authorization for its exact bytes. The browser sends that single-use ticket to the same origin's `POST /api/qcodex/responses`. The server verifies the digest and session again and streams the response from `https://api.ksu.codes/v1/responses`. It allows the single configured GPU model, text and client-side tools. The guest receives neither a WebOS session nor a provider key.
+
+The first model call provisions a service-managed API identity labeled `qcodex` for that account. Opening Bash and browsing saved chats do not provision one. The owner, verifier and request ledger remain in the existing inference schema. The separate `webos_qcodex.billing_key` relation marks the managed identity by key ID so a user-created key with that name remains independent. The broker never accepts a guest-supplied account, provider, billed amount or retry key. Credits and rates are handled by the existing API. A request may finish billing after cancellation.
+
+The history schema keeps account threads, individual rollouts, and the ordered native records in separate tables. Complete JSONL records round-trip as bytes, including line endings. A list reads metadata only. Loading a saved rollout checks the recorded digest. Appends require the previous digest and identical existing bytes. A second device cannot silently replace the first device's changes. The current limits are 64 MiB per rollout, 4,096 rollouts and 1 GiB total per account. Deleting a saved chat does not erase inference billing records or documents.
+
+A conversation name is separate from its rollout. The native CLI can request one paid structured answer to name a new chat. The user can also rename it for free. Rename and deletion require both the current content digest and the current name version. Reopening a chat restores its name locally without submitting a model request.
+
+## Install on a split deployment
+
+1. Confirm that the existing public inference service owns model requests, recovery and settlement. Check that the signing gateway, both chat services and the model all use the intended API and database. Keep public inference on its existing listener.
+2. Back up the database and service configuration under the deployment lock. Use a migration owner that can reference the existing `webos_identity.account` and `webos_inference.api_key` tables. Apply the additive schema once in the shared database. The runtime role here is the gateway's existing inference account role.
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -v runtime="$GATEWAY_INFERENCE_ROLE" -f install.sql
+```
+
+3. Install the matching private Python package as `webos_qcodex` beside the gateway's `run_development.py`. Keep it out of the static web root. The gateway uses its existing PostgreSQL service and active-session check. It verifies the required database permissions at startup.
+4. For the split deployment, set `WEBOS_INFERENCE_ACCOUNTS_ONLY=1` **only on the signing gateway**. This prevents an extra inference lifecycle from recovering the public API's active requests. The public API process and its workers retain their settings. A combined development server that genuinely owns inference uses the original default.
+5. Provision a stable random 32-byte credential named `qcodex-key` via the signing service's credential manager. Restrict access and include it in the operator's protected recovery plan. Keep it out of the repository, logs, browser, guest image and environment variables. Set `WEBOS_QCODEX=1` only when the private package and schema are ready.
+6. Test the exact staged viewer and service. Verify backup hashes and a rollback that retains account-only mode on the split gateway. Under the shared lock and a quiet window, start the updated gateway before switching both viewer roots. Check sign-in, ordinary Files, both chats, the separate ARM64 launcher, user access and final API receipts. On failure restore the preceding viewer, disable qcodex on the gateway and preserve data.
+
+A revoked key remains revoked when the user reopens the app. Replacing the service credential without migrating the corresponding verifiers blocks existing managed identities. Preserve the original credential for recovery. Deliberate rotation needs a separate verified migration covering active and revoked identities.
+
+## Local checks
+
+Use the matching WebOS parent checkout, Node 24, Python with the WebOS backend dependencies and a PostgreSQL 18 tool directory. Run from the WebOS root as an unprivileged user. The database tests initialize a private socket-only cluster in a temporary directory and remove it on completion.
+
+```sh
+node --test apps/qcodex/tests/*.test.mjs
+(cd apps/qcodex/guest && python3 -B test_transport.py)
+sandbox=$(mktemp -d)
+ln -s "$PWD/apps/qcodex/server" "$sandbox/webos_qcodex"
+export PYTHONPATH="$sandbox:$PWD/scripts:$PWD/apps/qcodex/tests"
+export PG_BIN=/path/to/postgresql/18/bin
+QCODEX_TEST_LARGE=1 python3 -B -m unittest discover -s apps/qcodex/tests -v
+unlink "$sandbox/webos_qcodex"
+rmdir "$sandbox"
+```
+
+Use `tests/history-browser.py` with Playwright, Chromium, an unpacked runtime and the pinned guest image for the separate browser history test. The production acceptance check additionally needs the interactive native CLI, a synthetic account and a metered model call. Keep any resulting private test documents, transcripts and receipts outside the source tree.

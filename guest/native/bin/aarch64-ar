@@ -1,0 +1,2 @@
+#!/bin/bash
+exec "$A/wheel/ziglang/zig" ar "$@"

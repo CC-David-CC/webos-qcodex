@@ -1,0 +1,78 @@
+const uuid = '[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}';
+const pathname = new RegExp('^/\\d{4}/\\d{2}/\\d{2}/rollout-\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}-(' + uuid + ')(?:_' + uuid + ')?\\.jsonl$');
+
+// Names can contain spaces and punctuation. Keep them out of command arguments
+// and accept one short JSON string (or null for a cleared name) through EOF.
+async function readName(stdin, signal) {
+  const reader = stdin.getReader();
+  const decoder = new TextDecoder('utf-8', {fatal:true});
+  const cancel = () => { reader.cancel().catch(()=>{}); };
+  signal.addEventListener('abort', cancel, {once:true});
+  let size = 0, text = '';
+  try {
+    for (;;) {
+      signal.throwIfAborted();
+      const {value,done} = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 2048) throw new Error('Name too long');
+      text += decoder.decode(value, {stream:true});
+    }
+    signal.throwIfAborted();
+    text += decoder.decode();
+    if (!text.endsWith('\n') || text.indexOf('\n') !== text.length - 1) throw new Error('Invalid name');
+    return JSON.parse(text);
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    cancel();
+    reader.releaseLock();
+  }
+}
+
+// A first launch on another device may need to rebuild the native client's
+// local index. Keep unselected account conversations outside its directory.
+export function resumeCommand({history,valid}) {
+  function index() {
+    const ids = new Map();
+    for (const entry of history.list()) {
+      const id = pathname.exec(entry.path)?.[1];
+      if (!id || typeof entry.cwd !== 'string' || typeof entry.title !== 'string' ||
+          !Number.isFinite(Date.parse(entry.updated))) throw new Error('Invalid conversation metadata');
+      if (!ids.has(id) || Date.parse(ids.get(id).updated) < Date.parse(entry.updated))
+        ids.set(id, {...entry,id});
+    }
+    return [...ids.values()].sort((a,b) => Date.parse(b.updated) - Date.parse(a.updated) || a.id.localeCompare(b.id));
+  }
+  return async ({args,stdin,stdout,signal}) => {
+    const ok = () => !signal.aborted && valid();
+    if (!ok()) return 1;
+    const sink = stdout.getWriter();
+    try {
+      let data;
+      if (args.length === 2 && args[0] === 'name') {
+        const name = await readName(stdin,signal);
+        await history.setName(args[1], name, ok);
+        data = {saved:args[1]};
+      } else {
+        await history.flush();
+        if (!ok()) return 1;
+        const rows = index();
+        if (args.length === 1 && args[0] === 'list') {
+          data = rows.map(({id,title,cwd,updated}) => ({id,title,cwd,updated}));
+        } else if (args.length === 2 && args[0] === 'select') {
+          const item = rows.find(row=>row.id===args[1]);
+          if (!item) return 1;
+          const chosen = await history.resume(item.path, ok);
+          data = {selected:item.id, name:chosen.name};
+        } else return 1;
+      }
+      const bytes = new TextEncoder().encode(JSON.stringify(data)+'\n');
+      for (let pos=0;pos<bytes.length;pos+=8192) {
+        if (!ok()) return 1;
+        await sink.write(bytes.subarray(pos,pos+8192));
+      }
+      return ok() ? 0 : 1;
+    } catch { return 1; }
+    finally { sink.releaseLock(); }
+  };
+}

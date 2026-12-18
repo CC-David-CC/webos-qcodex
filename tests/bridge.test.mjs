@@ -1,0 +1,165 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash, randomUUID} from 'node:crypto';
+import {setTimeout as wait} from 'node:timers/promises';
+import {MODEL,webosCommand} from '../bridge.mjs';
+
+const bytes = str => new TextEncoder().encode(str);
+function packet(overrides) {
+  return {v:1,requestId:randomUUID(),thread:randomUUID(),turn:null,
+    body:{model:MODEL,input:[{role:'user',content:'Hello'}],stream:true,store:false}, ...overrides};
+}
+const line = p => JSON.stringify(p)+'\n';
+function pipes(raw, args=[]) {
+  const controller = new AbortController();
+  const lines = [];
+  return {
+    lines, controller, args, signal:controller.signal,
+    stdin:new ReadableStream({
+      start(source) {
+        source.enqueue(bytes(raw).slice(0,3));
+        source.enqueue(bytes(raw).slice(3));
+        source.close();
+      },
+    }),
+    stdout:new WritableStream({write(json){lines.push(JSON.parse(json));}}),
+  };
+}
+const stream = (data,id=randomUUID()) => new Response(data,{
+  headers:{'Content-Type':'text/event-stream; charset=UTF-8','X-Request-ID':id},
+});
+function host({grant, reply}={}) {
+  const controller = new AbortController();
+  const run = randomUUID();
+  const sent = [], permitted = [], messages = [], receipts = [], labels = [];
+  let alive = true;
+  const invoke = webosCommand({run,lifetime:controller.signal,valid:()=>alive,
+    files:{request(op,data){
+      permitted.push({op,...data});
+      return grant ? grant() : {ticket:'a'.repeat(43)};
+    }},
+    send(path,data) {
+      sent.push({path,...data});
+      return reply ? reply(data) : stream('data: success\n\n');
+    },
+    progress:t=>messages.push(t),mark:(id,label)=>labels.push([id,label]),bill:id=>receipts.push(id),
+  });
+  return {controller,run,invoke,sent,permitted,messages,receipts,labels,disconnect:()=>{alive=false;}};
+}
+test('a title and a reply have separate progress, labels and charge receipts',async()=>{
+  const h=host();
+  const title=packet(), reply=packet();
+  title.body.text={format:{type:'json_schema',name:'codex_output_schema',strict:true,
+    schema:{type:'object',additionalProperties:false,required:['title'],
+      properties:{title:{type:'string',maxLength:36}}}}};
+  for (const p of [reply,title]) assert.equal(await h.invoke(pipes(line(p))),0);
+  assert.ok(h.messages.includes('Waiting for the GPU…'));
+  assert.ok(h.messages.includes('Naming the conversation…'));
+  assert.deepEqual(h.labels,[[reply.requestId,'Model'],[title.requestId,'Chat title']]);
+  assert.deepEqual(h.receipts,[reply.requestId,title.requestId]);
+  assert.equal(h.sent.length,2);
+});
+test('exact digest and byte stream, one charge lookup per request, no guest grant',async()=>{
+  const id=randomUUID();
+  const content='data: '+JSON.stringify({text:'\u00e9'.repeat(12193)})+'\n\n';
+  const h=host({reply:()=>stream(content,id)});
+  const p=packet(), raw=line(p),io=pipes(raw);
+  assert.equal(await h.invoke(io),0);
+  assert.deepEqual(h.permitted,[{op:'authorize',resource:'qcodex',run:h.run,call:p.requestId,
+    digest:createHash('sha256').update(raw).digest('hex')}]);
+  const [out]=h.sent;
+  assert.equal(out.path,'/api/qcodex/responses');
+  assert.equal(out.credentials,'omit');
+  assert.equal(out.redirect,'error');
+  assert.deepEqual(out.body,bytes(raw));
+  assert.deepEqual(io.lines[0],{status:200,requestId:id});
+  assert.deepEqual(io.lines.at(-1),{done:true});
+  const chunks=io.lines.slice(1,-1).map(({data})=>Buffer.from(data,'base64'));
+  assert.ok(chunks.length>=3 && chunks.every(part=>part.length<=8192));
+  assert.equal(Buffer.concat(chunks).toString(),content);
+  assert.deepEqual(h.receipts,[p.requestId]);
+  const duplicate=pipes(raw);
+  assert.equal(await h.invoke(duplicate),0);
+  assert.equal(duplicate.lines[0].status,409);
+  assert.equal(h.sent.length,1);
+  assert.equal(h.receipts.length,1);
+});
+test('a full account key list is distinguishable from the GPU being busy',async()=>{
+  for (const full of [true,false]) {
+    const h=host({reply:()=>new Response(null,{status:429,
+      headers:full ? {'X-WebOS-Qcodex-Error':'key-limit'} : {}})});
+    const io=pipes(line(packet()));
+    assert.equal(await h.invoke(io),0);
+    assert.equal(io.lines[0].status,429);
+    assert.match(h.messages.at(-1),full ? /20 active API keys/ : /busy/);
+    assert.equal(h.receipts.length,1);
+  }
+});
+test('reject malformed, oversize, extra and mismatched packets before authorization',async()=>{
+  const h=host();
+  for (const raw of [
+    '{}','\n',line(packet())+'\n',line(packet({token:'untrusted'})),
+    line(packet({turn:'bogus'})),line(packet({v:null})),
+    line(packet({body:{stream:true,store:true,model:MODEL,input:[]}})),
+    line(packet({body:{stream:true,store:false,model:'other',input:[]}})),
+    line(packet({body:{stream:true,store:false,model:MODEL,input:['x'.repeat(1<<20)]}})),
+  ]) {
+    const io=pipes(raw);
+    assert.equal(await h.invoke(io),0);
+    assert.equal(io.lines[0].status,400);
+  }
+  assert.equal(await h.invoke(pipes(line(packet()),['unexpected'])),1);
+  assert.deepEqual(h.permitted,[]);
+  assert.deepEqual(h.receipts,[]);
+});
+test('a late authorization cannot dispatch after the user changes session or stops',async()=>{
+  for (const event of ['window','account','guest']) {
+    const gate=Promise.withResolvers(), seen=Promise.withResolvers();
+    const h=host({grant:()=>{seen.resolve();return gate.promise;}});
+    const io=pipes(line(packet())),done=h.invoke(io);
+    await seen.promise;
+    assert.equal(await h.invoke(pipes(line(packet()))),1);
+    if (event==='window') h.controller.abort();
+    if (event==='account') h.disconnect();
+    if (event==='guest') io.controller.abort();
+    gate.resolve({ticket:'a'.repeat(43)});
+    assert.equal(await done,1);
+    assert.deepEqual(h.sent,[]);
+    assert.deepEqual(io.lines,[]);
+    assert.deepEqual(h.receipts,[]);
+  }
+});
+test('Ctrl-C stops an unfinished stream, permits a new request and checks the first charge',async()=>{
+  const source=Promise.withResolvers();
+  let cancelled=false;
+  const data=new ReadableStream({
+    start(c){ c.enqueue(bytes('data: partial\n\n'));source.resolve(); },
+    cancel(){cancelled=true;},
+  });
+  let i=0;
+  const h=host({reply:()=>stream(i++ ? 'data: finished\n\n' : data)});
+  const one=packet(),io=pipes(line(one)),done=h.invoke(io);
+  await source.promise;
+  for(let n=0;io.lines.length<2&&n<100;n++)await wait(5);
+  assert.equal(io.lines.length,2);
+  io.controller.abort();
+  assert.equal(await done,1);
+  assert.ok(cancelled);
+  assert.ok(h.sent[0].signal.aborted);
+  assert.equal(io.lines.length,2);
+  const next=packet();
+  assert.equal(await h.invoke(pipes(line(next))),0);
+  assert.deepEqual(h.receipts,[one.requestId,next.requestId]);
+});
+test('statuses are sanitized and failed calls are never resubmitted',async()=>{
+  for (const status of [400,401,402,403,409,413,429,503]) {
+    const h=host({reply:()=>new Response('internal detail',{status})});
+    const p=packet(),io=pipes(line(p));
+    assert.equal(await h.invoke(io),0);
+    assert.equal(io.lines[0].status,status);
+    assert.doesNotMatch(Buffer.from(io.lines[1].data,'base64').toString(),/internal detail/);
+    assert.deepEqual(io.lines[2],{done:true});
+    assert.equal(h.sent.length,1);
+    assert.deepEqual(h.receipts,[p.requestId]);
+  }
+});

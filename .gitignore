@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*.erofs
+*.tgz
+node_modules/
+target/
+build/
+dist/
+*.log
+*.jsonl
+*.sqlite*
+.env
+.env.*
+*.key
+*.pem
+pg_service.conf
+QCODEX-NOTICES.txt

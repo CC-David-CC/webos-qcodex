@@ -1,0 +1,550 @@
+// The account index stays in the host. Only one selected rollout and files
+// created in this guest are present on its private sessions mount.
+const maxBytes = 64 * 1024 * 1024;
+const maxFiles = 4096;
+const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+const version = new RegExp('^' + uuid + '$');
+function validName(name) {
+  return name === null || (typeof name === 'string' && name.length && name.trim() === name &&
+    Array.from(name).length <= 120 && !/[\p{C}\p{Zl}\p{Zp}]/u.test(name));
+}
+function nameState(reply) {
+  return typeof reply?.nameVersion === 'string' && version.test(reply.nameVersion) && validName(reply.name);
+}
+const filename = new RegExp('^/([0-9]{4})/([0-9]{2})/([0-9]{2})/rollout-' +
+  '\\1-\\2-\\3T([01][0-9]|2[0-3])-([0-5][0-9])-([0-5][0-9])-(' + uuid + ')(?:_(' + uuid + '))?[.]jsonl$');
+const digestPattern = /^[0-9a-f]{64}$/;
+const decoder = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true});
+
+function fail(code, message = code) {
+  return Object.assign(new Error(message), {code});
+}
+function directory(path) {
+  if (typeof path !== 'string' || !/^\/[0-9]{4}(?:\/[0-9]{2}){0,2}$/.test(path)) return false;
+  const [year, month = '01', day = '01'] = path.slice(1).split('/');
+  const date = year + '-' + month + '-' + day;
+  const time = Date.parse(date + 'T00:00:00Z');
+  return year !== '0000' && Number.isFinite(time) && new Date(time).toISOString().startsWith(date);
+}
+function identity(path) {
+  const m = typeof path === 'string' && filename.exec(path);
+  if (!m || m[7] === m[8] || !directory(path.slice(0, 11))) throw fail('EACCES');
+  return m[7];
+}
+function parent(path) {
+  return path.slice(0, path.lastIndexOf('/')) || '/';
+}
+function encode(bytes) {
+  if (bytes.toBase64) return bytes.toBase64();
+  const parts = [];
+  for (let pos = 0; pos < bytes.length; pos += 24576) {
+    parts.push(btoa(String.fromCharCode(...bytes.subarray(pos, pos + 24576))));
+  }
+  return parts.join('');
+}
+function decode(data, length) {
+  if (typeof data !== 'string' || data.length !== 4 * Math.ceil(length / 3)) throw fail('EIO');
+  const bytes = Uint8Array.fromBase64
+    ? Uint8Array.fromBase64(data, {lastChunkHandling:'strict'})
+    : Uint8Array.from(atob(data), ch => ch.charCodeAt(0));
+  if (bytes.length !== length) throw fail('EIO');
+  return bytes;
+}
+async function digest(bytes) {
+  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(hash), octet => octet.toString(16).padStart(2, '0')).join('');
+}
+
+function label(text) {
+  if (typeof text !== 'string') return '';
+  const visible = text.slice(0, 1024).replace(/[\p{C}\s]+/gu, ' ').trim();
+  return Array.from(visible).slice(0, 120).join('').trim();
+}
+function question(payload) {
+  if (payload.type === 'user_message') return label(payload.message);
+  if (payload.type === 'item_completed' && payload.item?.type === 'UserMessage' &&
+      Array.isArray(payload.item.content)) {
+    for (const part of payload.item.content) {
+      if (part?.type === 'text' && label(part.text)) return label(part.text);
+    }
+  }
+  return '';
+}
+
+// Validate completed lines without changing even the whitespace or decoding a
+// partly written UTF-8 sequence. Native writes can span several 9p requests.
+function validate(bytes, from, end, thread) {
+  let meta, title, goal;
+  try {
+    for (let pos = from; pos < end;) {
+      const lf = bytes.indexOf(10, pos);
+      if (lf < 0 || lf >= end) throw fail('EINVAL');
+      const record = JSON.parse(decoder.decode(bytes.subarray(pos, lf)));
+      if (typeof record?.timestamp !== 'string' || !record.timestamp.trim() ||
+          typeof record.type !== 'string' || !record.payload || typeof record.payload !== 'object' ||
+          Array.isArray(record.payload) || (record.type === 'session_meta') !== (pos === 0)) throw fail('EINVAL');
+      if (pos === 0) {
+        if (record.payload.id !== thread) throw fail('EINVAL');
+        meta = record.payload;
+      } else if (record.type === 'event_msg' && !title) {
+        title = question(record.payload);
+        if (!goal && record.payload.type === 'thread_goal_updated') goal = label(record.payload.goal?.objective);
+      }
+      pos = lf + 1;
+    }
+  } catch {
+    throw fail('EINVAL', 'The conversation data is incomplete or invalid.');
+  }
+  if (meta?.history_base != null) throw fail('ENOTSUP');
+  return {meta, title, goal};
+}
+
+const apiCodes = {400:'EINVAL',401:'EACCES',403:'EACCES',404:'ESTALE',409:'ESTALE',412:'ESTALE',
+  413:'EFBIG',422:'EINVAL',429:'EAGAIN',507:'ENOSPC'};
+const messages = {
+  ESTALE:'This conversation changed elsewhere. Reopen it before continuing.',
+  ENOSPC:'Conversation history is full. New messages could not be saved.',
+  EFBIG:'This conversation reached the 64 MiB limit. Start a new conversation.',
+  EACCES:'Sign in again to access this conversation.',
+  EINVAL:'The conversation data is incomplete or invalid.',
+  ENOTSUP:'This conversation depends on another session and cannot be saved or opened on its own.',
+};
+const denied = () => { throw fail('EROFS'); };
+
+export function createHistory({files, valid, run, signal, status = () => {}}) {
+  const records = new Map();
+  const dirs = new Set(['/']);
+  const dirty = new Set();
+  const writes = new Map();
+  let selected, loaded = false, closed = false, closing, generation = 0;
+
+  function active() {
+    return !closed && !signal?.aborted && valid();
+  }
+  function check() {
+    if (!active()) throw fail('ESTALE');
+  }
+  function mounted() {
+    check();
+    if (closing || !loaded) throw fail('ESTALE');
+  }
+  function notify(message, state) {
+    if (active()) status(message, state);
+  }
+  function report(error) {
+    notify(messages[error.code] || 'Could not sync conversation history. Check the connection.', 'error');
+  }
+  async function request(action, fields, guard = check, attempted = null) {
+    for (let attempt = 0; ; attempt++) {
+      guard();
+      let reply;
+      try {
+        reply = await files.request('history-' + action, {resource:'qcodex', run, ...fields});
+      } catch (error) {
+        guard();
+        const code = apiCodes[error?.status] || error?.code || 'EIO';
+        if (error?.name === 'AbortError') throw fail('ESTALE');
+        if (action === 'save' && attempted && attempt > 0 && code === 'ESTALE') {
+          // A previous upload may have committed before its reply was lost.
+          // Reconcile using the index without fetching an unrelated chat.
+          const {entries} = await request('list', {}, guard);
+          guard();
+          const saved = Array.isArray(entries) && entries.find(row => row.path === fields.path &&
+              row.bytes === attempted.bytes && row.sha256 === attempted.sha256);
+          if (saved) return saved;
+        }
+        const retry = error?.status === 408 || code === 'EAGAIN' ||
+          (error?.status ? error.status >= 500 && error.status !== 507 : code === 'EIO');
+        if (!retry || attempt >= 2) throw fail(code);
+        await new Promise(resolve => setTimeout(resolve, 150 * (attempt + 1)));
+        continue;
+      }
+      guard();
+      return reply;
+    }
+  }
+
+  function makeRecord(path, entry) {
+    const size = entry?.bytes ?? 0;
+    const updated = entry?.updated ?? new Date().toISOString();
+    const time = typeof updated === 'number' ? updated : Date.parse(updated);
+    return {path, thread:identity(path), own:!entry, title:entry?.name ? '' : entry?.title ?? '',
+      name:entry?.name ?? null, nameVersion:entry?.nameVersion ?? null, cwd:entry?.cwd ?? '',
+      updated, mtimeMs:Number.isFinite(time) ? time : Date.now(), hash:entry?.sha256 ?? null,
+      saved:size, complete:size, size, data:entry ? null : new Uint8Array(0)};
+  }
+  const ready = (async () => {
+    const {entries} = await request('list', {});
+    check();
+    if (!Array.isArray(entries)) throw fail('EIO');
+    if (entries.length > maxFiles) throw fail('ENOSPC');
+    for (const entry of entries) {
+      if (!nameState(entry) || records.has(entry.path) || !Number.isSafeInteger(entry.bytes) || entry.bytes < 1 ||
+          typeof entry.sha256 !== 'string' || !digestPattern.test(entry.sha256) ||
+          (entry.title != null && typeof entry.title !== 'string') ||
+          (entry.cwd != null && typeof entry.cwd !== 'string') ||
+          (entry.updated != null && !['string','number'].includes(typeof entry.updated))) throw fail('EIO');
+      if (entry.bytes > maxBytes) throw fail('EFBIG');
+      const record = makeRecord(entry.path, entry);
+      records.set(record.path, record);
+    }
+    loaded = true;
+  })().catch(error => { report(error); throw error; });
+
+  function metadata(r) {
+    return {path:r.path, bytes:r.saved, sha256:r.hash, title:r.name || r.title || r.goal || 'Qcodex session',
+      name:r.name, nameVersion:r.nameVersion, cwd:r.cwd, updated:r.updated};
+  }
+  function list() {
+    mounted();
+    return Array.from(records.values()).filter(r => r.hash).map(metadata);
+  }
+  function select(path) {
+    mounted();
+    const r = path == null ? undefined : records.get(path);
+    if (path != null && !r?.hash) throw fail('ENOENT');
+    if (selected !== r) {
+      if (selected && !selected.own) {
+        if (dirty.has(selected) || Array.from(writes.values()).includes(selected)) {
+          throw fail('EBUSY', 'Finish saving before changing conversations.');
+        }
+        selected.data = selected.loading = null;
+      }
+      ++generation;
+      selected = r;
+    }
+    return r && metadata(r);
+  }
+  function visible(path) {
+    const r = records.get(path);
+    return r && (r.own || r === selected) ? r : undefined;
+  }
+  function folder(path) {
+    return dirs.has(path) || !!(selected && directory(path) && selected.path.startsWith(path + '/'));
+  }
+
+  async function hydrate(r, guard) {
+    if (r.data) return;
+    if (!r.loading) {
+      const loading = (async () => {
+        const result = await request('read', {path:r.path, expected:r.hash}, guard);
+        guard();
+        if (result?.sha256 !== r.hash || result.nameVersion !== r.nameVersion) throw fail('ESTALE');
+        const data = decode(result.data, r.saved);
+        const hash = await digest(data);
+        guard();
+        if (hash !== r.hash) throw fail('EIO');
+        validate(data, 0, data.length, r.thread);
+        r.data = data;
+      })();
+      r.loading = loading;
+      try { await loading; }
+      catch (error) {
+        guard();
+        report(error);
+        throw fail(error.code || 'EIO');
+      } finally {
+        if (r.loading === loading) r.loading = null;
+      }
+    } else await r.loading;
+    guard();
+  }
+
+  // Only a completed read authorizes the selected rollout for an index update.
+  // The selection's generation must survive the account request and SHA check.
+  async function resume(path, permitted = () => true) {
+    if (!path || !permitted()) throw fail('EACCES');
+    select(path);
+    const r = selected, epoch = generation;
+    const guard = () => {
+      mounted();
+      if (selected !== r || epoch !== generation || !permitted()) throw fail('ESTALE');
+    };
+    try {
+      await hydrate(r, guard);
+      guard();
+      return metadata(r);
+    } catch (error) {
+      if (epoch === generation && selected === r && active() && !closing && !dirty.has(r)) select(null);
+      throw error;
+    }
+  }
+  async function setName(thread, name, permitted = () => true) {
+    mounted();
+    if (!permitted() || !version.test(thread) || !validName(name)) throw fail('EINVAL');
+    const matches = Array.from(records.values()).filter(r => r.thread === thread && visible(r.path));
+    const r = matches.sort((a, b) => b.mtimeMs - a.mtimeMs)[0];
+    if (!r || !r.data || !r.complete) throw fail('EACCES');
+    if (r.blocked) throw r.blocked;
+    if (r.rename) throw fail('EBUSY');
+    if (r.name === name) return;
+    r.rename = {name, permitted};
+    dirty.add(r);
+    notify('Saving conversation name…', 'saving');
+    await sync(r);
+  }
+  async function saveName(r) {
+    const {name, permitted} = r.rename;
+    const guard = () => {
+      check();
+      if (!permitted() || !visible(r.path) || !r.hash || !r.nameVersion) throw fail('ESTALE');
+    };
+    const reply = await request('name', {path:r.path, expected:r.hash, nameVersion:r.nameVersion, name}, guard);
+    guard();
+    if (!nameState(reply) || reply.sha256 !== r.hash || reply.name !== name ||
+        reply.nameVersion === r.nameVersion || typeof reply.title !== 'string') throw fail('ESTALE');
+    for (const sibling of records.values()) {
+      if (sibling.thread !== r.thread) continue;
+      sibling.name = name;
+      sibling.nameVersion = reply.nameVersion;
+    }
+    if (!name) r.title = reply.title;
+    r.rename = null;
+  }
+
+  // Only one compare-and-save may run per file. If an append arrives while
+  // saving, the next revision uses the last acknowledged digest as its base.
+  async function drain(r) {
+    check();
+    if (r.blocked) throw r.blocked;
+    if (r.saving) return r.saving;
+    if (r.saved === r.complete && !r.rename) return;
+    clearTimeout(r.timer);
+    r.saving = (async () => {
+      while (r.saved < r.complete || r.rename) {
+        if (r.saved === r.complete) {
+          await saveName(r);
+          continue;
+        }
+        const length = r.complete;
+        const prefix = r.data.subarray(0, length);
+        const hash = await digest(prefix);
+        check();
+        const reply = await request('save', {path:r.path, expected:r.hash, data:encode(prefix)},
+          check, {bytes:length,sha256:hash});
+        check();
+        if (reply?.sha256 !== hash) throw fail('ESTALE');
+        r.hash = hash;
+        r.saved = length;
+        // An ordinary transcript append cannot adopt a competing rename.
+        if (!nameState(reply) || (r.nameVersion && r.nameVersion !== reply.nameVersion) ||
+            r.name !== reply.name || (!r.nameVersion && reply.createdThread === false)) throw fail('ESTALE');
+        r.nameVersion = reply.nameVersion;
+        r.updated = new Date().toISOString();
+      }
+      if (r.saved === r.size) {
+        dirty.delete(r);
+        if (!dirty.size) notify('Conversation saved.', 'saved');
+      }
+    })().catch(error => {
+      if (['ESTALE','EINVAL','EACCES','EFBIG','ENOSPC'].includes(error.code)) r.blocked = error;
+      report(error);
+      throw error;
+    }).finally(() => { r.saving = null; });
+    return r.saving;
+  }
+  async function sync(r) {
+    // A cold append can still be waiting for its initial read and have no
+    // dirty bytes yet. Honor it when fsync, unmount and window close race.
+    const accepted = Array.from(writes.keys()).filter(work => writes.get(work) === r);
+    const failed = accepted.length && (await Promise.allSettled(accepted)).find(job => job.status === 'rejected');
+    do { await drain(r); } while (r.saved < r.complete || r.rename);
+    check();
+    if (failed) throw failed.reason;
+    if (r.size !== r.complete) {
+      const error = fail('EINVAL');
+      report(error);
+      throw error;
+    }
+  }
+  async function flushAll() {
+    if (!loaded) await ready;
+    do {
+      check();
+      const jobs = new Set([...dirty, ...writes.values()]);
+      const pending = await Promise.allSettled(Array.from(jobs, sync));
+      check();
+      const failed = pending.find(job => job.status === 'rejected');
+      if (failed) throw failed.reason;
+    } while (dirty.size || writes.size);
+  }
+  function flush() {
+    return closing || flushAll().catch(error => {
+      if (closing) return closing;
+      throw error;
+    });
+  }
+
+  function append(r, data) {
+    if (r.blocked) throw r.blocked;
+    if (!data.byteLength) return 0;
+    const size = r.size + data.byteLength;
+    if (size > maxBytes) {
+      const error = fail('EFBIG');
+      report(error);
+      throw error;
+    }
+    if (size > r.data.length) {
+      const grown = new Uint8Array(Math.min(maxBytes, Math.max(size, 4096, r.data.length * 2)));
+      grown.set(r.data);
+      r.data = grown;
+    }
+    r.data.set(data, r.size);
+    const lf = data.lastIndexOf(10);
+    if (lf !== -1) {
+      const end = r.size + lf + 1;
+      try {
+        const {meta, title, goal} = validate(r.data, r.complete, end, r.thread);
+        if (typeof meta?.cwd === 'string') r.cwd = meta.cwd;
+        if (title && !r.title) r.title = title;
+        if (goal && !r.goal) r.goal = goal;
+      } catch (error) { report(error); throw error; }
+      r.complete = end;
+      clearTimeout(r.timer);
+      r.timer = setTimeout(() => drain(r).catch(() => {}), 150);
+    }
+    r.size = size;
+    r.mtimeMs = Date.now();
+    const starting = !dirty.size;
+    dirty.add(r);
+    if (starting) notify('Saving conversation…', 'saving');
+    return data.byteLength;
+  }
+  function attr(path) {
+    mounted();
+    if (folder(path)) return {type:'dir', mode:0o700, version:0};
+    const r = visible(path);
+    if (!r) throw fail('ENOENT');
+    return {type:'file', mode:0o600, size:r.size, mtimeMs:r.mtimeMs, version:0};
+  }
+  function setattr(path, change) {
+    const current = attr(path);
+    if ((change.size != null && change.size !== current.size) ||
+        (change.mode != null && (change.mode & 0o7777) !== current.mode) ||
+        [change.uid, change.gid].some(value => value != null && value !== 1000)) denied();
+    if (current.type === 'file' && Number.isFinite(change.mtimeMs)) visible(path).mtimeMs = change.mtimeMs;
+  }
+  function handle(r, flags) {
+    const epoch = generation;
+    let done = false;
+    function scope() {
+      check();
+      if (!r.own && generation !== epoch) throw fail('ESTALE');
+    }
+    function guard() {
+      mounted();
+      if (done) throw fail('EBADF');
+      scope();
+    }
+    const file = {
+      getattr() { guard(); return attr(r.path); },
+      setattr(change) { guard(); setattr(r.path, change); },
+      async read(offset, length) {
+        guard();
+        if (!flags.read) throw fail('EBADF');
+        if (![offset, length].every(n => Number.isSafeInteger(n) && n >= 0)) throw fail('EINVAL');
+        if (!length || offset >= r.size) return new Uint8Array(0);
+        await hydrate(r, scope);
+        guard();
+        return r.data.slice(offset, Math.min(offset + length, r.size));
+      },
+      // Closing drains writes already admitted. A concurrent clean close does
+      // not revoke their receipt, but a session or selection change still does.
+      async fsync() { guard(); await sync(r); scope(); },
+      async close() {
+        if (done) return;
+        done = true;
+        if (flags.write && !closing && (dirty.has(r) || writes.size)) await sync(r);
+      },
+    };
+    async function write(offset, data) {
+      guard();
+      if (!(data instanceof Uint8Array)) throw fail('EINVAL');
+      if (!r.data) await hydrate(r, scope);
+      scope();
+      if (!flags.append && offset !== r.size) throw fail('EROFS');
+      return append(r, data);
+    }
+    if (flags.write) file.write = (offset, data) => {
+      const task = write(offset, data);
+      writes.set(task, r);
+      const release = () => writes.delete(task);
+      task.then(release, release);
+      return task;
+    };
+    return file;
+  }
+
+  function invalidate() {
+    closed = true;
+    signal?.removeEventListener('abort', invalidate);
+    for (const r of records.values()) {
+      clearTimeout(r.timer);
+      r.data = null;
+    }
+    selected = undefined;
+    dirty.clear();
+    writes.clear();
+    records.clear();
+    dirs.clear();
+  }
+  signal?.addEventListener('abort', invalidate, {once:true});
+  function close() {
+    if (!closing) closing = flushAll().finally(invalidate);
+    return closing;
+  }
+  const device = {
+    getattr:attr, setattr,
+    readdir(path) {
+      if (attr(path).type !== 'dir') throw fail('ENOTDIR');
+      const entries = new Map();
+      const add = (item, type) => {
+        if (item !== '/' && parent(item) === path) {
+          const name = item.slice(item.lastIndexOf('/') + 1);
+          entries.set(name, {name, type});
+        }
+      };
+      for (const dir of dirs) add(dir, 'dir');
+      for (const r of records.values()) if (r.own || r === selected) {
+        add(r.path, 'file');
+        if (r === selected) for (let dir = parent(r.path); dir !== '/'; dir = parent(dir)) add(dir, 'dir');
+      }
+      return Array.from(entries.values());
+    },
+    mkdir(path) {
+      mounted();
+      if (folder(path)) throw fail('EEXIST');
+      if (!directory(path)) throw fail('EACCES');
+      if (!folder(parent(path))) throw fail('ENOENT');
+      if (dirs.size >= maxFiles * 3 + 1) throw fail('ENOSPC');
+      for (let dir = path; dir !== '/'; dir = parent(dir)) dirs.add(dir);
+    },
+    open(path, flags) {
+      if (attr(path).type === 'dir') throw fail('EISDIR');
+      if (flags.truncate) denied();
+      return handle(visible(path), flags);
+    },
+    create(path) {
+      mounted();
+      if (records.has(path) || folder(path)) throw fail('EEXIST');
+      const r = makeRecord(path);
+      for (const other of records.values()) {
+        if (r.thread !== other.thread) continue;
+        if (!Array.from(records.values()).some(item => item.thread === r.thread && visible(item.path))) {
+          throw fail('EACCES');
+        }
+        r.name = other.name;
+        r.nameVersion = other.nameVersion;
+        break;
+      }
+      if (!folder(parent(path))) throw fail('ENOENT');
+      if (records.size >= maxFiles) { report(fail('ENOSPC')); throw fail('ENOSPC'); }
+      for (let dir = parent(path); dir !== '/'; dir = parent(dir)) dirs.add(dir);
+      records.set(path, r);
+      return handle(r, {read:true, write:true});
+    },
+    rename:denied, remove:denied,
+    close:() => close().catch(() => {}),
+  };
+  return {device, ready, list, select, resume, setName, unselect:() => select(null), flush, close};
+}

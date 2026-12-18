@@ -1,0 +1,393 @@
+"""Authenticated control requests and single-use tickets for one qcodex VM."""
+import asyncio
+import hashlib
+import hmac
+import json
+import re
+import secrets
+import threading
+import time
+from dataclasses import dataclass, field
+from uuid import UUID, uuid4
+
+from aiohttp import ClientError, ClientSession, ClientTimeout, DummyCookieJar, web
+
+from .identity import Billing
+from .history_store import HistoryStore, HistoryError
+
+MODEL = 'qwen4-llm-49-gpu'
+ENDPOINT = 'https://api.ksu.codes/v1/responses'
+PATH = '/api/qcodex/responses'
+MAX_BYTES = 1 << 20
+MAX_STREAM = 8 << 20
+TICKET_LIFETIME = 30
+IDLE = 86400
+ALLOWED = frozenset('model stream store input tools tool_choice parallel_tool_calls reasoning '
+                    'stream_options include text instructions max_output_tokens'.split())
+
+
+def require(condition):
+    if not condition:
+        raise web.HTTPBadRequest(text='Unsupported qcodex request.')
+
+
+def canonical(value):
+    try:
+        return isinstance(value, str) and str(UUID(value)) == value
+    except ValueError:
+        return False
+
+
+def _unique(pairs):
+    result = dict(pairs)
+    require(len(result) == len(pairs))
+    return result
+
+
+def _local_items(value, depth=0):
+    """Only text and client-executed calls. Never request networked content from a guest."""
+    require(depth < 40)
+    if isinstance(value, list):
+        for item in value:
+            _local_items(item, depth+1)
+    if isinstance(value, dict):
+        require(not {'url','image_url','file_url','file_id','server_url','connector_id'} & value.keys())
+        require(value.get('type') not in ('input_image','input_file','item_reference','computer_call',
+                                         'mcp_call','web_search_call','file_search_call'))
+        for item in value.values():
+            _local_items(item, depth+1)
+
+
+def _client_tool(tool):
+    if not isinstance(tool, dict):
+        return False
+    if tool.get('type') in ('function','custom'):
+        return True
+    # The native CLI groups local TUI and agent functions in namespaces.
+    # Never admit a hosted tool, a remote connector or nested namespaces.
+    members = tool.get('tools')
+    return (tool.get('type') == 'namespace' and
+            tool.get('name') in ('multi_agent_v1','mcp__codex_tui') and
+            set(tool) <= {'type','name','description','tools'} and
+            isinstance(members,list) and bool(members) and
+            all(isinstance(t,dict) and t.get('type') in ('function','custom') for t in members))
+
+
+def decode(raw, call, *, attribution=None):
+    try:
+        packet = json.loads(raw.decode('utf8'), object_pairs_hook=_unique,
+                            parse_constant=lambda _:require(False))
+        require(isinstance(packet,dict) and set(packet) == {'v','requestId','thread','turn','body'})
+        require(type(packet['v']) is int and packet['v'] == 1 and packet['requestId'] == call)
+        for name in ('thread','turn'):
+            require(packet[name] is None or canonical(packet[name]))
+        body = packet['body']
+        require(isinstance(body,dict) and set(body) <= ALLOWED and body.get('model') == MODEL)
+        require(body.get('stream') is True and body.get('store') is False and
+                isinstance(body.get('input'),list) and body['input'])
+        tools = body.get('tools',[])
+        require(isinstance(tools,list))
+        require(all(_client_tool(t) for t in tools))
+        _local_items(body['input'])
+        # Never forward guest HTTP headers, provider choices, IDs or retry policy.
+        if attribution:
+            thread, turn = attribution
+            body['client_metadata'] = dict(thread_id=thread, turn_id=turn, webos_goal_id=turn)
+        return json.dumps(body, ensure_ascii=False, allow_nan=False, separators=(',',':')).encode()
+    except (TypeError,ValueError,RecursionError,UnicodeError):
+        raise web.HTTPBadRequest(text='Unsupported qcodex request.') from None
+
+
+@dataclass
+class Call:
+    call_id: str
+    digest: str
+    retry: str = field(default_factory=lambda:'webos-qcodex-'+uuid4().hex)
+    turn: str = field(default_factory=lambda:str(uuid4()))
+    request_id: UUID | None = None
+    started: bool = False
+    no_charge: bool = False
+
+
+@dataclass
+class Session:
+    owner: str
+    sid: str = field(repr=False)
+    name: str = field(default_factory=lambda:str(uuid4()))
+    calls: dict = field(default_factory=dict,repr=False)
+    history_lock: threading.Lock = field(default_factory=threading.Lock,repr=False)
+    created: set[str] = field(default_factory=set,repr=False)
+    selected: str | None = field(default=None,repr=False)
+    until: float = field(default_factory=lambda:time.monotonic()+IDLE)
+    busy: bool = False
+    stopped: bool = False
+
+
+class Qcodex:
+    def __init__(self, active_session, origin, store, secret):
+        self.active_session = active_session
+        self.origin = origin.rstrip('/')
+        self.billing = Billing(store,secret)
+        self.history = HistoryStore(store)
+        self.lock = threading.Lock()
+        self.sessions = {}
+        self.tickets = {}
+        self.closing = False
+        self.pending = set()
+
+    def check_ready(self):
+        """Verify the runtime role and metering schema without touching any account."""
+        with self.billing.store.transaction() as db:
+            for table, privileges in {
+                'webos_qcodex.thread': 'SELECT INSERT DELETE',
+                'webos_qcodex.rollout': 'SELECT INSERT UPDATE DELETE',
+                'webos_qcodex.record': 'SELECT INSERT',
+                'webos_qcodex.billing_key': 'SELECT INSERT',
+                'webos_inference.api_key': 'SELECT INSERT UPDATE',
+                'webos_inference.request': 'SELECT',
+                'webos_inference.meter_order': 'SELECT',
+            }.items():
+                for privilege in privileges.split():
+                    if not db.execute('SELECT has_table_privilege(%s, %s) AS ok',
+                                      (table,privilege)).fetchone()['ok']:
+                        raise RuntimeError('Missing qcodex runtime permission.')
+            for column in ('native_name','name_version'):
+                if not db.execute("SELECT has_column_privilege('webos_qcodex.thread',%s,'UPDATE') AS ok",
+                                  (column,)).fetchone()['ok']:
+                    raise RuntimeError('Missing qcodex conversation name permission.')
+            db.execute("""
+                SELECT r.id,r.cc,r.retry_key,m.settled_at,a.disabled,b.key_id
+                  FROM webos_inference.request r
+                  JOIN webos_inference.meter_order m ON m.request_id=r.id
+                  JOIN webos_qcodex.billing_key b ON b.key_id=r.key_id
+                  JOIN webos_identity.account a ON a.subject=r.owner
+                 WHERE false""")
+
+    def _expire(self):
+        now = time.monotonic()
+        for key, session in list(self.sessions.items()):
+            if session.stopped or now >= session.until:
+                session.stopped = True
+                del self.sessions[key]
+        for key, (deadline, session, item) in list(self.tickets.items()):
+            if now >= deadline or session.stopped:
+                # Claimed tickets leave this map before a request can start.
+                item.no_charge = True
+                del self.tickets[key]
+
+    def dispatch(self, principal, data):
+        """Called solely by WebOS' verified FileGateway, on a worker thread."""
+        if (principal.kind != 'registered' or principal.deadline <= time.time() or self.closing
+                or not self.active_session(principal.sub,principal.sid)):
+            raise web.HTTPForbidden(text='Sign in to use qcodex.')
+        require(isinstance(data,dict) and data.get('resource')=='qcodex')
+        op = data.get('operation')
+        require(isinstance(op,str))
+        keys = set(data) - {'operation','resource'}
+        with self.lock:
+            self._expire()
+            if self.closing:
+                raise web.HTTPServiceUnavailable()
+            if op == 'start':
+                require(keys=={'model'} and data['model']==MODEL)
+                if len(self.sessions) >= 4096:
+                    raise web.HTTPTooManyRequests()
+                session = Session(principal.sub,principal.sid)
+                self.sessions[session.name] = session
+                return {'run':session.name,'model':MODEL}
+            require(canonical(data.get('run')))
+            session = self.sessions.get(data['run'])
+            if not session or (session.owner,session.sid) != (principal.sub,principal.sid):
+                raise web.HTTPForbidden(text='Reopen qcodex to reconnect.')
+            session.until = time.monotonic()+IDLE
+            if op == 'stop':
+                require(keys=={'run'})
+                session.stopped = True
+                self._expire()
+                return {}
+            if op == 'authorize':
+                require(keys=={'run','call','digest'} and canonical(data['call'])
+                        and isinstance(data['digest'],str) and re.fullmatch('[a-f0-9]{64}',data['digest']))
+                if data['call'] in session.calls:
+                    raise web.HTTPConflict(text='This request was already issued.')
+                if (session.busy or len(self.tickets)>=4096 or
+                        any(record[1] is session for record in self.tickets.values())):
+                    raise web.HTTPTooManyRequests(text='A previous request is still active.')
+                ticket = secrets.token_urlsafe(32)
+                item = Call(data['call'],data['digest'])
+                session.calls[item.call_id] = item
+                self.tickets[ticket]=(time.monotonic()+TICKET_LIFETIME,session,item)
+                return {'ticket':ticket}
+            if op == 'receipt':
+                require(keys=={'run','call'} and canonical(data['call']))
+                item = session.calls.get(data['call'])
+                if not item:
+                    raise web.HTTPNotFound()
+                if item.no_charge:
+                    return {'pending':False,'cc':0}
+        if op == 'receipt':
+            result = self.billing.receipt(session.owner,item.retry,item.request_id)
+            if (session.stopped or self.closing or principal.deadline <= time.time()
+                    or not self.active_session(session.owner,session.sid)):
+                raise web.HTTPForbidden()
+            return result
+        if op in ('history-list','history-read','history-save','history-delete','history-name'):
+            try:
+                with session.history_lock:
+                    if (session.stopped or self.closing or principal.deadline <= time.time()
+                            or not self.active_session(session.owner,session.sid)):
+                        raise web.HTTPForbidden()
+                    path = data.get('path')
+                    if op == 'history-name' and (not isinstance(path,str) or
+                            path != session.selected and path not in session.created):
+                        raise web.HTTPForbidden(text='Open the conversation before naming it.')
+                    result = self.history.dispatch(session.owner,op,data)
+                    if op == 'history-read':
+                        session.selected = path
+                    elif op == 'history-save' and result.get('createdThread') is True:
+                        session.created.add(path)
+                    elif op == 'history-delete':
+                        session.created.discard(path)
+                        if session.selected == path:
+                            session.selected = None
+            except HistoryError as error:
+                cls = {400:web.HTTPBadRequest,403:web.HTTPForbidden,404:web.HTTPNotFound,
+                       409:web.HTTPConflict,413:web.HTTPRequestEntityTooLarge,
+                       507:web.HTTPInsufficientStorage}.get(error.status,web.HTTPServiceUnavailable)
+                if error.status == 413:
+                    raise cls(max_size=67108864,actual_size=67108865,text=error.message) from None
+                raise cls(text=error.message) from None
+            if (session.stopped or self.closing or principal.deadline <= time.time()
+                    or not self.active_session(session.owner,session.sid)):
+                raise web.HTTPForbidden()
+            return result
+        raise web.HTTPBadRequest(text='Unsupported qcodex action.')
+
+    async def _current(self, request, session):
+        if (self.closing or session.stopped or time.monotonic()>=session.until
+                or not request.transport or request.transport.is_closing()):
+            return False
+        active = await asyncio.to_thread(self.active_session,session.owner,session.sid)
+        return (active and not self.closing and not session.stopped and time.monotonic()<session.until
+                and request.transport is not None and not request.transport.is_closing())
+
+    async def _watch(self, request, session, task):
+        next_check = 0
+        while not task.done():
+            if (session.stopped or self.closing or not request.transport or request.transport.is_closing()):
+                task.cancel()
+                return
+            if time.monotonic()>=next_check:
+                try:
+                    active = await self._current(request,session)
+                except Exception:
+                    active = False
+                if not active:
+                    task.cancel()
+                    return
+                next_check = time.monotonic()+2
+            await asyncio.sleep(.15)
+
+    async def respond(self, request):
+        if (request.raw_path!=PATH or request.headers.getall('Origin',[])!=[self.origin]
+                or request.content_type!='application/json' or 'Content-Encoding' in request.headers
+                or len(request.headers.getall('X-WebOS-Qcodex',[]))!=1):
+            raise web.HTTPForbidden()
+        if not 0 < (request.content_length or 0) <= MAX_BYTES:
+            raise web.HTTPBadRequest()
+        with self.lock:
+            self._expire()
+            record=self.tickets.pop(request.headers['X-WebOS-Qcodex'],None)
+            if not record or self.closing:
+                raise web.HTTPForbidden()
+            deadline, session, item = record
+            if session.busy:
+                raise web.HTTPConflict()
+            session.busy = True
+        worker = asyncio.create_task(self._relay(request,session,item,deadline))
+        watcher = asyncio.create_task(self._watch(request,session,worker))
+        self.pending.add(worker)
+        try:
+            return await worker
+        except asyncio.CancelledError:
+            worker.cancel()
+            raise
+        except (ClientError,TimeoutError):
+            raise web.HTTPServiceUnavailable(text='qcodex is temporarily unavailable.') from None
+        finally:
+            watcher.cancel()
+            self.pending.discard(worker)
+            with self.lock:
+                session.busy = False
+                if not item.started:
+                    item.no_charge = True
+            await asyncio.gather(watcher,return_exceptions=True)
+
+    async def _relay(self, request, session, item, deadline):
+        async with asyncio.timeout_at(asyncio.get_running_loop().time()+max(0,deadline-time.monotonic())):
+            raw = await request.read()
+        require(hmac.compare_digest(hashlib.sha256(raw).hexdigest(),item.digest))
+        data = decode(raw,item.call_id,attribution=(session.name,item.turn))
+        if not await self._current(request,session):
+            raise web.HTTPForbidden()
+        try:
+            credential = await asyncio.to_thread(self.billing.credential,session.owner)
+        except web.HTTPTooManyRequests:
+            return web.json_response({'error':'Account key limit reached.'},status=429,
+                                     headers={'Cache-Control':'no-store','X-WebOS-Qcodex-Error':'key-limit'})
+        except web.HTTPForbidden:
+            raise web.HTTPUnauthorized(text='Check your qcodex API access.') from None
+        if not await self._current(request,session) or time.monotonic()>=deadline or session.stopped:
+            raise web.HTTPForbidden()
+        headers = {'Authorization':'Bearer '+credential,'Content-Type':'application/json',
+                   'Accept':'text/event-stream','Idempotency-Key':item.retry,
+                   'X-WebOS-QCodex-Thread':session.name,'X-WebOS-QCodex-Turn':item.turn,
+                   'X-WebOS-QCodex-Goal':item.turn}
+        async with ClientSession(timeout=ClientTimeout(total=885,connect=15),
+                                 cookie_jar=DummyCookieJar(),trust_env=False) as client:
+            item.started=True
+            async with client.post(ENDPOINT,data=data,headers=headers,allow_redirects=False) as upstream:
+                rid = upstream.headers.get('X-Request-ID')
+                if canonical(rid):
+                    item.request_id = UUID(rid)
+                if upstream.status!=200 or upstream.content_type!='text/event-stream':
+                    status = upstream.status if upstream.status in (400,401,402,403,409,413,429) else 503
+                    if status in (400,401,402,403,409,413,429) and not item.request_id:
+                        item.no_charge = True
+                    return web.json_response({'error':'The request could not be completed.'},
+                                             status=status,headers={'Cache-Control':'no-store'})
+                if not await self._current(request,session):
+                    raise web.HTTPForbidden()
+                headers = {'Cache-Control':'no-store','Content-Type':'text/event-stream','X-Accel-Buffering':'no'}
+                if item.request_id:
+                    headers['X-Request-ID']=str(item.request_id)
+                result = web.StreamResponse(headers=headers)
+                await result.prepare(request)
+                size=0
+                async for chunk in upstream.content.iter_chunked(8192):
+                    if session.stopped or self.closing:
+                        raise asyncio.CancelledError()
+                    size+=len(chunk)
+                    if size>MAX_STREAM:
+                        # A clean EOF here would tell the guest the answer is complete.
+                        if request.transport:
+                            request.transport.abort()
+                        raise asyncio.CancelledError()
+                    await result.write(chunk)
+                await result.write_eof()
+                return result
+
+    async def shutdown(self, _app):
+        with self.lock:
+            self.closing = True
+            for session in self.sessions.values():
+                session.stopped = True
+            self._expire()
+        tasks=tuple(self.pending)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks,return_exceptions=True)
+
+    def register(self, app):
+        app.router.add_post(PATH,self.respond)
+        app.on_shutdown.append(self.shutdown)

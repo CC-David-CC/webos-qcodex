@@ -1,0 +1,557 @@
+#!/usr/bin/python3 -I
+"""Guest-only Qcodex. Authorization, usage and endpoint selection belong to WebOS."""
+import sys
+
+if __name__ == "__main__" and sys.argv[1:] not in (["--help"], ["-h"]):
+    print("Starting Qcodex in the browser. Loading Python and the model catalog…", flush=True)
+
+import base64
+import json
+import os
+import select
+import signal
+import stat
+import subprocess
+import threading
+import time
+import unicodedata
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from uuid import UUID, uuid4
+
+BRIDGE = "/run/kw/bin/webos_responses"
+RESUME = "/run/kw/bin/webos_resume"
+LAUNCHER = "/usr/local/lib/qcodex/launcher"
+MODEL = "qwen4-llm-49-gpu"
+PLACEHOLDER = "webos-local-placeholder"  # Deliberately public. Never a grant.
+MAX_REQUEST = 1 << 20
+MAX_RESPONSE = 8 << 20
+MAX_LINE = 11264
+TIMEOUT = 900
+
+
+def require(ok):
+    if not ok:
+        raise ValueError("Invalid bridge message")
+
+
+def unique(pairs):
+    result = dict(pairs)
+    require(len(result) == len(pairs))
+    return result
+
+
+def parse(data):
+    return json.loads(data.decode("utf-8"), object_pairs_hook=unique,
+                      parse_constant=lambda _: require(False))
+
+
+def uuid_hint(value):
+    try:
+        return str(UUID(value)) if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
+def envelope(data, headers):
+    body = parse(data)
+    require(isinstance(body, dict) and body.get("model") == MODEL
+            and body.get("stream") is True and body.get("store") is False
+            and isinstance(body.get("input"), list))
+    # Extract correlation hints only. The broker chooses authoritative IDs.
+    meta = body.pop("client_metadata", None) or {}
+    require(isinstance(meta, dict))
+    raw = meta.get("x-codex-turn-metadata") or headers.get("x-codex-turn-metadata")
+    turn = parse(raw.encode()) if isinstance(raw, str) else {}
+    require(isinstance(turn, dict))
+    thread = uuid_hint(headers.get("thread-id") or turn.get("thread_id"))
+    # Never forward local session metadata, routing, cache policy or authentication.
+    for key in ("prompt_cache_key", "prompt_cache_options", "service_tier", "request_country"):
+        body.pop(key, None)
+    require(body.keys() <= {"model", "stream", "store", "input", "tools", "tool_choice",
+                             "parallel_tool_calls", "reasoning", "stream_options", "include",
+                             "text", "instructions", "max_output_tokens"})
+    packet = dict(v=1, requestId=str(uuid4()), thread=thread,
+                  turn=uuid_hint(turn.get("turn_id")) if thread else None, body=body)
+    line = json.dumps(packet, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode() + b"\n"
+    require(len(line) <= MAX_REQUEST)
+    return line
+
+
+def stop(child):
+    if child.poll() is None:
+        child.terminate()
+        try:
+            child.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+
+
+def frames(client, line):
+    """Interleave bounded pipe I/O and disconnect checks, including during upload."""
+    with subprocess.Popen([BRIDGE], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, bufsize=0, cwd="/tmp",
+                          env={"PATH": "/usr/bin:/bin"}) as proc:
+        try:
+            os.set_blocking(proc.stdin.fileno(), False)
+            os.set_blocking(proc.stdout.fileno(), False)
+            pending = memoryview(line)
+            buf = bytearray()
+            deadline = time.monotonic() + TIMEOUT
+            while time.monotonic() < deadline:
+                ready, writers, _ = select.select([client, proc.stdout],
+                                                  [proc.stdin] if pending else [], [], .25)
+                if client in ready:
+                    raise ConnectionAbortedError
+                if writers:
+                    n = proc.stdin.write(pending)
+                    pending = pending[n or 0:]
+                    if not pending:
+                        proc.stdin.close()
+                if proc.stdout not in ready:
+                    continue
+                part = proc.stdout.read(8192)
+                if part is None:
+                    continue
+                if not part:
+                    raise ValueError("Missing completion")
+                buf.extend(part)
+                while (end := buf.find(b"\n")) >= 0:
+                    require(not pending and 0 < end < MAX_LINE)
+                    frame = parse(buf[:end])
+                    del buf[:end + 1]
+                    require(isinstance(frame, dict))
+                    if frame.get("done") is True:
+                        require(len(frame) == 1 and not buf and proc.wait(timeout=2) == 0)
+                        return
+                    yield frame
+                require(len(buf) < MAX_LINE)
+            raise TimeoutError
+        finally:
+            stop(proc)
+
+
+class Handler(BaseHTTPRequestHandler):
+    # Close-delimited, one request per connection. Never log headers or prompts.
+    def log_message(self, *args):
+        pass
+
+    def send_error(self, code, *args):
+        self.send_response_only(code)
+        self.send_header("Connection", "close")
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(b'{"error":{"message":"Guest bridge request failed."}}')
+
+    def do_POST(self):
+        h = self.headers
+        if (self.path != "/v1/responses" or self.requestline.split()[1] != self.path
+                or h.get_all("Host") != [f"127.0.0.1:{self.server.server_port}"]
+                or h.get_all("Authorization") != ["Bearer " + PLACEHOLDER]
+                or any(k in h for k in ("Transfer-Encoding", "Content-Encoding", "Origin", "Cookie", "Expect"))
+                or len(h.get_all("Content-Length", [])) != 1
+                or len(h.get_all("Content-Type", [])) != 1 or h.get_content_type() != "application/json"):
+            return self.send_error(403)
+        try:
+            raw = h["Content-Length"]
+            require(raw.isascii() and raw.isdecimal() and 0 < int(raw) <= MAX_REQUEST)
+            data = self.rfile.read(int(raw))
+            require(len(data) == int(raw))
+            line = envelope(data, h)
+        except (ValueError, RecursionError, TypeError):
+            return self.send_error(400)
+        started = False
+        total = 0
+        reply = frames(self.connection, line)
+        try:
+            first = next(reply)
+            status = first.get("status")
+            require(first.keys() <= {"status", "requestId"} and type(status) is int
+                    and (status == 200 or 400 <= status <= 599))
+            self.send_response_only(status)
+            self.send_header("Connection", "close")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Type", "text/event-stream" if status == 200 else "application/json")
+            rid = uuid_hint(first.get("requestId"))
+            if rid:
+                self.send_header("X-Request-ID", rid)
+            self.end_headers()
+            started = True
+            for frame in reply:
+                require(frame.keys() == {"data"} and isinstance(frame["data"], str))
+                chunk = base64.b64decode(frame["data"], validate=True)
+                total += len(chunk)
+                require(0 < len(chunk) <= 8192 and total <= MAX_RESPONSE)
+                self.wfile.write(chunk)
+        except (ValueError, RecursionError, StopIteration, OSError, subprocess.TimeoutExpired):
+            if not started:
+                self.send_error(502)
+        finally:
+            reply.close()
+
+
+class LocalServer(HTTPServer):
+    def server_bind(self):
+        # Do not ask the resolver for a canonical name in the isolated guest.
+        self.socket.bind(self.server_address)
+        self.server_address = self.socket.getsockname()
+        self.server_name, self.server_port = self.server_address
+
+    def get_request(self):
+        connection, addr = super().get_request()
+        connection.settimeout(15)
+        return connection, addr
+
+    def handle_error(self, *args):
+        pass
+
+
+ROOT = Path("/workspace")
+HOME = Path("/opt/webos-qcodex-home")
+BINARY = "/usr/local/lib/qcodex/runtime/bin/codex"
+MARKER = b"qcodex-arm64-v1\n"
+
+
+def guest_ready():
+    # This is a packaging interlock. The outer VM and the WebOS broker, not
+    # files in a guest controlled by the user, enforce isolation and billing.
+    try:
+        if (os.uname().machine != "aarch64" or not sys.flags.isolated
+                or Path(__file__).resolve() != Path("/usr/local/bin/qcodex")
+                or not os.access(BRIDGE, os.X_OK) or not os.access(RESUME, os.X_OK)
+                or ROOT.resolve() != ROOT):
+            return False
+        with open("/proc/mounts", encoding="ascii") as mounts:
+            shared = [line.split() for line in mounts if line.split()[2] == "9p"]
+            if (len(shared) != 2 or any(not row[0].startswith("kw9p:") for row in shared)
+                    or {row[1] for row in shared} != {str(ROOT), str(HOME / "sessions")}
+                    or HOME.resolve() != HOME or not os.access(HOME, os.W_OK)):
+                return False
+        marker = Path("/etc/webos-qcodex-guest")
+        if marker.is_symlink() or not marker.is_file():
+            return False
+        with marker.open("rb") as file:
+            if file.read(len(MARKER) + 1) != MARKER:
+                return False
+        return True
+    except OSError:
+        return False
+
+
+def resume_options(args):
+    if not args or args[0] != "resume":
+        return False
+    rest = args[1:]
+    if len(rest) == 1 and uuid_hint(rest[0]) == rest[0]:
+        return True
+    return len(rest) == len(set(rest)) and set(rest) <= {"--last", "--all"}
+
+
+def label(value, length):
+    clean = "".join(" " if unicodedata.category(c).startswith("C") else c for c in value)
+    return " ".join(clean.split())[:length]
+
+
+def history(*args, data=None):
+    # The host owns the index. Neither title nor cwd is an instruction.
+    result = subprocess.run([RESUME, *args], input=data, stdin=subprocess.DEVNULL if data is None else None,
+                            stdout=subprocess.PIPE, timeout=45, check=True)
+    return parse(result.stdout)
+
+
+def index_file(name, flags):
+    # The native name index lives only on the private Linux volume. Never
+    # follow a link into Files or read a pipe, device, or another home.
+    require(HOME.resolve() == HOME)
+    fd = os.open(HOME / name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_uid == os.getuid())
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def restore_name(thread, name, command, env, timeout=120):
+    """Restore paginated metadata through the pinned CLI before it reads the thread."""
+    if name is None:
+        return
+    require(isinstance(thread, str) and uuid_hint(thread) == thread)
+    require(isinstance(name, str) and 0 < len(name) <= 120 and name.isprintable() and name.strip() == name)
+    for path in ("session_index.jsonl", "session_index.jsonl.lock"):
+        os.close(index_file(path, os.O_RDWR | os.O_CREAT))
+    # Reuse the model catalog and guest settings. No interactive flags, user
+    # arguments, or launchable turn are passed to the metadata process.
+    config = [part for i, key in enumerate(command) if key == "-c" for part in command[i:i+2]]
+    deadline = time.monotonic() + timeout
+    with subprocess.Popen([BINARY, *config, "app-server", "--stdio"], env=env,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, bufsize=0) as child:
+        buf = bytearray()
+        def send(message):
+            line = json.dumps(message, ensure_ascii=False).encode() + b"\n"
+            require(child.stdin.write(line) == len(line))
+
+        def receive(expected):
+            while True:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise TimeoutError
+                end = buf.find(b"\n")
+                if end < 0:
+                    require(len(buf) <= 65536)
+                    if not select.select([child.stdout], [], [], left)[0]:
+                        raise TimeoutError
+                    part = child.stdout.read(8192)
+                    require(part)
+                    buf.extend(part)
+                    continue
+                frame = parse(buf[:end])
+                del buf[:end + 1]
+                require(isinstance(frame, dict))
+                if "id" not in frame and isinstance(frame.get("method"), str):
+                    continue
+                require(type(frame.get("id")) is int and frame["id"] == expected
+                        and "error" not in frame and isinstance(frame.get("result"), dict))
+                return frame["result"]
+
+        try:
+            send(dict(id=1, method="initialize", params={"clientInfo": {"name":"webos", "version":"1"}}))
+            receive(1)
+            send(dict(method="initialized", params=None))
+            send(dict(id=2, method="thread/name/set", params={"threadId":thread, "name":name}))
+            require(receive(2) == {})
+            child.stdin.close()
+            require(child.wait(timeout=3) == 0)
+        finally:
+            stop(child)
+
+
+class NameSync:
+    """Follow complete native index appends, never import the existing index."""
+    def __init__(self):
+        self.identity = None
+        self.offset = 0
+        self.error = False
+        self.done = threading.Event()
+        self.poll(initial=True)
+        self.worker = threading.Thread(target=self.watch, daemon=True)
+
+    def watch(self):
+        while not self.done.wait(.25):
+            self.poll()
+        self.poll()
+
+    def close(self):
+        self.done.set()
+        self.worker.join()
+        if self.error:
+            print("A conversation name could not be saved. Check saved chats before closing.", file=sys.stderr)
+
+    def poll(self, initial=False):
+        try:
+            fd = index_file("session_index.jsonl", os.O_RDONLY)
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError):
+            self.error = True
+            return
+        try:
+            with os.fdopen(fd, "rb") as stream:
+                st = os.fstat(stream.fileno())
+                identity = (st.st_dev, st.st_ino)
+                replaced = self.identity is not None and self.identity != identity
+                self.identity = identity
+                if initial or replaced or st.st_size < self.offset:
+                    # Native index rewrites can retain old names. Never
+                    # interpret a previous session's lines as a fresh rename.
+                    self.offset = st.st_size
+                    return
+                stream.seek(self.offset)
+                changes = {}
+                for _ in range(64):
+                    line = stream.readline(4097)
+                    if len(line) > 4096:
+                        self.offset = st.st_size
+                        self.error = True
+                        break
+                    if not line.endswith(b"\n"):
+                        break
+                    self.offset = stream.tell()
+                    try:
+                        record = parse(line)
+                        require(isinstance(record, dict) and set(record) == {"id", "thread_name", "updated_at"})
+                        thread, name = record["id"], record["thread_name"]
+                        require(isinstance(thread, str) and uuid_hint(thread) == thread and
+                                isinstance(record["updated_at"], str) and isinstance(name, str))
+                        changes[thread] = label(name, 120) or None
+                    except (ValueError, RecursionError):
+                        self.error = True
+            for thread, name in changes.items():
+                try:
+                    payload = json.dumps(name, ensure_ascii=False).encode() + b"\n"
+                    require(history("name", thread, data=payload) == {"saved": thread})
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    self.error = True
+        except OSError:
+            self.error = True
+
+
+def pick_resume(args):
+    current = str(Path.cwd())
+    target = args[1] if len(args) == 2 and uuid_hint(args[1]) else None
+    rows = history("list")
+    require(isinstance(rows, list) and len(rows) <= 4096)
+    choices = []
+    for row in rows:
+        require(isinstance(row, dict) and uuid_hint(row.get("id")) and
+                all(isinstance(row.get(field), str) for field in ("title", "cwd", "updated")))
+        if target:
+            if row["id"] != target:
+                continue
+        elif "--all" not in args and row["cwd"] != current:
+            continue
+        choices.append(row)
+    if not choices:
+        print("No matching conversations. Try qcodex resume --all.")
+        return None
+    index = 0
+    if not target and "--last" not in args:
+        print("\nYour qcodex conversations, newest first")
+        for n, row in enumerate(choices, 1):
+            date = label(row["updated"], 16).replace("T", " ")
+            folder = label(row["cwd"], 160)
+            print(f"{n:>3}. {label(row['title'], 90) or 'Untitled'}\n     {date} UTC    {folder}")
+        while True:
+            try:
+                pick = input("\nNumber to resume, or Enter to go back: ").strip()
+            except EOFError:
+                return None
+            if not pick:
+                return None
+            if pick.isascii() and pick.isdigit() and len(pick)<=4 and 1<=int(pick)<=len(choices):
+                index = int(pick) - 1
+                break
+            print("Choose a number from the list.")
+    selected = choices[index]["id"]
+    selection = history("select", selected)
+    require(isinstance(selection, dict) and selection.get("selected") == selected and
+            set(selection) == {"selected", "name"})
+    return ["resume", selected], selection["name"]
+
+
+def native_command(launcher, port, home, args):
+    registry = launcher.load_registry()
+    model, = (m for m in launcher.resolved_models(registry, selected=MODEL) if m["id"] == MODEL)
+    catalog = home / "models.json"
+    catalog.write_text(json.dumps(launcher.catalog_payload([model])))
+    effort = launcher.thinking.encode(*launcher.thinking.effective(model))
+    options = [
+        "-c", "model_reasoning_effort=" + json.dumps(effort),
+        "-c", "features.goals=true", "-c", "check_for_update_on_startup=false",
+        "-c", "features.local_thread_store_compression=false",
+        "-c", "features.background_paginated_rollout_migration=false",
+        "-c", 'projects."/workspace".trust_level="trusted"',
+        "--yolo",
+    ]
+    if not args or resume_options(args):
+        # Each browser window has its own short-lived Linux instance. Tell
+        # the TUI to use its embedded server so it doesn't try a shared one.
+        options.append("--no-daemon")
+    if resume_options(args):
+        options.extend(args)
+    elif args:
+        options.extend(["exec", "--skip-git-repo-check", "--ephemeral", "--", args[1]])
+    return launcher.codex_command(BINARY, port, catalog, MODEL, options, launcher.TIMEOUT)
+
+
+def main(args):
+    if args in (["--help"], ["-h"]):
+        print("""Qcodex in WebOS
+
+  qcodex                    Open the interactive terminal
+  qcodex resume             Choose a conversation from this folder
+  qcodex resume --last      Continue the most recent conversation
+  qcodex resume --all       Include conversations from other folders
+  qcodex exec 'Say hello'   Run one request
+  qcodex --version          Show the launcher and CLI versions
+
+Type cd Documents/project1 before launching to start in that folder.
+Commands run automatically. The whole WebOS Files drive is available at
+/workspace. Commands can read, overwrite or delete your account files.
+Model requests use your account credits, including continued goal work.
+
+In the interactive terminal, type /model to inspect the configured model.
+Type /goal followed by an objective to start work. Use /goal to check it,
+or /goal pause, /goal resume, /goal edit and /goal clear to manage it.
+Private conversations save to your WebOS account. Check the save
+indicator before closing. Running work ends when you close this app.""")
+        return 0
+    if args and args != ["--version"] and not resume_options(args) and (
+            len(args) != 2 or args[0] != "exec" or not args[1].strip() or len(args[1]) > 32768):
+        print("Run qcodex --help for supported commands.", file=sys.stderr)
+        return 2
+    if not guest_ready():
+        print("Open the qcodex app in WebOS and connect your account first.", file=sys.stderr)
+        return 1
+    saved_name = None
+    if resume_options(args):
+        try:
+            choice = pick_resume(args)
+        except (ValueError, OSError, subprocess.SubprocessError):
+            print("Could not open this account's history. Please reconnect.", file=sys.stderr)
+            return 1
+        if not choice:
+            return 0
+        args, saved_name = choice
+    sys.path.insert(0, LAUNCHER)
+    import qcodex as launcher
+    if launcher.codex_binary() != BINARY:
+        return 1
+    os.umask(0o077)
+    with LocalServer(("127.0.0.1", 0), Handler) as server:
+        server.timeout = .15
+        env = dict(PATH="/usr/local/bin:/usr/bin:/bin", HOME=str(HOME), CODEX_HOME=str(HOME),
+                   QCODEX_LOCAL_TOKEN=PLACEHOLDER, TERM="xterm-256color", LANG="C.UTF-8",
+                   SHELL="/bin/bash")
+        if args == ["--version"]:
+            print(f"Qcodex {launcher.VERSION}", flush=True)
+            return subprocess.call([BINARY, "--version"], env=env)
+        argv = native_command(launcher, server.server_port, HOME, args)
+        print(f"Loading native qcodex with {MODEL}. Startup can take a minute.\n"
+              "Commands run automatically in this browser guest. All WebOS Files are connected.\n"
+              "Model requests use your account credits.", flush=True)
+        if saved_name is not None:
+            print("Restoring the conversation name…", flush=True)
+            try:
+                restore_name(args[1], saved_name, argv, env)
+            except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
+                print("Could not restore this conversation's name. Reopen qcodex and try again.", file=sys.stderr)
+                return 1
+        # Preserve the directory chosen in Bash, including spaces in its name.
+        names = None if args[:1] == ["exec"] else NameSync()
+        with subprocess.Popen(argv, env=env,
+                              stdin=subprocess.DEVNULL if args[:1] == ["exec"] else None) as child:
+            # The native foreground client owns Ctrl-C, including cancelling a turn.
+            old_int = signal.signal(signal.SIGINT, signal.SIG_IGN)
+            try:
+                if names:
+                    names.worker.start()
+                while child.poll() is None:
+                    server.handle_request()
+                return child.returncode
+            finally:
+                signal.signal(signal.SIGINT, old_int)
+                stop(child)
+                if names and names.worker.ident is not None:
+                    names.close()
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        sys.exit(130)

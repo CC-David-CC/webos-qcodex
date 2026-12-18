@@ -1,0 +1,45 @@
+# Qcodex ARM64 guest
+
+The Qcodex app runs its own Linux image in the browser. The image extends the verified Terminal (ARM64) Alpine disk. The original terminal and its guest disk remain unchanged.
+
+## Build the guest
+
+Use a Linux x86-64 build host with Python 3.12 or newer, Node.js 24, curl and dpkg-deb. The image builder extracts the pinned Ubuntu erofs-utils 1.9.1-1 package in a temporary directory. It requires no system installation. You can pass the same extracted executable with `--mkfs`. The builder checks its SHA-256.
+
+Start with the `linux.erofs` from Terminal (ARM64) identified by `guest-lock.json`. That app's `prepare-runtime.mjs` can recreate the base. Supply the exact Qcodex launcher directory, the browser wrapper script, the ARM64 bwrap companion, and a separately built ARM64 Codex executable with its release SHA-256. Run from the directory containing this guide.
+
+```sh
+python3 -B prepare-guest.py \
+  --base "$ARM64_DISK" --qcodex "$QCODEX_LAUNCHER" \
+  --wrapper "$QCODEX_WRAPPER" --bwrap "$BWRAP" \
+  --native "$CODEX" --native-sha256 "$CODEX_SHA256" \
+  --cache "$BUILD_CACHE" --output "$NEW_OUTPUT_DIRECTORY"
+```
+
+The output directory must be new. It contains `linux.erofs` and `guest-receipt.json`. The receipt includes each injected destination, mode, digest, size, package version and final disk digest. Use `--expected` followed by the disk SHA-256 for a reproducibility check. Build outputs and caches stay outside the source tree.
+
+The first build downloads missing pinned inputs. Reuse the cache with `--offline` to prevent downloads. The builder verifies every digest. The guest verifies the ARM64 package signatures with its own Alpine keys before an offline installation. The lock records the main and community index digests used to resolve the Alpine v3.24 packages, along with package license, aports origin and source commit. Preserve the cached packages for future builds because mirrors may retire older versions.
+
+For package and Python checks only, replace the native executable arguments with `--bootstrap`. The resulting test image omits the native CLI. A build without extras must match the bootstrap digest in the lock. The optional `--extras` file is a JSON array. Each entry supplies a regular file named by `source` relative to the manifest, a guest `path` below `/usr/local/lib/qcodex/` or `/usr/local/bin/`, a `mode` string of `0644` or `0755`, a byte count in `bytes`, and the exact `sha256`. The builder rejects conflicting destinations. Include only distributable program files. Never include credentials, home directories, local history or private data.
+
+## Assemble the WebOS viewer
+
+Use the [native build and notices recipe](native/README.md) to build and verify the matching pair and create `QCODEX-NOTICES.txt`. Put that file, `linux.erofs` and the exact unkernel archive named `unkernel.tgz` in one private input directory. Add `--qcodex-inputs DIRECTORY` to the viewer build with `--terminal account-home`. The builder checks both locks, the image, the notices and the archive before registering the app.
+
+The viewer serves the native notices, unkernel notices, `guest-lock.json` and `source.json` beside the disk in `assets/qcodex/<disk SHA-256>/`. Each Alpine package entry includes its license and a source reference. Use `https://gitlab.alpinelinux.org/alpine/aports/-/tree/<commit>/<repo>/<origin>` with the values in the entry to find the build recipe and source archive references.
+
+## Disk editions and caching
+
+WebOS keeps the ordinary Terminal (ARM64) image and runtime unchanged. The [parent builder](https://github.com/CC-David-CC/WebOS/blob/webos/qcodex/scripts/build_qcodex.mjs) checks the archive and original browser driver, then adapts the four disk reads in the pinned qcodex worker. `public-disk.mjs` serves just that worker's read-only Linux image. The regular Files, history, terminal, account and model bridges still use their own paths. There is no site-wide fetch hook or offline worker.
+
+The disk SHA-256 selects its directory. The builder compresses independent 512 KiB blocks and emits `parts.json`. Each row gives the compressed SHA-256, compressed size and uncompressed SHA-256. Each file in `parts/` has its compressed digest as its name. The browser requests only needed pieces without credentials, checks both hashes and lengths and retries a bad cache entry once from the origin. A second failure stops the read. A browser without gzip streaming can read and verify original disk ranges instead.
+
+After a disk change rebuild the disk, locks, runtime and viewer together. Never replace any bytes under an existing piece name. Before switching, follow [the WebOS edition checklist](https://github.com/CC-David-CC/WebOS/blob/webos/qcodex/deploy/PUBLIC-APP-CACHE.md). Recheck both a fresh profile and a full browser restart. The prompt, Files write, receipt and resume must work even with an empty or evicted cache. A new unkernel version requires reviewing the adapter and updating its pinned input hash.
+
+## Runtime layout
+
+- `/usr/local/bin/qcodex` starts the browser-specific wrapper. Its Python modules and model catalog are in `/usr/local/lib/qcodex/launcher/`.
+- `/usr/local/lib/qcodex/runtime/bin/codex` is the supplied native CLI. The companion is in `runtime/codex-resources/bwrap`.
+- `/workspace` is the signed-in user's entire WebOS Files drive. Starting in `/workspace/Documents/project1` sets the working directory. It does not confine commands to that folder. The mount checks file versions to prevent overwriting an external change after a guest read.
+- `/opt/webos-qcodex-home/sessions` contains the guest's new chats and the saved chat selected with `qcodex resume`. The host stores these native records separately from Files. All other local state, including `/tmp`, ends with this instance.
+- The guest includes Python 3.14 with precompiled standard-library modules, Bash, ripgrep, Git and the original terminal tools. It starts without an external network backend.
