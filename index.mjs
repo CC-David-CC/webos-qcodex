@@ -18,7 +18,7 @@ export function mount(host) {
   const root = make('section','window-content qcodex');
   const intro = make('div','qcodex-intro');
   const title = make('h2','','qcodex');
-  const description = make('p','','Open Bash in this browser. Use Bash while qcodex loads. When ready, type qcodex or qcodex resume. The first start can download over 100 MB and take a minute or more. Your browser can reuse these downloads.');
+  const description = make('p','','Open Bash in this browser. Use Bash while qcodex loads. Type qcodex when ready. Switch GPUs with /model during a chat. The first start can download over 100 MB and take a minute or more. Your browser can reuse these downloads.');
   const status = make('p','qcodex-note');
   status.setAttribute('role','status');
   const button = (label, fn) => {
@@ -29,7 +29,7 @@ export function mount(host) {
   };
   let selected = MODEL;
   const choice = make('select','qcodex-model');
-  choice.setAttribute('aria-label','Model for this terminal');
+  choice.setAttribute('aria-label','Starting model');
   for (const [id,name] of profiles) choice.add(new Option(name,id));
   const start = button('Open terminal', startShell);
   const manage = button('Manage saved chats', showHistory);
@@ -64,9 +64,9 @@ export function mount(host) {
     renderer?.refreshStatus?.();
   }
   const top = make('div','qcodex-top');
-  const label = make('strong','',MODEL);
+  const label = make('strong','','/model · Switch GPU');
   choice.addEventListener('change',()=>{
-    if (!choice.disabled && profiles.has(choice.value)) label.textContent = selected = choice.value;
+    if (!choice.disabled && profiles.has(choice.value)) selected = choice.value;
   });
   const saved = make('span','qcodex-save','History ready');
   const costs = button('0 CC',toggleCosts);
@@ -122,9 +122,9 @@ export function mount(host) {
       return row;
     }).reverse());
   }
-  function mark(call,label) {
+  function mark(call,kind,active,target) {
     if (receipts.has(call) || !valid()) return;
-    receipts.set(call,{cc:null,busy:true,label,time:new Date().toLocaleTimeString()});
+    receipts.set(call,{cc:null,busy:true,run:active,label:kind+' · '+target,time:new Date().toLocaleTimeString()});
     showReceipts();
   }
   async function receipt(call) {
@@ -136,7 +136,7 @@ export function mount(host) {
       if (n) await new Promise(resolve=>setTimeout(resolve,Math.min(10000,n*600)));
       if (!valid()) return;
       try {
-        const info = await ctx.files.request('receipt',{resource:'qcodex',run,call});
+        const info = await ctx.files.request('receipt',{resource:'qcodex',run:entry.run,call});
         if (!valid()) return;
         if (info.pending === false && Number.isSafeInteger(info.cc) && info.cc >= 0) {
           entry.cc = info.cc;
@@ -249,6 +249,21 @@ export function mount(host) {
       choice.disabled = start.disabled = manage.disabled = false;
     }
   }
+  // Each additional GPU has its own server-enforced model binding. Keep
+  // history and desktop tools on the original session through a switch.
+  const routes = new Map();
+  async function route(target) {
+    guard();
+    if (closing || !profiles.has(target)) throw Error();
+    if (routes.has(target)) return routes.get(target);
+    const bound = await ctx.files.request('start',{resource:'qcodex',model:target});
+    if (!valid() || closing || !bound.run || bound.model !== target) {
+      retire(bound.run);
+      throw Error();
+    }
+    routes.set(target,bound.run);
+    return bound.run;
+  }
   function stop() {
     if (signal.aborted) return;
     clearInterval(monitor);
@@ -259,6 +274,8 @@ export function mount(host) {
     home?.close();
     // Already accepted writes can finish after the window closes, while the
     // authenticated account is unchanged. Never keep a model request alive.
+    for (const id of routes.values()) retire(id);
+    routes.clear();
     if (history) void history.close().catch(()=>{}).finally(()=>retire(run));
     else retire(run);
     if (!same()) {
@@ -374,14 +391,14 @@ export function mount(host) {
       const device = projectFs(home,{valid,signal,notifyError:() => {
         if (valid()) host.ui.feedback('Could not save a file. Check for changes in Files.');
       }});
-      const command = webosCommand({selected,files:ctx.files,run,valid:()=>valid()&&!closing,lifetime:turns.signal,model:desktop?.model,
+      const command = webosCommand({selected,route,files:ctx.files,run,valid:()=>valid()&&!closing,lifetime:turns.signal,model:desktop?.model,
         progress:message=>{ if (valid() && !closing) state('ready',message); },mark,bill:receipt});
       const exitId=crypto.randomUUID();
       const options=()=>({cols:session.cols,rows:session.rows,cwd:'/workspace',signal,
-        env:{TERM:'xterm-256color',LANG:'C.UTF-8',PS1:'\\w $ ',PATH:(selected===MODEL?'':bin+':')+'/usr/local/bin:/usr/bin:/bin:/run/kw/bin'}});
+        env:{TERM:'xterm-256color',LANG:'C.UTF-8',PS1:'\\w $ ',PATH:bin+':'+'/usr/local/bin:/usr/bin:/bin:/run/kw/bin'}});
       warm=warmTerminal({
         signal:turns.signal,
-        spawn:()=>vm.spawn(selected===MODEL?'/usr/local/bin/qcodex':bin+'/qcodex',[],options()),
+        spawn:()=>vm.spawn(bin+'/qcodex',[],options()),
         display:data=>new Promise(resolve=>renderer.write(data,resolve)),
         attach:arm=>{pty=arm;arm.resize(session.cols,session.rows);},
         detach:()=>{pty=shell;shell.resize(session.cols,session.rows);},

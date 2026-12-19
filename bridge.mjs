@@ -33,7 +33,7 @@ function readStream(stream, signal) {
     },
   };
 }
-async function input(stdin, signal, selected) {
+async function input(stdin, signal) {
   const incoming = readStream(stdin, signal);
   const decoder = new TextDecoder('utf-8', {fatal:true});
   const chunks = [];
@@ -61,13 +61,13 @@ async function input(stdin, signal, selected) {
       || Object.keys(packet).sort().join(',') !== 'body,requestId,thread,turn,v'
       || (packet.thread !== null && !uuid(packet.thread))
       || (packet.turn !== null && !uuid(packet.turn))
-      || !profiles.has(selected) || body?.model !== selected || body.stream !== true || body.store !== false || !Array.isArray(body.input))
+      || !profiles.has(body?.model) || body.stream !== true || body.store !== false || !Array.isArray(body.input))
     throw new Error('Unsupported request');
   const format = body.text?.format;
   const title = format?.type === 'json_schema' && format.name === 'codex_output_schema' &&
     format.schema?.required?.length === 1 && format.schema.required[0] === 'title' &&
     format.schema?.properties?.title?.maxLength === 36;
-  return {bytes, call:packet.requestId, title, thread:packet.thread};
+  return {bytes, target:body.model, call:packet.requestId, title, thread:packet.thread};
 }
 
 async function digest(bytes) {
@@ -75,7 +75,7 @@ async function digest(bytes) {
     n=>n.toString(16).padStart(2,'0')).join('');
 }
 
-export function webosCommand({selected=MODEL, files, run, valid, lifetime, progress, mark = () => {}, bill, model, send = fetch}) {
+export function webosCommand({selected=MODEL, route, files, run, valid, lifetime, progress, mark = () => {}, bill, model, send = fetch}) {
   if (!uuid(run)) throw new Error('Could not connect the account.');
   const seen = new Set();
   let busy = false;
@@ -96,7 +96,7 @@ export function webosCommand({selected=MODEL, files, run, valid, lifetime, progr
     };
     let started = false, admitted = false, keyLimit = false, call, status = 400;
     try {
-      const item = await input(stdin,combined,selected);
+      const item = await input(stdin,combined);
       check();
       call = item.call;
       if (seen.has(call)) { status = 409; throw new Error(); }
@@ -107,13 +107,16 @@ export function webosCommand({selected=MODEL, files, run, valid, lifetime, progr
       const hash = await digest(item.bytes);
       check();
       status = 403;
-      progress('Connecting to ' + selected + '…');
-      const {ticket} = await files.request('authorize', {resource:'qcodex',run,call,digest:hash});
+      const active = item.target===selected ? run : await route?.(item.target);
+      check();
+      if (!uuid(active)) throw new Error('Model unavailable');
+      progress('Connecting to ' + item.target + '…');
+      const {ticket} = await files.request('authorize', {resource:'qcodex',run:active,call,digest:hash});
       check();
       if (typeof ticket !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(ticket)) throw new Error();
       progress(item.title ? 'Naming the conversation…' : 'Waiting for the GPU…');
       admitted = true;
-      mark(call,item.title ? 'Chat title' : 'Model');
+      mark(call,item.title ? 'Chat title' : 'Model',active,item.target);
       status = 503;
       const response = await send('/api/qcodex/responses', {
         method:'POST', credentials:'omit', redirect:'error', cache:'no-store',
@@ -146,7 +149,7 @@ export function webosCommand({selected=MODEL, files, run, valid, lifetime, progr
         }
         if (!total) throw new Error();
         await write({done:true});
-        progress('Connected to ' + selected + '.');
+        progress('Connected to ' + item.target + '.');
         return 0;
       } finally { source.close(); }
     } catch (error) {

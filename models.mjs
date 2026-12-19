@@ -11,27 +11,46 @@ export const profiles = new Map([
 export const bin = '/opt/webos-qcodex-home/bin';
 export async function installProfile(vm, id, signal) {
   if (!profiles.has(id)) throw Error('Unknown model');
-  if (id === MODEL) return;
   const script = `#!/usr/bin/python3 -I
-import runpy, sys
+import runpy, sys, types
 main = runpy.run_path('/usr/local/bin/qcodex')['main']
 guest = main.__globals__
 default = guest['MODEL']
 selected = ${JSON.stringify(id)}
 guest['MODEL'] = selected
+allowed = ${JSON.stringify([...profiles.keys()])}
+# Use the signed disk's exact envelope validator with a per-call model binding.
+# No process-wide switch, reserialization or second parse of image requests.
+validate = guest['envelope']
+def envelope(data, headers):
+    body = guest['parse'](data)
+    guest['require'](isinstance(body, dict) and body.get('model') in allowed)
+    def parse(raw):
+        return body if raw is data else guest['parse'](raw)
+    env = dict(guest, MODEL=body['model'], parse=parse)
+    return types.FunctionType(validate.__code__, env)(data, headers)
+guest['envelope'] = envelope
 original = guest['native_command']
 def launch(launcher, *args):
     resolve = launcher.resolved_models
+    catalog = launcher.catalog_payload
     def models(registry, **kwargs):
-        model, = (m.copy() for m in resolve(registry, selected=default) if m['id'] == default)
-        model.update(id=selected, label=selected, input_modalities=['text'])
-        if selected == 'nemochonk-llm-60-gpu':
-            model.update(context_window=65536, max_context_window=65536,
-                         auto_compact_token_limit=52428, max_output_tokens=8192,
-                         thinking_mode='low', reasoning_budget=None,
-                         thinking=dict(budget_range=None, modes={v:dict(parameters=dict(reasoning_effort=v),
-                             description='Reasoning effort '+v) for v in ('low','high','xhigh')}))
-        return [model]
+        base, = (m for m in resolve(registry, selected=default) if m['id'] == default)
+        entries = []
+        for key in allowed:
+            model = dict(base, id=key, label=key, input_modalities=['text','image'] if key==default else ['text'])
+            if key == 'qwen4-r730-gpu':
+                model['description'] = 'Tesla P4 · 3 slots · text only'
+            if key == 'nemochonk-llm-60-gpu':
+                model.update(description='RTX PRO 6000 · 1 slot · text only', context_window=65536, max_context_window=65536,
+                             auto_compact_token_limit=52428, max_output_tokens=8192,
+                             thinking_mode='low', reasoning_budget=None,
+                             thinking=dict(budget_range=None, modes={v:dict(parameters=dict(reasoning_effort=v),
+                                 description='Max (NemoChonk)' if v=='xhigh' else 'Reasoning effort '+v)
+                                 for v in ('low','high','xhigh')}))
+            entries.append(model)
+        launcher.catalog_payload = lambda _: catalog(entries)
+        return entries
     launcher.resolved_models = models
     return original(launcher, *args)
 guest['native_command'] = launch

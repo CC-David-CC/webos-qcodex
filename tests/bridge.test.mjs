@@ -28,12 +28,12 @@ function pipes(raw, args=[]) {
 const stream = (data,id=randomUUID()) => new Response(data,{
   headers:{'Content-Type':'text/event-stream; charset=UTF-8','X-Request-ID':id},
 });
-function host({grant, reply}={}) {
+function host({grant, reply, route}={}) {
   const controller = new AbortController();
   const run = randomUUID();
   const sent = [], permitted = [], messages = [], receipts = [], labels = [];
   let alive = true;
-  const invoke = webosCommand({run,lifetime:controller.signal,valid:()=>alive,
+  const invoke = webosCommand({run,route,lifetime:controller.signal,valid:()=>alive,
     files:{request(op,data){
       permitted.push({op,...data});
       return grant ? grant() : {ticket:'a'.repeat(43)};
@@ -179,4 +179,25 @@ test('statuses are sanitized and failed calls are never resubmitted',async()=>{
     assert.equal(h.sent.length,1);
     assert.deepEqual(h.receipts,[p.requestId]);
   }
+});
+test('model picker uses the matching gateway session for each request',async()=>{
+  const nano='nemochonk-llm-60-gpu', r730='qwen4-r730-gpu';
+  const bound={[nano]:randomUUID(),[r730]:randomUUID()};
+  const h=host({route:key=>bound[key]});
+  for(const model of [MODEL,nano,r730,MODEL]){
+    const p=packet();
+    p.body.model=model;
+    assert.equal(await h.invoke(pipes(line(p))),0);
+    assert.equal(h.permitted.at(-1).run,bound[model]??h.run);
+    assert.equal(JSON.parse(new TextDecoder().decode(h.sent.at(-1).body)).body.model,model);
+  }
+  for(const model of ['qwen4-llm-60-gpu','qwen4-llm-60-cpu','other']){
+    const p=packet();
+    p.body.model=model;
+    const io=pipes(line(p));
+    await h.invoke(io);
+    assert.equal(io.lines[0].status,400);
+  }
+  assert.equal(h.sent.length,4);
+  assert.equal(h.permitted.length,4);
 });
