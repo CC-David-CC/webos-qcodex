@@ -214,3 +214,14 @@ test('only the running shell exit marker releases its current editor',async()=>{
   assert.equal(api.state().linked,null);
   assert.deepEqual(calls.at(-1),['release',link]);
 });
+
+test('windows describes capabilities and never exports unlinked paths, document tokens or callbacks',async()=>{
+  const api={state:()=>({paused:false,linked:null}),directory:()=>['read-write','read','none'].map((access,i)=>({
+    app:'gridcraft',window:String(i+2),access,workspace:2,linked:false,busy:false,reason:i===2?'In use elsewhere':undefined,
+    path:'Sensitive document.xlsx',name:'Private',stamp:'secret',offer:'secret',use:()=>assert.fail()
+  }))};
+  const result=await desktopRequest(api,['windows'],new AbortController().signal);
+  assert.deepEqual(result.windows.map(w=>w.access),['read-write','read','none']);
+  assert.equal(result.windows[2].reason,'In use elsewhere');
+  assert.doesNotMatch(JSON.stringify(result),/Sensitive|secret|Private/);
+});

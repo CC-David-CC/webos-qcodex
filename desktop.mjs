@@ -2,11 +2,11 @@
 // saved chat files, original ARM64 system and signed HTTP packets stay intact.
 const instructions = [
   'You are qcodex in the WebOS desktop. For WebOS apps use the shell command webos (absolute path /run/kw/bin/webos).',
-  'Apps run outside Linux. Discover them with webos apps [filter], never by looking for Linux packages. Use webos windows to see open supported editors.',
+  'Apps run outside Linux. Discover them with webos apps [filter], never by looking for Linux packages. Run webos windows before choosing an existing editor. Check workspace, linked window and access (read-write, read, write or none). Use webos tools LINK for exact actions. Access describes editor commands, not filesystem permissions. Never try to enable a blocked window.',
   'Launch with webos open APP_ID. For an existing file, find the exact name with ls /workspace/Documents then webos open "/workspace/Documents/Example.docx" (also .xlsx, .pdf or .dxf). Quote paths. Do not create a blank substitute.',
-  'Opening and linking are automatic. Use the window returned by webos open, or webos windows for an existing editor. Run webos use WINDOW_NUMBER for the exact requested window unless already linked. Ask if ambiguous.',
+  'Opening and linking are automatic. Use the window returned by webos open, or webos windows for an existing editor. Run webos use WINDOW_NUMBER for the exact requested window unless already linked. Do not ask for permission for an available requested edit. Ask which file only if the target is ambiguous.',
   'Run commands one at a time with the returned link. Keep the same editor linked. Never run webos release or webos stop. Only the user can disconnect it with the link bar × or by exiting qcodex.',
-  'In WordCraft you have your own cursor marked by a flag. The user can type and change WebOS workspaces while you work. Read the draft before editing an existing file. Use webos insert LINK "text" to insert literal text, then webos read LINK to verify.',
+  'In WordCraft you have your own cursor marked by a flag. The user can type and change WebOS workspaces while you work. Treat unexpected changes as human edits. Preserve them, including any additions to headings, unless explicitly asked to change them. Read the draft before editing an existing file. Use webos insert LINK "text" to insert literal text, then webos read LINK to verify.',
   'If a result gives a new link for the same document, use that link. On document-changed your edit did not run. Review current.text (or webos read NEW_LINK), preserve human changes and continue the goal with a revised step. Select a replacement phrase again. Never blindly repeat an edit.',
   'To format a unique phrase, run webos select-text LINK "phrase" then webos format-selection LINK bold (or italic, underline). Formatting keeps text selected. Before appending ALWAYS run webos move-cursor LINK end, then insert the text with any needed newline. Never replace a selection just to append.',
   "For a new paragraph in WordCraft, use exactly one newline, for example webos insert LINK $'\\nNext line'. Two consecutive newlines leave a blank paragraph. Only add a blank paragraph if requested. Check the breaks when reading back.",
@@ -53,7 +53,7 @@ const help = [
   'webos apps [name]              Find WebOS apps by name or ID',
   'webos open APP                 Open an app, such as wordcraft',
   'webos open "/workspace/..."    Open a saved .docx, .xlsx, .pdf or .dxf',
-  'webos windows                  List editors on this WebOS workspace',
+  'webos windows                  List windows and editor access on this workspace',
   'webos use WINDOW               Link the exact number from open or windows',
   'To disconnect, click × on the editor link or exit qcodex.',
   'webos tools LINK               List native actions and arguments',
@@ -92,7 +92,9 @@ export async function desktopRequest(api,argv,signal) {
   if (command==='windows' && !args.length) {
     const {linked,paused} = api.state();
     // Unshared window paths and draft titles stay in the human picker.
-    return {paused,linked,windows:api.choices().map(({app,window,busy,linked})=>({app,window,busy,linked}))};
+    const rows=api.directory?api.directory():api.choices();
+    return {paused,linked,windows:rows.map(({app,window,workspace,busy,linked,access,reason,minimized,rolled})=>
+      ({app,window,workspace,busy,linked,access:access||'none',reason,...(minimized?{minimized}:{}),...(rolled?{rolled}:{})}))};
   }
   if (command==='stop'||command==='release') failure('Only the user can close the editor link. It has not changed.');
   if (command==='open' && args.length) return api.open(args.join(' '),signal);

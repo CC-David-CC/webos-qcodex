@@ -149,3 +149,16 @@
 .qcodex-loading progress { flex:1; min-width:60px; height:8px; accent-color:#76e2d8; }
 .qcodex-loading[data-phase="ready"] {color:#8be8dd;}
 .qcodex-model { width:100%; max-width:100%; padding:.5em; font:inherit; color:inherit; background:var(--window-bg,#252932); border:1px solid currentColor; border-radius:5px; }
+
+.qcodex-apps { width:min(500px,100% - 16px); }
+.qcodex-picker { max-height:clamp(140px,32vh,340px); overflow:auto; overscroll-behavior:contain; margin-top:8px; }
+.qcodex-picker .qcodex-choice { padding:10px 3px; }
+.qcodex-choice>div:first-child { flex:2 1 170px; min-width:0; }
+.qcodex-choice>.qcodex-status { flex:1 0 104px; }
+.qcodex-choice strong { font-size:14px; }
+.qcodex-access { display:inline-flex; gap:5px; align-items:center; font-size:13px; font-weight:600; color:#9ce5d0; }
+.qcodex-access svg { height:16px; width:16px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.qcodex-access[data-access="read"] { color:#a8d5ff; }
+.qcodex-access[data-access="none"] { color:#e0c4b6; }
+.qcodex-apps .qcodex-linked { color:#9ce5d0; }
+.qcodex-apps .qcodex-guidance { border-left:2px solid #9ce5d0; padding-left:9px; }

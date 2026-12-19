@@ -64,6 +64,20 @@ The menu lists launchable WebOS apps. WordCraft, GridCraft, CADCraft and PdfCraf
 
 A linked document can send text, cell values or drawing details to the model and saved chat. WordCraft text can include hidden writing. Click **×** if the wrong window is linked. Use a separate account for work you want to keep out of reach of the terminal.
 
+### Find the right window
+
+Open **Apps** in qcodex. **Open windows** stays available while you work. Search by window number, app or document. Match the workspace and window number when two documents have the same name.
+
+| Icon | Window controls |
+| --- | --- |
+| Pencil | Read and edit, or edit only as labeled. WordCraft supports text and formatting, GridCraft cells, CADCraft shapes and PdfCraft page rotation. |
+| Eye | Read only. |
+| × beside No access | Check the reason. The window may be on another workspace, still loading, busy or have no supported controls. |
+
+**Connected** identifies the current editor. Choose **View** to return to it. To change documents, close the existing link with the × button on the terminal toolbar. The document stays open. Window status describes editor controls only. Files under `/workspace` remain mounted separately.
+
+In Bash, `webos windows` lists the other windows in this terminal’s workspace with their access and availability. Unlinked document names stay in the browser picker. Use `webos tools LINK` for exact commands. A supported action can still be refused if the file or selection changes.
+
 ### Edit a saved WordCraft file with a goal
 
 Save a document in **Documents** as `PicnicPlan.docx` and close its editor. Open qcodex, start the terminal and run `qcodex`. Then try this at its prompt.

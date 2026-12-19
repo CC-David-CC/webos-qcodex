@@ -11,7 +11,7 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
     return element;
   };
   const toggle=button('Apps',()=>panel.hidden?show():hide());
-  toggle.title='Open an app or work on a document';
+  toggle.title='Open windows, editor access and apps';
   toggle.setAttribute('aria-expanded','false');
   const strip=make('div','qcodex-live');
   const location=make('strong',''),activity=make('span','');
@@ -35,10 +35,20 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
   panel.setAttribute('aria-label','WebOS apps and documents');
   const heading=make('div','qcodex-actions');
   heading.append(make('h3','','Apps and documents'),button('Close',()=>hide()));
-  const description=make('p','','qcodex can open apps and read or edit one document at a time without asking. Results can go to the model and saved chat. GridCraft AutoSave can save edits.');
+  const description=make('p','','qcodex can use one editor at a time without asking. Access below applies to window controls. Files in /workspace are separate. Results can go to the model and saved chat. GridCraft AutoSave can save edits.');
   const message=make('p','qcodex-apps-message');
   message.setAttribute('role','status');
+  const headingCount=make('h4','','Open windows');
+  const filter=make('input','');
+  filter.type='search';
+  filter.autocomplete='off';
+  filter.placeholder='Find a window or document';
+  filter.setAttribute('aria-label',filter.placeholder);
+  filter.addEventListener('input',refresh);
   const windows=make('div','qcodex-picker');
+  windows.setAttribute('role','region');
+  windows.setAttribute('aria-label','Open windows');
+  const guidance=make('p','qcodex-guidance');
   const input=make('input','');
   input.type='search';
   input.placeholder='Search apps';
@@ -46,8 +56,11 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
   input.autocomplete='off';
   const results=make('div','qcodex-launchers');
   const hint=make('p','','In Bash, type webos help. In qcodex, ask in your own words.');
-  panel.append(heading,description,message,windows,make('h4','','Open an app'),input,results,hint);
+  panel.append(heading,description,message,headingCount,filter,windows,guidance,make('h4','','Open an app'),input,results,hint);
   function hide(restore=true){
+    clearInterval(timer);
+    lastKey='';
+    lastRows=[];
     panel.hidden=true;
     toggle.setAttribute('aria-expanded','false');
     results.replaceChildren();
@@ -58,9 +71,11 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
     hideCosts();
     panel.hidden=false;
     toggle.setAttribute('aria-expanded','true');
-    message.textContent=input.value='';
+    message.textContent=filter.value=input.value='';
+    clearInterval(timer);
+    timer=setInterval(refresh,750);
     paint();
-    input.focus();
+    if(!matchMedia('(pointer: coarse)').matches)filter.focus({preventScroll:true});
   }
   function explain(error){
     message.textContent=error?.message||'Check the current window and try again.';
@@ -80,10 +95,15 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
       else message.textContent=result.status;
     });
   }
+  let searchKey='';
   function search(){
     const query=input.value.trim().toLowerCase();
     const {busy,linked}=api.state();
-    const matches=api.catalog().filter(({id,name})=>!query||[id,name].some(x=>x.toLowerCase().includes(query)))
+    const catalog=api.catalog();
+    const key=JSON.stringify([query,!!linked,busy,catalog]);
+    if(results.childElementCount&&key===searchKey)return;
+    searchKey=key;
+    const matches=catalog.filter(({id,name})=>!query||[id,name].some(x=>x.toLowerCase().includes(query)))
       .sort((a,b)=>Number(b.editor)-Number(a.editor)||a.name.localeCompare(b.name));
     results.replaceChildren();
     if(!matches.length)results.append(make('p','','No matching apps.'));
@@ -93,6 +113,81 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
       if(editor)item.append(make('small','','Live editing'));
       item.disabled=busy||!!linked;
       results.append(item);
+    }
+  }
+  let lastRows=[],lastKey='',timer;
+  const symbols={
+    'read-write':['Read & edit','M4 16 15 5l4 4L8 20H4z M15 5l2-2 4 4-2 2'],
+    write:['Edit only','M4 16 15 5l4 4L8 20H4z M15 5l2-2 4 4-2 2'],
+    read:['Read only','M2 12Q12 -2 22 12Q12 26 2 12Z M15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0'],
+    none:['No access','M6 6l12 12 M18 6 6 18']
+  };
+  function badge(access){
+    const [label,d]=symbols[access]||symbols.none;
+    const node=make('span','qcodex-access',label);
+    node.dataset.access=access;
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    const path=document.createElementNS(svg.namespaceURI,'path');
+    svg.setAttribute('viewBox','0 0 24 24');
+    svg.setAttribute('aria-hidden','true');
+    path.setAttribute('d',d);
+    svg.append(path);
+    node.prepend(svg);
+    return node;
+  }
+  function refresh(){
+    if(panel.hidden||signal.aborted)return;
+    const {linked,busy}=api.state();
+    const rows=api.directory?api.directory(true):api.choices(true);
+    const query=filter.value.trim().toLowerCase();
+    const key=JSON.stringify([rows,!!linked,busy,query]);
+    if(key===lastKey&&rows.every((r,i)=>!r.same||r.same(lastRows[i])))return;
+    const active=windows.contains(document.activeElement)?document.activeElement.dataset.pickerWindow:null;
+    const top=windows.scrollTop;
+    lastKey=key;
+    lastRows=rows;
+    const fragment=document.createDocumentFragment();
+    const priority=r=>r.linked?0:r.access&&r.access!=='none'?1:2;
+    const matches=rows.filter(r=>!query||[r.name,r.path,r.window,r.reason].some(x=>x?.toLowerCase().includes(query)))
+      .sort((a,b)=>priority(a)-priority(b)||a.workspace-b.workspace||Number(a.window)-Number(b.window));
+    headingCount.textContent='Open windows ('+rows.length+')';
+    if(!matches.length)fragment.append(make('p','',rows.length?'No matching windows.':'No other windows open. Launch an app below.'));
+    for(const choice of matches){
+      const row=make('div','qcodex-choice');
+      row.dataset.pickerWindow=choice.window;
+      const name=make('div','');
+      const title=make('strong','',choice.path||choice.name);
+      title.dir='auto';
+      const details=[choice.name, 'Window '+choice.window, 'Workspace '+choice.workspace];
+      if(choice.minimized)details.push('Minimized');
+      if(choice.rolled)details.push('Rolled up');
+      name.append(title,make('small','',details.join(' · ')));
+      const status=make('div','qcodex-status');
+      status.append(badge(choice.access||'none'));
+      if(choice.reason)status.append(make('small','',choice.reason));
+      if(choice.linked)status.append(make('small','qcodex-linked','Connected'));
+      row.append(name,status);
+      if(choice.linked||choice.use){
+        const use=button(choice.linked?'View':choice.access==='read'?'Connect':'Edit together',event=>{
+          if(choice.linked){hide(false);api.view(event);return;}
+          void perform(async()=>{
+            message.textContent='';
+            await choice.use(signal);
+            hide();
+          });
+        });
+        use.disabled=!choice.linked&&busy;
+        use.dataset.pickerWindow=choice.window;
+        use.setAttribute('aria-label',use.textContent+' in '+choice.name+' window '+choice.window+' '+choice.path);
+        row.append(use);
+      }
+      fragment.append(row);
+    }
+    windows.replaceChildren(fragment);
+    windows.scrollTop=top;
+    if(active){
+      const next=[...windows.querySelectorAll('button')].find(el=>el.dataset.pickerWindow===active&&!el.disabled);
+      (next||filter).focus({preventScroll:true});
     }
   }
   function paint(){
@@ -106,30 +201,10 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
     view.hidden=undo.hidden=redo.hidden=!linked;
     undo.disabled=redo.disabled=busy;
     if(panel.hidden)return;
-    windows.replaceChildren();
-    if(linked){
-      windows.append(make('p',''?'Choose Allow requests to use apps again.':
-        linked?.separateCursor?'You can type and switch workspaces. The flag marks where qcodex is writing. Use × to close the link.':
-        'Use × to close the link before changing editors.'));
-    }else{
-      const choices=api.choices(true);
-      if(choices.length)windows.append(make('h4','','Open documents'));
-      else windows.append(make('p','','No documents ready. Open WordCraft, GridCraft, CADCraft or PdfCraft to get started.'));
-      for(const choice of choices){
-        const row=make('div','qcodex-choice');
-        const name=make('div','');
-        name.append(make('strong','',choice.path),make('small','',choice.name+' · Window '+choice.window));
-        const use=button(choice.busy?'In use':'Edit together',()=>perform(async()=>{
-          message.textContent='';
-          await api.share(choice.window,signal,true);
-          hide();
-        }));
-        use.disabled=busy||choice.busy;
-        use.setAttribute('aria-label',use.textContent+' in '+choice.name+' window '+choice.window+' '+choice.path);
-        row.append(name,use);
-        windows.append(row);
-      }
-    }
+    guidance.hidden=!linked;
+    guidance.textContent=linked?(linked.separateCursor?'You can type while qcodex works at the flag. ':'')+
+      'To change editors, close this panel and use × on the editor link. Your document stays open.':'';
+    refresh();
     search();
   }
   panel.addEventListener('keydown',event=>{
