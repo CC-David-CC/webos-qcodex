@@ -44,6 +44,20 @@ def enter(broker, owner='alpha', sid='session-one'):
 
 
 class Protocol(unittest.TestCase):
+    def test_nano_only_adapts_automatic_title_effort(self):
+        for model in ('nemochonk-llm-60-gpu', MODEL):
+            msg=packet()
+            msg['body'].update(model=model,reasoning={'effort':'none'})
+            def effort():
+                raw=decode(json.dumps(msg).encode(),msg['requestId'],model=model,
+                           attribution=(run_id(),run_id()))
+                return json.loads(raw)['reasoning']['effort']
+            self.assertEqual(effort(),'none')
+            msg['body']['text']={'format':TITLE_FORMAT}
+            self.assertEqual(effort(),'low' if model.startswith('nemo') else 'none')
+            msg['body']['reasoning']['effort']='high'
+            self.assertEqual(effort(),'high')
+
     def test_model_binding(self):
         for model in ('nemochonk-llm-60-gpu','qwen4-r730-gpu'):
             msg=packet()

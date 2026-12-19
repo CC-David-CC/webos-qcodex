@@ -179,6 +179,10 @@ def decode(raw, call, *, model=MODEL, attribution=None, statement=None, owner=No
             thread, turn = attribution
             text = body.get('text')
             title = isinstance(text, dict) and text.get('format') == TITLE_FORMAT
+            # The pinned CLI requests "none" for background titles. Nano
+            # has no off mode. Leave user turns and other models untouched.
+            if model == NANO and title and body.get('reasoning') == {'effort':'none'}:
+                body['reasoning'] = {'effort':'low'}
             if 'max_output_tokens' not in body:
                 body['max_output_tokens'] = (TITLE_OUTPUT_TOKENS if title else
                                              8192 if model == NANO else _reply_limit(statement,owner,len(raw)))
