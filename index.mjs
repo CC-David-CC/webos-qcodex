@@ -1,7 +1,8 @@
 import {warmTerminal} from './warm.mjs';
 import {mount as mountTerminal} from '../terminal/index.mjs';
 import {projectFs} from './project.mjs';
-import {MODEL, webosCommand} from './bridge.mjs';
+import {MODEL, profiles, bin, installProfile} from './models.mjs';
+import {webosCommand} from './bridge.mjs';
 import {resumeCommand} from './resume.mjs';
 import {createHistory} from './history.mjs';
 import {desktopCommand,desktopShell} from './desktop.mjs';
@@ -26,6 +27,10 @@ export function mount(host) {
     el.addEventListener('click', e => { if (e.isTrusted) fn(); });
     return el;
   };
+  let selected = MODEL;
+  const choice = make('select','qcodex-model');
+  choice.setAttribute('aria-label','Model for this terminal');
+  for (const [id,name] of profiles) choice.add(new Option(name,id));
   const start = button('Open terminal', startShell);
   const manage = button('Manage saved chats', showHistory);
   manage.className = 'qcodex-secondary';
@@ -35,11 +40,11 @@ export function mount(host) {
   const details = make('dl','');
   for (const [label,value] of [
     ['Files','All your WebOS Files appear in /workspace. Commands run automatically and can read, replace or delete them.'],
-    ['Model',MODEL + ' uses WebOS credits (CC). Replies, chat titles and goal steps can each use credits. Opening Bash is free.'],
+    ['Cost','Uses WebOS credits (CC). Replies, chat titles and goal steps can each use credits. Opening Bash is free.'],
     ['Apps','qcodex can open apps and edit one document at a time without asking. Use × to close an editor link.'],
     ['History','File text, local images and command output may go to the model and be saved in your private chats. Wait for Saved before closing.'],
   ]) details.append(make('dt','',label),make('dd','',value));
-  card.append(title,description,details,actions,status);
+  card.append(title,description,choice,details,actions,status);
   intro.append(card);
   root.append(intro);
 
@@ -60,6 +65,9 @@ export function mount(host) {
   }
   const top = make('div','qcodex-top');
   const label = make('strong','',MODEL);
+  choice.addEventListener('change',()=>{
+    if (!choice.disabled && profiles.has(choice.value)) label.textContent = selected = choice.value;
+  });
   const saved = make('span','qcodex-save','History ready');
   const costs = button('0 CC',toggleCosts);
   costs.className = 'qcodex-cost';
@@ -153,8 +161,8 @@ export function mount(host) {
     ctx = await host.storage.accountFileContext();
     guard();
     if (ctx.owner !== account.public.sub) throw new Error();
-    const registration = await ctx.files.request('start',{resource:'qcodex',model:MODEL});
-    if (!valid() || !registration.run || registration.model !== MODEL) {
+    const registration = await ctx.files.request('start',{resource:'qcodex',model:selected});
+    if (!valid() || !registration.run || registration.model !== selected) {
       retire(registration.run);
       throw new Error();
     }
@@ -164,7 +172,7 @@ export function mount(host) {
   }
   async function showHistory() {
     if (!valid() || manage.disabled) return;
-    start.disabled = manage.disabled = true;
+    choice.disabled = start.disabled = manage.disabled = true;
     status.textContent = 'Finding saved chats…';
     try {
       await connect();
@@ -184,7 +192,7 @@ export function mount(host) {
         run = undefined;
         status.textContent = '';
         intro.replaceChildren(card);
-        start.disabled = manage.disabled = false;
+        choice.disabled = start.disabled = manage.disabled = false;
         manage.focus();
       });
       const guide = make('p','','Use qcodex resume in the terminal to continue a chat. Deleting a saved chat leaves your WebOS Files and billing receipts in place.');
@@ -238,7 +246,7 @@ export function mount(host) {
       run = undefined;
       if (!valid()) return;
       status.textContent = 'Could not list your chats. Check your sign-in and try again.';
-      start.disabled = manage.disabled = false;
+      choice.disabled = start.disabled = manage.disabled = false;
     }
   }
   function stop() {
@@ -347,7 +355,7 @@ export function mount(host) {
   }
   async function startShell() {
     if (start.disabled || !valid()) return;
-    start.disabled = manage.disabled = true;
+    choice.disabled = start.disabled = manage.disabled = true;
     status.textContent = 'Connecting to your WebOS account…';
     try {
       await connect();
@@ -366,14 +374,14 @@ export function mount(host) {
       const device = projectFs(home,{valid,signal,notifyError:() => {
         if (valid()) host.ui.feedback('Could not save a file. Check for changes in Files.');
       }});
-      const command = webosCommand({files:ctx.files,run,valid:()=>valid()&&!closing,lifetime:turns.signal,model:desktop?.model,
+      const command = webosCommand({selected,files:ctx.files,run,valid:()=>valid()&&!closing,lifetime:turns.signal,model:desktop?.model,
         progress:message=>{ if (valid() && !closing) state('ready',message); },mark,bill:receipt});
       const exitId=crypto.randomUUID();
       const options=()=>({cols:session.cols,rows:session.rows,cwd:'/workspace',signal,
-        env:{TERM:'xterm-256color',LANG:'C.UTF-8',PS1:'\\w $ ',PATH:'/usr/local/bin:/usr/bin:/bin:/run/kw/bin'}});
+        env:{TERM:'xterm-256color',LANG:'C.UTF-8',PS1:'\\w $ ',PATH:(selected===MODEL?'':bin+':')+'/usr/local/bin:/usr/bin:/bin:/run/kw/bin'}});
       warm=warmTerminal({
         signal:turns.signal,
-        spawn:()=>vm.spawn('/usr/local/bin/qcodex',[],options()),
+        spawn:()=>vm.spawn(selected===MODEL?'/usr/local/bin/qcodex':bin+'/qcodex',[],options()),
         display:data=>new Promise(resolve=>renderer.write(data,resolve)),
         attach:arm=>{pty=arm;arm.resize(session.cols,session.rows);},
         detach:()=>{pty=shell;shell.resize(session.cols,session.rows);},
@@ -393,6 +401,7 @@ export function mount(host) {
           ...(desktop?{webos:desktopCommand(desktop,valid,turns.signal,exitId)}:{})},
       });
       if (!valid() || closing) { vm.stop(); return; }
+      await installProfile(vm,selected,signal);
       shell=pty=await vm.spawn('/bin/bash',desktopShell(exitId),options());
       guard();
       pty.resize(session.cols,session.rows);
@@ -408,12 +417,12 @@ export function mount(host) {
       if (!same() || signal.aborted || closing) { if (!same()) stop(); return; }
       if (!terminal) {
         status.textContent = 'Could not connect. Check your sign-in and qcodex access, then try again.';
-        start.disabled = manage.disabled = false;
+        choice.disabled = start.disabled = manage.disabled = false;
       } else await finish('Linux stopped. Check your connection.');
     }
   }
   if (!same()) {
-    start.disabled = manage.disabled = true;
+    choice.disabled = start.disabled = manage.disabled = true;
     status.textContent = 'Sign in to WebOS to use qcodex.';
   }
   return {element:root, focus:()=>screen ? screen.terminal.focus() : intro.querySelector('button:not(:disabled)')?.focus(),

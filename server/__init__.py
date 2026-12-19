@@ -17,6 +17,8 @@ from .identity import Billing
 from .history_store import HistoryStore, HistoryError
 
 MODEL = 'qwen4-llm-49-gpu'
+NANO = 'nemochonk-llm-60-gpu'
+MODELS = (MODEL, NANO, 'qwen4-r730-gpu')
 ENDPOINT = 'https://api.ksu.codes/v1/responses'
 PATH = '/api/qcodex/responses'
 MAX_BYTES = 128 << 20
@@ -151,7 +153,7 @@ def _client_tool(tool):
             all(isinstance(t,dict) and t.get('type') in ('function','custom') for t in members))
 
 
-def decode(raw, call, *, attribution=None, statement=None, owner=None):
+def decode(raw, call, *, model=MODEL, attribution=None, statement=None, owner=None):
     if len(raw) > MAX_BYTES:
         raise web.HTTPRequestEntityTooLarge(max_size=MAX_BYTES,actual_size=len(raw))
     try:
@@ -162,7 +164,7 @@ def decode(raw, call, *, attribution=None, statement=None, owner=None):
         for name in ('thread','turn'):
             require(packet[name] is None or canonical(packet[name]))
         body = packet['body']
-        require(isinstance(body,dict) and set(body) <= ALLOWED and body.get('model') == MODEL)
+        require(isinstance(body,dict) and set(body) <= ALLOWED and model in MODELS and body.get('model') == model)
         require(body.get('stream') is True and body.get('store') is False and
                 isinstance(body.get('input'),list) and body['input'])
         tools = body.get('tools',[])
@@ -171,7 +173,7 @@ def decode(raw, call, *, attribution=None, statement=None, owner=None):
         _local_input(body['input'])
         if 'max_output_tokens' in body:
             limit = body['max_output_tokens']
-            require(type(limit) is int and 1 <= limit <= MAX_OUTPUT_TOKENS)
+            require(type(limit) is int and 1 <= limit <= (8192 if model == NANO else MAX_OUTPUT_TOKENS))
         # Never forward guest HTTP headers, provider choices, IDs or retry policy.
         if attribution:
             thread, turn = attribution
@@ -179,7 +181,7 @@ def decode(raw, call, *, attribution=None, statement=None, owner=None):
             title = isinstance(text, dict) and text.get('format') == TITLE_FORMAT
             if 'max_output_tokens' not in body:
                 body['max_output_tokens'] = (TITLE_OUTPUT_TOKENS if title else
-                                             _reply_limit(statement,owner,len(raw)))
+                                             8192 if model == NANO else _reply_limit(statement,owner,len(raw)))
             body['client_metadata'] = dict(thread_id=thread, turn_id=turn, webos_goal_id=turn)
         data = json.dumps(body, ensure_ascii=False, allow_nan=False, separators=(',',':')).encode()
         if len(data) > MAX_BYTES:
@@ -212,6 +214,7 @@ class Session:
     until: float = field(default_factory=lambda:time.monotonic()+IDLE)
     busy: bool = False
     stopped: bool = False
+    model: str = MODEL
 
 
 class Qcodex:
@@ -282,12 +285,12 @@ class Qcodex:
             if self.closing:
                 raise web.HTTPServiceUnavailable()
             if op == 'start':
-                require(keys=={'model'} and data['model']==MODEL)
+                require(keys=={'model'} and data['model'] in MODELS)
                 if len(self.sessions) >= 4096:
                     raise web.HTTPTooManyRequests()
-                session = Session(principal.sub,principal.sid)
+                session = Session(principal.sub,principal.sid,model=data['model'])
                 self.sessions[session.name] = session
-                return {'run':session.name,'model':MODEL}
+                return {'run':session.name,'model':session.model}
             require(canonical(data.get('run')))
             session = self.sessions.get(data['run'])
             if not session or (session.owner,session.sid) != (principal.sub,principal.sid):
@@ -420,7 +423,7 @@ class Qcodex:
 
     def _prepare(self, raw, session, item):
         require(hmac.compare_digest(hashlib.sha256(raw).hexdigest(),item.digest))
-        return decode(raw,item.call_id,attribution=(session.name,item.turn),
+        return decode(raw,item.call_id,model=session.model,attribution=(session.name,item.turn),
                       statement=self.statement,owner=session.owner)
 
     async def _read(self, request, session, item):

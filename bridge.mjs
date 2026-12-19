@@ -1,5 +1,6 @@
 // The VM has a byte pipe, never a WebOS session, launch ticket or API key.
-export const MODEL = 'qwen4-llm-49-gpu';
+import {MODEL,profiles} from './models.mjs';
+export {MODEL};
 const maxRequest = 128 << 20, maxResponse = 32 << 20;
 class RequestTooLarge extends Error {}
 const id = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
@@ -32,7 +33,7 @@ function readStream(stream, signal) {
     },
   };
 }
-async function input(stdin, signal) {
+async function input(stdin, signal, selected) {
   const incoming = readStream(stdin, signal);
   const decoder = new TextDecoder('utf-8', {fatal:true});
   const chunks = [];
@@ -60,7 +61,7 @@ async function input(stdin, signal) {
       || Object.keys(packet).sort().join(',') !== 'body,requestId,thread,turn,v'
       || (packet.thread !== null && !uuid(packet.thread))
       || (packet.turn !== null && !uuid(packet.turn))
-      || body?.model !== MODEL || body.stream !== true || body.store !== false || !Array.isArray(body.input))
+      || !profiles.has(selected) || body?.model !== selected || body.stream !== true || body.store !== false || !Array.isArray(body.input))
     throw new Error('Unsupported request');
   const format = body.text?.format;
   const title = format?.type === 'json_schema' && format.name === 'codex_output_schema' &&
@@ -74,7 +75,7 @@ async function digest(bytes) {
     n=>n.toString(16).padStart(2,'0')).join('');
 }
 
-export function webosCommand({files, run, valid, lifetime, progress, mark = () => {}, bill, model, send = fetch}) {
+export function webosCommand({selected=MODEL, files, run, valid, lifetime, progress, mark = () => {}, bill, model, send = fetch}) {
   if (!uuid(run)) throw new Error('Could not connect the account.');
   const seen = new Set();
   let busy = false;
@@ -95,7 +96,7 @@ export function webosCommand({files, run, valid, lifetime, progress, mark = () =
     };
     let started = false, admitted = false, keyLimit = false, call, status = 400;
     try {
-      const item = await input(stdin,combined);
+      const item = await input(stdin,combined,selected);
       check();
       call = item.call;
       if (seen.has(call)) { status = 409; throw new Error(); }
@@ -106,7 +107,7 @@ export function webosCommand({files, run, valid, lifetime, progress, mark = () =
       const hash = await digest(item.bytes);
       check();
       status = 403;
-      progress('Connecting to ' + MODEL + '…');
+      progress('Connecting to ' + selected + '…');
       const {ticket} = await files.request('authorize', {resource:'qcodex',run,call,digest:hash});
       check();
       if (typeof ticket !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(ticket)) throw new Error();
@@ -145,7 +146,7 @@ export function webosCommand({files, run, valid, lifetime, progress, mark = () =
         }
         if (!total) throw new Error();
         await write({done:true});
-        progress('Connected to ' + MODEL + '.');
+        progress('Connected to ' + selected + '.');
         return 0;
       } finally { source.close(); }
     } catch (error) {

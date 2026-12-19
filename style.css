@@ -148,3 +148,4 @@
 }
 .qcodex-loading progress { flex:1; min-width:60px; height:8px; accent-color:#76e2d8; }
 .qcodex-loading[data-phase="ready"] {color:#8be8dd;}
+.qcodex-model { width:100%; max-width:100%; padding:.5em; font:inherit; color:inherit; background:var(--window-bg,#252932); border:1px solid currentColor; border-radius:5px; }

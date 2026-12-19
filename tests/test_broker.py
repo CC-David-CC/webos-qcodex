@@ -44,6 +44,22 @@ def enter(broker, owner='alpha', sid='session-one'):
 
 
 class Protocol(unittest.TestCase):
+    def test_model_binding(self):
+        for model in ('nemochonk-llm-60-gpu','qwen4-r730-gpu'):
+            msg=packet()
+            msg['body']['model']=model
+            def apply(expected):
+                return json.loads(decode(json.dumps(msg).encode(),msg['requestId'],model=expected,
+                    attribution=(run_id(),run_id()),statement=lambda *a,**k:dict(available=9999999),owner='test'))
+            self.assertEqual(apply(model)['model'],model)
+            with self.assertRaises(web.HTTPBadRequest):
+                apply(MODEL)
+            if model.startswith('nemo'):
+                self.assertEqual(apply(model)['max_output_tokens'],8192)
+                msg['body']['max_output_tokens']=8193
+                with self.assertRaises(web.HTTPBadRequest):
+                    apply(model)
+
     def test_reply_headroom_uses_only_the_authenticated_account(self):
         data=packet()
         seen=[]
