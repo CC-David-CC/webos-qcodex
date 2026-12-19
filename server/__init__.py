@@ -173,7 +173,7 @@ def decode(raw, call, *, model=MODEL, attribution=None, statement=None, owner=No
         _local_input(body['input'])
         if 'max_output_tokens' in body:
             limit = body['max_output_tokens']
-            require(type(limit) is int and 1 <= limit <= (8192 if model == NANO else MAX_OUTPUT_TOKENS))
+            require(type(limit) is int and 1 <= limit <= MAX_OUTPUT_TOKENS)
         # Never forward guest HTTP headers, provider choices, IDs or retry policy.
         if attribution:
             thread, turn = attribution
@@ -183,9 +183,15 @@ def decode(raw, call, *, model=MODEL, attribution=None, statement=None, owner=No
             # has no off mode. Leave user turns and other models untouched.
             if model == NANO and title and body.get('reasoning') == {'effort':'none'}:
                 body['reasoning'] = {'effort':'low'}
+                # The Responses bridge supplies the schema function. An
+                # unrelated guest tool here prevents forced title selection.
+                body['tools'] = []
+                body.pop('tool_choice',None)
+                body['instructions'] = ('Call the supplied function once with a concise task title. '
+                                        'Do not answer the task. Return no prose.')
             if 'max_output_tokens' not in body:
                 body['max_output_tokens'] = (TITLE_OUTPUT_TOKENS if title else
-                                             8192 if model == NANO else _reply_limit(statement,owner,len(raw)))
+                                             DEFAULT_OUTPUT_TOKENS if model == NANO else _reply_limit(statement,owner,len(raw)))
             body['client_metadata'] = dict(thread_id=thread, turn_id=turn, webos_goal_id=turn)
         data = json.dumps(body, ensure_ascii=False, allow_nan=False, separators=(',',':')).encode()
         if len(data) > MAX_BYTES:

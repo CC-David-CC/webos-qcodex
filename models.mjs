@@ -42,8 +42,8 @@ def launch(launcher, *args):
             if key == 'qwen4-r730-gpu':
                 model['description'] = 'Tesla P4 · 3 slots · text only'
             if key == 'nemochonk-llm-60-gpu':
-                model.update(description='RTX PRO 6000 · 1 slot · text only', context_window=65536, max_context_window=65536,
-                             auto_compact_token_limit=52428, max_output_tokens=8192,
+                model.update(description='RTX PRO 6000 · 1 slot · text only', context_window=400000, max_context_window=400000,
+                             auto_compact_token_limit=320000, max_output_tokens=32768,
                              thinking_mode='low', reasoning_budget=None,
                              thinking=dict(budget_range=None, modes={v:dict(parameters=dict(reasoning_effort=v),
                                  description='Max (NemoChonk)' if v=='xhigh' else 'Reasoning effort '+v)

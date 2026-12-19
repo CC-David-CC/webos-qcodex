@@ -48,10 +48,19 @@ class Protocol(unittest.TestCase):
         for model in ('nemochonk-llm-60-gpu', MODEL):
             msg=packet()
             msg['body'].update(model=model,reasoning={'effort':'none'})
+            msg['body'].update(tools=[dict(type='function',name='read_file')],tool_choice='auto')
             def effort():
                 raw=decode(json.dumps(msg).encode(),msg['requestId'],model=model,
                            attribution=(run_id(),run_id()))
-                return json.loads(raw)['reasoning']['effort']
+                body=json.loads(raw)
+                if model.startswith('nemo') and 'text' in msg['body'] and msg['body']['reasoning']['effort']=='none':
+                    self.assertEqual(body['tools'],[])
+                    self.assertNotIn('tool_choice',body)
+                    self.assertIn('task title',body['instructions'])
+                else:
+                    self.assertEqual(body['tools'],msg['body']['tools'])
+                    self.assertEqual(body['tool_choice'],'auto')
+                return body['reasoning']['effort']
             self.assertEqual(effort(),'none')
             msg['body']['text']={'format':TITLE_FORMAT}
             self.assertEqual(effort(),'low' if model.startswith('nemo') else 'none')
@@ -70,7 +79,10 @@ class Protocol(unittest.TestCase):
                 apply(MODEL)
             if model.startswith('nemo'):
                 self.assertEqual(apply(model)['max_output_tokens'],8192)
-                msg['body']['max_output_tokens']=8193
+                for limit in (8193, 32768):
+                    msg['body']['max_output_tokens']=limit
+                    self.assertEqual(apply(model)['max_output_tokens'],limit)
+                msg['body']['max_output_tokens']=32769
                 with self.assertRaises(web.HTTPBadRequest):
                     apply(model)
 
