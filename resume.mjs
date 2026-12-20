@@ -118,3 +118,49 @@ export function resumeCommand({history,valid,initial,selected}) {
     finally { sink.releaseLock(); }
   };
 }
+
+
+// Saved questions are display hints. The picker still sends only the
+// selected thread and name to Linux. Never recreate a previous tool offer.
+export function resumeReminder(history, signal, refresh) {
+  let generation=0, hint=null;
+  function repaint() {
+    // A closed renderer must not turn a successful native selection into a failure.
+    try { refresh(); } catch { hint=null; }
+  }
+  function clear() {
+    generation++;
+    if (!hint) return;
+    hint=null;
+    repaint();
+  }
+  signal.addEventListener('abort',clear,{once:true});
+  function current() {
+    if (signal.aborted) return null;
+    try {
+      const value=history.pendingQuestion();
+      if (value && Object.isFrozen(value) && Object.keys(value).length===1 &&
+          Object.hasOwn(value,'kind') && ['weather-place-v1','document-location-v1'].includes(value.kind))
+        return value;
+    } catch { /* History may already be closed. */ }
+    return null;
+  }
+  function text() {
+    if (!hint || current()!==hint) return '';
+    return hint.kind==='weather-place-v1'
+      ? 'Weather was waiting for a place. Type the city and region to check again.'
+      : 'Files was waiting for a choice. Type the full /workspace/ path to check again.';
+  }
+  async function select(picker, request) {
+    if (request.args?.[0]!=='select') return picker(request);
+    clear();
+    const epoch=generation;
+    const code=await picker(request);
+    if (code===0 && !request.signal.aborted && generation===epoch) {
+      hint=current();
+      if (hint) repaint();
+    }
+    return code;
+  }
+  return {select,text,clear};
+}

@@ -9,7 +9,7 @@ import {mount as mountTerminal} from '../terminal/index.mjs';
 import {projectFs} from './project.mjs';
 import {MODEL, profiles, bin, installProfile, spawnWarm} from './models.mjs';
 import {webosCommand} from './bridge.mjs';
-import {resumeCommand,resumeDirectory,resumeInput} from './resume.mjs';
+import {resumeCommand,resumeDirectory,resumeInput,resumeReminder} from './resume.mjs';
 import {createHistory,savedChoice} from './history.mjs';
 import {desktopCommand,desktopShell,returnShell} from './desktop.mjs';
 import {appsPanel} from './apps-panel.mjs';
@@ -56,7 +56,7 @@ export function mount(host) {
 
   const life = new AbortController();
   const turns = new AbortController();
-  let desktop,apps;
+  let desktop,apps,reminder;
   const {signal} = life;
   let session, ctx, vm, pty, renderer, terminal, screen, home, history, run, monitor, closing = false;
   const owner = () => host.session?.() === account &&
@@ -157,6 +157,7 @@ export function mount(host) {
   }
   const historyState = (message,kind) => {
     if (!valid()) return;
+    if (kind==='saving') reminder?.clear();
     saved.dataset.state = kind;
     saved.textContent = message;
   };
@@ -387,7 +388,10 @@ export function mount(host) {
       desktop=apps.api;
       files.before(apps.toggle);
     }
-    session = {cols:96,rows:28,inputStatus:()=>input};
+    session = {cols:96,rows:28,inputStatus:()=>{
+      const message=input.state==='ready' && reminder?.text();
+      return message ? {...input,message} : input;
+    }};
     terminal = mountTerminal({...host, terminal:{
       accountHome:()=>true, workspacePath:'/workspace',
       terminalSession:()=>session,
@@ -415,9 +419,11 @@ export function mount(host) {
       guard();
       attach();
       if (!initial) history = createHistory({files:ctx.files,valid:owner,run,status:historyState});
+      reminder=resumeReminder(history,turns.signal,()=>renderer?.refreshStatus?.());
       const answers=fileAnswers(desktop,history,turns.signal);
       const submitted=resumeInput(screen.terminal.textarea,turns.signal,terminal.element,()=>{
         if (!canSend('\r')) return false;
+        reminder.clear();
         answers.submitted();
       });
       const base = new URL('assets/qcodex/' + disk.disk.sha256 + '/',document.baseURI);
@@ -467,9 +473,9 @@ export function mount(host) {
       vm = await createKernel({
         distro:new URL('linux.erofs',base),worker:true,cpus:1,signal,
         mounts:{'/workspace':device,'/opt/webos-qcodex-home/sessions':history.device},
-        commands:{['qcodex_gate_'+exitId.replaceAll('-','')]:warm.launch,webos_responses:command,webos_resume:request=>picker(request),
+        commands:{['qcodex_gate_'+exitId.replaceAll('-','')]:warm.launch,webos_responses:command,webos_resume:request=>reminder.select(picker,request),
           ...guest.commands,
-          ...(desktop?{webos:desktopCommand(desktop,valid,turns.signal,exitId,()=>{guest.calls.reset();answers.reset();desktop.leaveModel?.();})}:{})},
+          ...(desktop?{webos:desktopCommand(desktop,valid,turns.signal,exitId,()=>{guest.calls.reset();answers.reset();reminder.clear();desktop.leaveModel?.();})}:{})},
       });
       if (!valid() || closing) { vm.stop(); return; }
       await installProfile(vm,selected,signal);
@@ -496,6 +502,7 @@ export function mount(host) {
         if (opened) ready();
         await pipe();
         if (!valid() || closing) return;
+        reminder.clear();
         pty=null;
         state('waiting','Returning to Bash…');
         const result=await shell.ended;

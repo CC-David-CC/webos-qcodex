@@ -89,9 +89,129 @@ function question(payload) {
   return '';
 }
 
+// Observe the selected saved bytes during normal validation. Only a typed
+// result from the latest completed goal turn can leave a hint. Compare opaque
+// bodies for pairing only. Never interpret text as a question or a choice.
+function savedQuestion(thread) {
+  let objective, turn;
+
+  function observe({type, payload:p}) {
+    const event = type === 'event_msg' && p.type;
+    if (event === 'thread_goal_updated') {
+      const goal = p.goal;
+      objective = p.threadId === thread && goal?.threadId === thread && goal.status === 'active' &&
+        typeof goal.objective === 'string' && goal.objective;
+      turn = null;
+      return;
+    }
+    if (!objective) return;
+    if (event === 'task_started') {
+      const id = p.turn_id, a = p.turn_attribution;
+      if ((p.thread_id == null || p.thread_id === thread) &&
+          (!turn || (turn.next === 'done' && turn.id !== id)) && typeof id === 'string' &&
+          version.test(id) && p.root_turn_id === id && a?.turn_trigger === 'goal' &&
+          a.turn_id === id && a.root_turn_id === id && a.parent_turn_id == null &&
+          a.initiating_agent_path == null) {
+        turn = {id, next:'objective'};
+        return;
+      }
+    } else if (turn && advance(type, p, event)) return;
+    // Unknown data, a new message, pause, rollback, abort or another
+    // incomplete task makes the prior wait unusable.
+    turn = objective = null;
+  }
+
+  // The CLI writes context as messages, sometimes with role user. Accept
+  // only the harness records observed during goal startup, never user text.
+  function context(p, meta, next) {
+    const kinds = meta.content_item_kinds, info = meta.content_item_metadata;
+    if (!Array.isArray(kinds) || !Array.isArray(info) || !Array.isArray(p.content) ||
+        kinds.length !== info.length || kinds.length !== p.content.length || kinds.length > 2 ||
+        !p.content.every(part => part?.type === 'input_text' && typeof part.text === 'string')) return false;
+    if (next === 'objective' && p.role === 'developer') {
+      return kinds.length === 2 && kinds[0] === 'host_skills.instructions' &&
+        kinds[1] === 'permissions.instructions' && info[0]?.provenance?.type === 'skills' &&
+        info[1]?.provenance?.type === 'harness';
+    }
+    return p.role === 'user' && kinds.length === 1 && info[0]?.provenance?.type === 'harness' &&
+      ((next === 'objective' && kinds[0] === 'environments.environment_context') ||
+       (next === 'call' && kinds[0] === 'goal.internal_context'));
+  }
+
+  function advance(type, p, event) {
+    const {id, next} = turn;
+    if ((p.thread_id != null && p.thread_id !== thread) || (p.turn_id != null && p.turn_id !== id) ||
+        (p.root_turn_id != null && p.root_turn_id !== id)) return false;
+    if (event === 'token_count' || (type === 'token_usage_record' && p.turn_id === id)) return true;
+    if (next === 'objective' && (event === 'thread_settings_applied' ||
+        (type === 'turn_context' && p.turn_id === id))) return true;
+    if ((next === 'objective' || next === 'call') && type === 'world_state') return true;
+    const meta = p.internal_chat_message_metadata_passthrough;
+    if (type === 'response_item' && meta?.turn_id === id) {
+      if (p.status != null && p.status !== 'completed') return false;
+      if (next === 'objective' && p.type === 'function_call_output' && p.namespace === 'agent' &&
+          p.name === 'goal_objective' && p.call_id == null && p.output === objective) {
+        turn.next = 'call';
+      } else if (p.type === 'message' && (next === 'objective' || next === 'call')) {
+        return context(p, meta, next);
+      } else if (next === 'call' && p.type === 'function_call' && p.status === 'completed' &&
+          typeof p.call_id === 'string' && p.call_id) {
+        if (p.namespace === 'mcp__weather' && p.name === 'forecast') turn.kind = 'weather-place-v1';
+        else if (p.namespace === 'mcp__files' && p.name === 'open_document') turn.kind = 'document-location-v1';
+        else return false;
+        turn.call = p.call_id;
+        turn.server = p.namespace.slice(5);
+        turn.tool = p.name;
+        turn.next = 'result';
+      } else if (next === 'output' && p.type === 'function_call_output' && p.call_id === turn.call &&
+          Array.isArray(p.output) && p.output.length <= 2 &&
+          p.output.every(part => part?.type === 'input_text' && typeof part.text === 'string') &&
+          p.output.at(-1)?.text === turn.output) {
+        turn.output = null;
+        turn.next = 'answer';
+      } else if (next === 'message' && p.type === 'message' && p.role === 'assistant' &&
+          p.status === 'completed' && p.id === turn.answer && Array.isArray(p.content) &&
+          p.content.length === 1 && p.content[0]?.type === 'output_text' &&
+          p.content[0].text === turn.text) {
+        turn.next = 'completion';
+      } else return false;
+      return true;
+    }
+    if (event === 'item_completed' && p.turn_id === id && p.thread_id === thread && p.error == null) {
+      const item = p.item, result = item?.result;
+      if (next === 'result' && item?.type === 'McpToolCall' && item.id === turn.call &&
+          item.server === turn.server && item.tool === turn.tool && item.status === 'completed' &&
+          item.error == null && result?.isError === false && result.error == null &&
+          result._meta?.['ksu.codes/awaitUserInput'] === turn.kind && Object.keys(result._meta).length === 1 &&
+          Array.isArray(result.content) && result.content.length === 1 &&
+          result.content[0]?.type === 'text' && typeof result.content[0].text === 'string' && result.content[0].text) {
+        turn.output = result.content[0].text;
+        turn.next = 'output';
+      } else if (next === 'answer' && item?.type === 'AgentMessage' && item.error == null &&
+          (item.status == null || item.status === 'completed') && typeof item.id === 'string' &&
+          item.id && Array.isArray(item.content) && item.content.length === 1 && item.content[0]?.type === 'Text' &&
+          typeof item.content[0].text === 'string' && item.content[0].text) {
+        turn.answer = item.id;
+        turn.text = item.content[0].text;
+        turn.next = 'message';
+      } else return false;
+      return true;
+    }
+    if (next === 'completion' && event === 'task_complete' && p.turn_id === id &&
+        p.root_turn_id === id && (p.status == null || p.status === 'completed') &&
+        p.error == null && p.last_agent_message === turn.text) {
+      turn.next = 'done';
+      return true;
+    }
+    return false;
+  }
+
+  return {observe, result:() => turn?.next === 'done' ? Object.freeze({kind:turn.kind}) : null};
+}
+
 // Validate completed lines without changing even the whitespace or decoding a
 // partly written UTF-8 sequence. Native writes can span several 9p requests.
-function validate(bytes, from, end, thread) {
+function validate(bytes, from, end, thread, observer) {
   let meta, title, goal;
   try {
     for (let pos = from; pos < end;) {
@@ -108,13 +228,17 @@ function validate(bytes, from, end, thread) {
         title = question(record.payload);
         if (!goal && record.payload.type === 'thread_goal_updated') goal = label(record.payload.goal?.objective);
       }
+      if (observer) {
+        // A hint is optional. Unsupported data must never block a valid read.
+        try { observer.observe(record); } catch { observer = null; }
+      }
       pos = lf + 1;
     }
   } catch {
     throw fail('EINVAL', 'The conversation data is incomplete or invalid.');
   }
   if (meta?.history_base != null) throw fail('ENOTSUP');
-  return {meta, title, goal};
+  return {meta, title, goal, pending:observer?.result() ?? null};
 }
 
 const apiCodes = {400:'EINVAL',401:'EACCES',403:'EACCES',404:'ESTALE',409:'ESTALE',412:'ESTALE',
@@ -134,7 +258,7 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
   const dirs = new Set(['/']);
   const dirty = new Set();
   const writes = new Map();
-  let selected, loaded = false, closed = false, closing, generation = 0;
+  let selected, resumed, loaded = false, closed = false, closing, generation = 0;
 
   function active() {
     return !closed && !signal?.aborted && valid();
@@ -229,6 +353,7 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
         selected.data = selected.loading = null;
       }
       ++generation;
+      resumed = undefined;
       selected = r;
     }
     return r && metadata(r);
@@ -252,7 +377,9 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
         const hash = await digest(data);
         guard();
         if (hash !== r.hash) throw fail('EIO');
-        r.recordedCwd = validate(data, 0, data.length, r.thread).meta?.cwd;
+        const {meta, pending} = validate(data, 0, data.length, r.thread, savedQuestion(r.thread));
+        r.recordedCwd = meta?.cwd;
+        r.question = pending;
         r.data = data;
       })();
       r.loading = loading;
@@ -319,12 +446,18 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
     try {
       await hydrate(r, guard);
       guard();
+      resumed = r;
       return metadata(r);
     } catch (error) {
       if (epoch === generation && selected === r && active() && !closing && !dirty.has(r)) select(null);
       throw error;
     }
   }
+  function pendingQuestion() {
+    return selected && resumed === selected && !closing && active() && !selected.blocked
+      ? selected.question ?? null : null;
+  }
+
   async function setName(thread, name, permitted = () => true) {
     mounted();
     if (!permitted() || !version.test(thread) || !validName(name)) throw fail('EINVAL');
@@ -334,6 +467,7 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
     if (r.blocked) throw r.blocked;
     if (r.rename) throw fail('EBUSY');
     if (r.name === name) return;
+    if (selected?.thread === thread) selected.question = null;
     r.rename = {name, permitted};
     dirty.add(r);
     notify('Saving conversation name…', 'saving');
@@ -486,6 +620,7 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
   function append(r, data) {
     if (r.blocked) throw r.blocked;
     if (!data.byteLength) return 0;
+    if (selected?.thread === r.thread) selected.question = null;
     const size = r.size + data.byteLength;
     if (size > maxBytes) {
       const error = fail('EFBIG');
@@ -590,7 +725,7 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
       clearTimeout(r.timer);
       r.data = null;
     }
-    selected = undefined;
+    resumed = selected = undefined;
     dirty.clear();
     writes.clear();
     records.clear();
@@ -648,11 +783,12 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
       if (!folder(parent(path))) throw fail('ENOENT');
       if (records.size >= maxFiles) { report(fail('ENOSPC')); throw fail('ENOSPC'); }
       for (let dir = parent(path); dir !== '/'; dir = parent(dir)) dirs.add(dir);
+      if (selected?.thread === r.thread) selected.question = null;
       records.set(path, r);
       return handle(r, {read:true, write:true});
     },
     rename:denied, remove:denied,
     close:() => close().catch(() => {}),
   };
-  return {device, ready, submittedInput, list, select, prepare, resume, setName, unselect:() => select(null), flush, close};
+  return {device, ready, pendingQuestion, submittedInput, list, select, prepare, resume, setName, unselect:() => select(null), flush, close};
 }
