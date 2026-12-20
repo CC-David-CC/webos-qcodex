@@ -19,6 +19,7 @@ from .gridcraft_catalog import GRIDCRAFT
 from .deckcraft_catalog import DECKCRAFT
 from .pdfcraft_catalog import PDFCRAFT
 from .solidcraft_catalog import SOLIDCRAFT
+from .photocraft_catalog import PHOTOCRAFT
 from .history_store import HistoryStore, HistoryError
 
 MODEL = 'qwen4-llm-49-gpu'
@@ -142,6 +143,8 @@ def _local_items(value, depth=0):
 def _editor_image(namespace, name):
     return ((namespace == 'mcp__wordcraft' and name in ('render_page', 'screenshot')
              and name in WORDCRAFT) or
+            (namespace == 'mcp__photocraft' and name in ('render_preview', 'ui_screenshot')
+             and name in PHOTOCRAFT) or
             (namespace == 'mcp__deckcraft' and name in ('render_slide', 'screenshot')
              and name in DECKCRAFT) or
             (namespace == 'mcp__pdfcraft' and name in ('page_render', 'render_preview', 'model_render',
@@ -198,7 +201,7 @@ def _local_input(items):
 # Their schemas come from the app. This allowlist grants no browser access.
 _APP_TOOLS = {'mcp__wordcraft': WORDCRAFT, 'mcp__gridcraft': GRIDCRAFT,
               'mcp__deckcraft': DECKCRAFT, 'mcp__pdfcraft': PDFCRAFT,
-              'mcp__solidcraft': SOLIDCRAFT, 'mcp__photocraft': frozenset({'flip_copy'}),
+              'mcp__solidcraft': SOLIDCRAFT, 'mcp__photocraft': PHOTOCRAFT,
               'mcp__vectorcraft': frozenset({'flip_copy'}),
               'mcp__cadcraft': frozenset({'execute', 'inspect_drawing', 'new_drawing', 'open', 'save'}),
               'mcp__opencadstudio': frozenset({'execute', 'inspect_drawing', 'new_drawing', 'open', 'save'}),
@@ -302,6 +305,9 @@ def _client_tool(tool):
         allowed = _GROUPS[ns]
         if ns == 'mcp__files' and len(members) == 1:
             allowed = frozenset({'open_document'})
+        if ns == 'mcp__photocraft' and len(members) == 1:
+            # Accept the previous complete copy-only namespace during a rollout.
+            allowed = frozenset({'flip_copy'})
         if (not set(tool) <= {'type','name','description','tools'} or
                 len(members) != len(allowed)):
             return False

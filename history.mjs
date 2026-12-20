@@ -158,6 +158,7 @@ function savedQuestion(thread) {
           typeof p.call_id === 'string' && p.call_id) {
         if (p.namespace === 'mcp__weather' && p.name === 'forecast') turn.kind = 'weather-place-v1';
         else if ((p.namespace === 'mcp__files' || p.namespace === 'mcp__wordcraft') && p.name === 'open_document') turn.kind = 'document-location-v1';
+        else if (p.namespace === 'mcp__photocraft' && p.name === 'doc_open') turn.kind = 'document-location-v1';
         else if (p.namespace === 'mcp__solidcraft' && p.name === 'open') turn.kind = 'document-location-v1';
         else if (p.namespace === 'mcp__pdfcraft' && p.name === 'doc_open') turn.kind = 'document-location-v1';
         else if (p.namespace === 'mcp__deckcraft' && p.name === 'open_presentation') turn.kind = 'document-location-v1';
