@@ -3,6 +3,9 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
 import unittest
 from aiohttp import web
 from test_broker import packet, picture
@@ -67,3 +70,29 @@ class PhotoCraft(unittest.TestCase):
             for t in catalog])]
         out = self.send(tools)
         self.assertEqual(out['tools'], tools)
+
+    @unittest.skipUnless(os.getenv('PHOTOCRAFT_MCP_CATALOG'), 'supply packaged mcp-tools.json')
+    def test_viewer_build_refuses_catalog_drift_without_writing(self):
+        root = Path(__file__).resolve().parents[1]
+        with TemporaryDirectory() as temp:
+            component = Path(temp)
+            registry = component / 'mcp-tools.json'
+            registry.write_bytes(Path(os.environ['PHOTOCRAFT_MCP_CATALOG']).read_bytes())
+            relay = component / 'relay.py'
+            browser = component / 'browser.mjs'
+            command = [sys.executable, '-IB', str(root / 'tools/craft_catalog.py'), 'photocraft',
+                       str(component), str(relay), '--photo-browser', str(browser)]
+            subprocess.run(command, check=True)
+            self.assertEqual(relay.read_bytes(), (root / 'server/photocraft_catalog.py').read_bytes())
+            self.assertEqual(browser.read_bytes(), (root / 'photocraft-catalog.mjs').read_bytes())
+            command.append('--check')
+            subprocess.run(command, check=True)
+            for changed in (registry, relay, browser):
+                with self.subTest(changed=changed.name):
+                    before = changed.read_bytes()
+                    changed.write_bytes(before + b' ')
+                    result = subprocess.run(command, capture_output=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(b'does not match', result.stderr)
+                    self.assertEqual(changed.read_bytes(), before + b' ')
+                    changed.write_bytes(before)

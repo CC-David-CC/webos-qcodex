@@ -54,9 +54,16 @@ if __name__ == '__main__':
     parser.add_argument('component', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--photo-browser', type=Path)
+    parser.add_argument('--check', action='store_true', help='Verify both outputs without modifying the source tree')
     args = parser.parse_args()
+    files = [(args.output, generate(args.component, args.app))]
     if args.photo_browser:
         if args.app != 'photocraft':
             parser.error('--photo-browser requires photocraft')
-        args.photo_browser.write_text(photo_browser(args.component), encoding='utf-8')
-    args.output.write_text(generate(args.component, args.app), encoding='utf-8')
+        files.append((args.photo_browser, photo_browser(args.component)))
+    for file, text in files:
+        if args.check:
+            if file.read_bytes() != text.encode('utf-8'):
+                parser.error(f'{file.name} does not match the packaged {args.app} registry')
+        else:
+            file.write_text(text, encoding='utf-8')
