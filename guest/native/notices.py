@@ -13,7 +13,7 @@ import sys
 if not __debug__:
     raise SystemExit("Run without Python optimization.")
 
-PIN = "24deab8113c9e5a2ef5d57220731e29d87209405"
+PIN = "b3aa7ab058be7d3a3b7978c421dcc4cd25954d67"
 CODEX = f"https://github.com/CC-David-CC/codex/tree/{PIN}"
 RUST = Path("rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/share/doc/rust")
 NOTICES = Path("provenance/notices")
@@ -92,7 +92,7 @@ def source_at_commit(package: dict, root: Path) -> str | None:
 def main():
     rows = sorted(json.loads(Path("provenance/packages.json").read_bytes()), key=lambda p: (p["name"], p["version"]))
     source = {(p["name"], p["version"]): p for p in json.loads(Path("metadata.json").read_bytes())["packages"]}
-    assert len(rows) == len({(p["name"], p["version"]) for p in rows}) == 1093
+    assert len(rows) == len({(p["name"], p["version"]) for p in rows}) == 1095
     archive = {p.name: p for p in Path("cargo/registry/cache").glob("*/*.crate")}
     lines = [
         "Qcodex for WebOS, native ARM64 runtime",

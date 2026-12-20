@@ -284,12 +284,12 @@
   ],
   "launcher": {
     "models.json": {
-      "bytes": 2252,
-      "sha256": "eaece357bbb7b23d1e574a8ffdb74a8d31124da850d44710d6ddafb280cc6b26"
+      "bytes": 3020,
+      "sha256": "e3ae002aa79e4d1c6208b02c32484170426420d4cab3eb14b5cba6d86fab0fd1"
     },
     "qcodex.py": {
-      "bytes": 72552,
-      "sha256": "6494d4c213c8bd3ef35a00ed97b654c8f49e9e97b488f5c8c9d4203eb0791ab4"
+      "bytes": 77787,
+      "sha256": "65e6877ff3d8d37daa8e6fa7da95c66a5c0e994ba4fb7d02a5173e7530c63ecc"
     },
     "thinking_policy.py": {
       "bytes": 6347,
@@ -312,17 +312,17 @@
     "path": "/usr/local/lib/qcodex/runtime/codex-resources/bwrap",
     "mode": "0755",
     "bytes": 480024,
-    "sha256": "f66e572e65f0c3a03dc6fd1cff5966086146ec4cd97920a78286eff8800922ae"
+    "sha256": "9d9e9abef47f664be3f97d95242cdead665d6b6b77d0535f58c4c14266a570fe"
   },
   "bootstrap": {
-    "bytes": 75251712,
-    "sha256": "fc3a066ac2c38a0df4d49affeca0e74656a23018fe6d25d95dce219130a9b27f"
+    "bytes": 75255808,
+    "sha256": "5ee08d4db88b6e79ef51979d4df72e21b024ba3c7e4b926d7112bfe3aa221858"
   },
   "disk": {
-    "bytes": 362582016,
-    "sha256": "2ebd29a84773b3e1ae4aa89a68279e1d0b12da40c5e469b4ea8edc96b50dac8e"
+    "bytes": 383524864,
+    "sha256": "d44e74c50a64e1055b8b08d7061922a63a33e2feefea5a30cad0dd96ec2c4262"
   },
   "binary": {
-    "sha256": "250a98fd693ba5b6935fa8244da274c4fc8618409e47b910bd8addd79ecd84bf"
+    "sha256": "ad14d53f32d5dd87c50ca9ed6f01527474798cb3ef03e5c4670768cf0fd5ad55"
   }
 }

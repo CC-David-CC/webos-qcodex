@@ -485,7 +485,10 @@ export function mount(host) {
         if (pty) ready();
       }});
       vm = await createKernel({
-        distro:new URL('linux.erofs',base),worker:true,cpus:1,signal,
+        // Keep each verified 512 KiB piece in the kernel's read-only cache.
+        // Fetching two halves separately can download the same piece twice.
+        distro:{kind:'http',url:new URL('linux.erofs',base).href,readOnly:true,chunkSize:512*1024},
+        worker:true,cpus:1,signal,
         mounts:{'/workspace':device,'/opt/webos-qcodex-home/sessions':history.device},
         commands:{['qcodex_gate_'+exitId.replaceAll('-','')]:warm.launch,webos_responses:command,webos_resume:request=>reminder.select(picker,request),
           ...guest.commands,

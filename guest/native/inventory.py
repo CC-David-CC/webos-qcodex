@@ -4,12 +4,12 @@ import json, re, hashlib, tomllib
 root=Path.cwd()
 out=root/'provenance';out.mkdir(exist_ok=True)
 files=out/'notices';files.mkdir(exist_ok=True)
-pin='24deab8113c9e5a2ef5d57220731e29d87209405'
+pin='b3aa7ab058be7d3a3b7978c421dcc4cd25954d67'
 base='https://github.com/CC-David-CC/codex'
 pkgs=json.loads(Path('metadata.json').read_text())['packages']
 lock=tomllib.loads(Path('lock-audit/codex-rs/Cargo.lock').read_text())['package']
 keys={tuple(x.split(' ')[:2]) for x in open('runtime-tree.log').read().splitlines()}
-keys.add(('codex-bwrap','v0.174.0'))
+keys.add(('codex-bwrap','v0.179.0'))
 inv=[]
 def copy(f,label):
  b=f.read_bytes()

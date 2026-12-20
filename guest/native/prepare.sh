@@ -6,22 +6,14 @@ mkdir -p home cargo target rustup tmp
 source env.sh
 test ! -e source && test ! -e lock-audit || exit 2
 touch build.vars
-rev=24deab8113c9e5a2ef5d57220731e29d87209405
-git -c credential.helper= clone --depth 1 --no-tags -b webos/assistant-tools https://github.com/CC-David-CC/codex.git source
+rev=b3aa7ab058be7d3a3b7978c421dcc4cd25954d67
+git -c credential.helper= clone --depth 1 --no-tags -b webos/browser-179-native-b3aa7ab0 https://github.com/CC-David-CC/codex.git source
 if [ "$(git -C source rev-parse HEAD)" != "$rev" ];then
  git -C source -c credential.helper= fetch --depth 1 origin "$rev"
  git -C source checkout --detach "$rev"
 fi
 test "$(git -C source rev-parse HEAD)" = "$rev"
 cp -a --reflink=auto source lock-audit
-git -C lock-audit apply "$A/workspace-versions.patch"
-echo '3edc9f9c849bbc59385381730b7b527c9f6f204cff0493b1d0001f39f61aa9db  typed-queue.patch' | sha256sum -c -
-git -C lock-audit apply --whitespace=error "$A/typed-queue.patch"
-echo '711ee493e253baa62c45552a9787d48ef216ec65ae6b81b06844f54d1e016f1a  lock-audit/codex-rs/tui/src/app/owned_transcript.rs
-34ea8f1c9dd1fd957cdd88cc9ce05017183ad0cbf4268c14bbef5dbe0dacf9cd  lock-audit/codex-rs/tui/src/app/startup.rs
-4071d338b03d50ed6e177f27ca425e3b84104dbba71f5a9716e5715d6fc42d26  lock-audit/codex-rs/tui/src/tui/event_stream.rs' | sha256sum -c -
-echo 'cb9b7cac8bed0ce58befec281079723f6a2f270b985c42fdc8877f4a93071edd  source/codex-rs/Cargo.lock
-159847a9a6d4ab06688dde5111aba7bc3f10b8fa8e678b5e2ef56d690148d366  lock-audit/codex-rs/Cargo.lock' |sha256sum -c -
 python3 check-lock.py
 rustup toolchain install 1.99.1 --profile minimal --target "$TARGET" --no-self-update
 name=aarch64--musl--stable-2026.08-1
@@ -49,4 +41,5 @@ bash vendor-v8.sh
 (cd source && bash "$A/v8.sh")
 bash musl-tools.sh
 OPENSSL_BUILD_JOBS=3 OPENSSL_CC="$A/zcc" AR=aarch64-ar RANLIB=aarch64-ranlib bash source/.github/scripts/install-musl-openssl.sh
-(cd lock-audit/codex-rs && cargo fetch --locked --target "$TARGET")
+# The offline workspace build also resolves crates omitted by a target-only fetch.
+(cd lock-audit/codex-rs && cargo fetch --locked)

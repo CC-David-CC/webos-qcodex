@@ -15,7 +15,7 @@ import tomllib
 
 
 SELECTION = "bf722f7a6155a50876b2475eafc771bc4ce0300092ab4dc8be0eaa1d529fd9f3"
-LOCK = "159847a9a6d4ab06688dde5111aba7bc3f10b8fa8e678b5e2ef56d690148d366"
+LOCK = "97eee1480e5c568a8fab252c2bbb39e0903d975addc416e37880ef7408f21048"
 CACHE = Path("cargo/registry/cache")
 HEADERS = {
     "age": [("i18n/en-US/age.ftl", 1, 7)],

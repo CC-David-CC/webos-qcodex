@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import {gzipSync} from 'node:zlib';
 import {publicDisk} from '../guest/public-disk.mjs';
 
@@ -19,18 +20,18 @@ for (let i=0;i<raw.length;i+=blockSize) {
 }
 const image = {disk:hash(raw),bytes:raw.length,parts,blockSize};
 const range = (a,b) => ({headers:{range:'bytes='+a+'-'+b}});
-function setup(t, bad=0) {
+function setup(t, bad=0, manifest=image, blocks=files) {
   const calls = [];
   const prior = globalThis.self;
   globalThis.self = {location:{origin}};
   t.after(()=>{if (prior===undefined) delete globalThis.self; else globalThis.self=prior;});
   t.mock.method(globalThis,'fetch',async (url,opt)=>{
     calls.push({url:url.href,...opt});
-    const data = Buffer.from(files.get(url.href));
+    const data = Buffer.from(blocks.get(url.href));
     if (calls.length<=bad) data[0]^=255;
     return new Response(data);
   });
-  return {read:publicDisk(image),calls};
+  return {read:publicDisk(manifest),calls};
 }
 
 test('reads cross blocks and a short final block with no account headers',async t=>{
@@ -93,4 +94,50 @@ test('a browser without gzip streaming still checks original disk bytes',async t
   assert.equal(await (await publicDisk(image)(base,range(0,3))).text(),'publ');
   corrupt=true;
   await assert.rejects(publicDisk(image)(base,range(0,3)),/Wrong disk range/);
+});
+
+const pieceSize = 512 * 1024;
+function aligned(t, bad=0) {
+  const bytes = Buffer.concat([Buffer.alloc(pieceSize/2,1),Buffer.alloc(pieceSize/2,2),Buffer.alloc(512,3)]);
+  const disk = hash(bytes);
+  const url = origin+'/assets/qcodex/'+disk+'/linux.erofs';
+  const blocks = new Map();
+  const pieces = [bytes.subarray(0,pieceSize),bytes.subarray(pieceSize)].map(data=>{
+    const packed = gzipSync(data);
+    blocks.set(new URL('parts/'+hash(packed),url).href,packed);
+    return [hash(packed),packed.length,hash(data)];
+  });
+  return {url,bytes,...setup(t,bad,{disk,bytes:bytes.length,parts:pieces,blockSize:pieceSize},blocks)};
+}
+
+test('the kernel requests a whole verified piece for the read-only distro',async t=>{
+  // The browser entry also imports CSS and sibling apps. Check the launch
+  // configuration here and exercise its byte ranges through the real reader.
+  const entry = readFileSync(new URL('../index.mjs',import.meta.url),'utf8');
+  const spec = entry.match(/\bdistro:\s*\{([^}]+)\}/)?.[1];
+  assert.ok(spec,'the default HTTP disk reads only 256 KiB at a time');
+  assert.match(spec,/\bkind:\s*['"]http['"]\s*(?:,|$)/);
+  assert.match(spec,/\breadOnly:\s*true\s*(?:,|$)/);
+  const size=spec.match(/\bchunkSize:\s*(\d+)(?:\s*\*\s*(\d+))?\s*(?:,|$)/);
+  assert.ok(size);
+  const chunkSize=Number(size[1])*Number(size[2]??1);
+  assert.equal(chunkSize,pieceSize);
+  const {read,calls,url,bytes}=aligned(t);
+  const result=await read(url,range(0,chunkSize-1));
+  assert.deepEqual(Buffer.from(await result.arrayBuffer()),bytes.subarray(0,pieceSize));
+  assert.equal(calls.length,1);
+  const tail=await read(url,range(chunkSize,2*chunkSize-1));
+  assert.equal(tail.headers.get('Content-Range'),'bytes 524288-524799/524800');
+  assert.deepEqual(Buffer.from(await tail.arrayBuffer()),bytes.subarray(pieceSize));
+  assert.equal(calls.length,2);
+});
+
+test('a bad aligned piece rejects overlapping requests and a fresh read recovers',async t=>{
+  const {read,calls,url,bytes}=aligned(t,2);
+  const reads=[range(0,pieceSize-1),range(pieceSize/2,pieceSize-1)];
+  await Promise.all(reads.map(r=>assert.rejects(read(url,r),/Wrong compressed disk block/)));
+  assert.deepEqual(calls.map(c=>c.cache),['default','reload']);
+  const result=await read(url,range(0,pieceSize-1));
+  assert.deepEqual(Buffer.from(await result.arrayBuffer()),bytes.subarray(0,pieceSize));
+  assert.deepEqual(calls.map(c=>c.cache),['default','reload','default']);
 });
