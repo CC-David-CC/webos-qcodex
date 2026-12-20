@@ -34,6 +34,8 @@ const host={
 const app=mount(host);
 document.body.append(app.element);
 window.check={
+  saved:()=>api.content(path(3)),
+  seed:text=>api.put(path(3),text,'Grove 3'),
   pause:()=>{waitForSelection=true;},
   release:()=>release(),
   discard:()=>{discard=true;},

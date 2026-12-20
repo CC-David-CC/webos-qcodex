@@ -276,6 +276,10 @@ The 128 MiB limit covers one encoded request, including the conversation, tools 
 
 Sign in to the same account. Open qcodex and choose your starting model. Select **Manage saved chats**, check the title, folder and date, then choose **Resume** on the right chat. This opens a new terminal in the recorded WebOS folder when available. If qcodex asks which folder to use, check the location before continuing. It restores the messages without starting a goal or sending a model request. If the chat changed, go back and reopen the list.
 
+**Use saved model and reasoning on resume** is on by default. It applies to the saved chat list and the Bash commands below. QCodex reads the model and reasoning level from the selected conversation after checking its revision. Older chats without a recorded choice use the current terminal settings. Starting a new chat still uses the terminal defaults.
+
+To override a saved choice, clear the checkbox before opening the terminal or managing saved chats. Choose the starting model you want. If the saved model or reasoning level is unavailable, the chat waits for this explicit choice. Check `/model` before sending a request or resuming a goal. The chosen model determines the cost of the next request.
+
 To choose a chat from Bash, select **Open terminal** and run one of the following commands.
 
 | Command | What you get |

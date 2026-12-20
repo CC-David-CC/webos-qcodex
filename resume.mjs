@@ -68,7 +68,7 @@ export function resumeInput(textarea, signal, terminal, onSubmit) {
 
 // A first launch on another device may need to rebuild the native client's
 // local index. Keep unselected account conversations outside its directory.
-export function resumeCommand({history,valid,initial,selected}) {
+export function resumeCommand({history,valid,initial,selected,profile}) {
   function index() {
     const ids = new Map();
     for (const entry of history.list()) {
@@ -114,6 +114,7 @@ export function resumeCommand({history,valid,initial,selected}) {
           if (initial) selected?.();
           initial=undefined;
           data = {selected:item.id, name:chosen.name};
+          if (profile && chosen.model!==undefined) data.profile=profile(chosen.model);
         } else return 1;
       }
       const bytes = new TextEncoder().encode(JSON.stringify(data)+'\n');

@@ -6,6 +6,17 @@ export const profiles = new Map([
   ['qwen4-r730-gpu', 'Qwen4 · R730 · text only'],
 ]);
 
+// Match the pinned Qwen launcher and the Nemo catalog below. A null
+// effort reuses that model's default, never the previous chat's effort.
+export function resumeProfile(saved) {
+  if (saved===undefined) return undefined;
+  if (!saved || !profiles.has(saved.model)) return null;
+  const {model,effort}=saved;
+  if (effort!==null && !['provider','low','high','xhigh'].includes(effort) &&
+      !(effort==='none' && model!=='nemochonk-llm-60-gpu')) return null;
+  return {model,effort};
+}
+
 // The immutable ARM disk contains the original launcher. Install a per-VM
 // profile in private temporary storage before Bash and the warm PTY start.
 // The browser and gateway independently bind every request to the selection.
@@ -74,6 +85,22 @@ def envelope(data, headers):
     env = dict(guest, MODEL=body['model'], parse=parse)
     return types.FunctionType(validate.__code__, env)(data, headers)
 guest['envelope'] = envelope
+# Keep the pinned guest's exact two-field selection contract. The extra
+# profile travels once on the same verified selection, never on the list.
+saved_profile = None
+history = guest['history']
+def selected_history(*args, **kwargs):
+    global saved_profile
+    value = history(*args, **kwargs)
+    if len(args) == 2 and args[0] == 'select' and isinstance(value, dict) and 'profile' in value:
+        profile = value.pop('profile')
+        if (value.get('selected') != args[1] or not isinstance(profile, dict) or set(profile) != {'model', 'effort'} or
+                profile['model'] not in allowed or
+                (profile['effort'] is not None and not isinstance(profile['effort'], str))):
+            sys.exit('Saved model or reasoning unavailable. Reopen qcodex, choose a starting model and clear "Use saved model and reasoning on resume".')
+        saved_profile = (args[1], profile)
+    return value
+guest['history'] = selected_history
 ${finishResponse}original = guest['native_command']
 def launch(launcher, port, home, args):
     interactive = not args or guest['resume_options'](args)
@@ -82,6 +109,12 @@ def launch(launcher, port, home, args):
             settings = tomllib.load(f)
     except (OSError, ValueError):
         sys.exit('Cannot read the qcodex settings in this terminal. Check config.toml.')
+    use_saved = saved_profile is not None
+    if use_saved:
+        thread, profile = saved_profile
+        if args != ['resume', thread]:
+            sys.exit('This chat changed. Open it again.')
+        settings = dict(settings, model=profile['model'], model_reasoning_effort=profile['effort'])
     if settings.get('model') not in allowed:
         sys.exit('Unsupported qcodex model in this terminal. Check config.toml.')
     if interactive:
@@ -116,16 +149,21 @@ def launch(launcher, port, home, args):
     if effort is not None and not any(item['effort'] == effort for item in levels):
         sys.exit('Unsupported qcodex reasoning effort for this model. Check config.toml.')
     if interactive:
-        # The pinned launcher forces both defaults even after /model saves a
-        # new choice. Remove only that exact block, keeping provider, catalog,
-        # resume arguments and explicit exec command lines intact.
+        # Verify the pinned launcher's exact model and effort arguments.
+        # Leave the provider, catalog, resume ID and exec commands intact.
         default_effort = launcher.thinking.encode(*launcher.thinking.effective(chosen))
         expected = ['-c', 'model=' + json.dumps(chosen['id']), '-m', chosen['id'],
                     '-c', 'model_reasoning_effort=' + json.dumps(default_effort)]
         start = argv.index('-m') - 2 if '-m' in argv else -1
         if start < 0 or argv[start:start+len(expected)] != expected:
             sys.exit('Unexpected qcodex launcher settings. Reopen the terminal.')
-        del argv[start:start+len(expected)]
+        if use_saved:
+            # Scope the override to this invocation. Do not rewrite the
+            # terminal's config.toml or inherit settings from a different chat.
+            if effort is not None:
+                argv[start+len(expected)-1] = 'model_reasoning_effort=' + json.dumps(effort)
+        else:
+            del argv[start:start+len(expected)]
     # A fresh, unnamed session emits its thread ID only after configuration.
     # warm.mjs consumes this terminal title before forwarding screen output.
     if not sys.argv[1:] and os.environ.get('WEBOS_QCODEX_WARM') == '1':

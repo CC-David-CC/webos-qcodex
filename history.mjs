@@ -295,10 +295,36 @@ function priorOffer(bytes,end,thread,receipt) {
   return false;
 }
 
+// Only the native model and effort are candidates for reuse. Never replay
+// commands, permissions, a provider, or a whole settings object from a chat.
+// Undefined means an old chat without a selection. Null requires an override.
+function savedModel(model, effort) {
+  if (typeof model !== 'string' || !model || model.length>96 ||
+      (effort!=null && (typeof effort!=='string' || effort.length>32))) return null;
+  return Object.freeze({model, effort:effort ?? null});
+}
+function readPreference(record, thread, pref) {
+  const p=record.payload;
+  if (record.type==='event_msg' && p.type==='thread_settings_applied') {
+    const s=p.thread_settings;
+    pref.explicit=(p.thread_id==null || p.thread_id===thread) && s?.model_provider_id==='ncodex_webos'
+      ? savedModel(s.model,s.reasoning_effort) : null;
+  } else if (record.type==='turn_context' && Object.hasOwn(p,'model')) {
+    pref.turn=savedModel(p.model,p.effort);
+  }
+}
+function preference(r) {
+  if (!r.pref) return undefined;
+  const value=r.pref.explicit===undefined ? r.pref.turn : r.pref.explicit;
+  if (value===undefined) return undefined;
+  return r.webosProvider ? value : null;
+}
+
 // Validate completed lines without changing even the whitespace or decoding a
 // partly written UTF-8 sequence. Native writes can span several 9p requests.
 function validate(bytes, from, end, thread, observer) {
   let meta, title, goal;
+  const pref={};
   let boundary = 0, instruction = false;
   try {
     for (let pos = from; pos < end;) {
@@ -315,6 +341,7 @@ function validate(bytes, from, end, thread, observer) {
         title = question(record.payload);
         if (!goal && record.payload.type === 'thread_goal_updated') goal = label(record.payload.goal?.objective);
       }
+      readPreference(record,thread,pref);
       if (goalBoundary(record)) {
         boundary = lf + 1;
         instruction = record.type === 'response_item';
@@ -329,7 +356,7 @@ function validate(bytes, from, end, thread, observer) {
     throw fail('EINVAL', 'The conversation data is incomplete or invalid.');
   }
   if (meta?.history_base != null) throw fail('ENOTSUP');
-  return {meta, title, goal, boundary, instruction, pending:observer?.result() ?? null};
+  return {meta, title, goal, boundary, instruction, pref, pending:observer?.result() ?? null};
 }
 
 const apiCodes = {400:'EINVAL',401:'EACCES',403:'EACCES',404:'ESTALE',409:'ESTALE',412:'ESTALE',
@@ -446,6 +473,7 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
         }
         selected.data = selected.loading = null;
         selected.snapshot = selected.launch = null;
+        selected.pref = undefined;
       }
       ++generation;
       resumed = undefined;
@@ -478,7 +506,9 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
         const hash = await digest(data);
         guard();
         if (hash !== r.hash) throw fail('EIO');
-        const {meta, pending, boundary} = validate(data, 0, data.length, r.thread, savedQuestion(r.thread));
+        const {meta, pending, boundary, pref} = validate(data, 0, data.length, r.thread, savedQuestion(r.thread));
+        r.webosProvider=meta.model_provider==='ncodex_webos';
+        r.pref=pref;
         r.recordedCwd = meta?.cwd;
         r.snapshot = snapshot;
         r.interrupted = interrupted;
@@ -513,6 +543,7 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
     await hydrate(r,guard);
     guard();
     if (r.recordedCwd!==choice.cwd) throw fail('ESTALE');
+    return preference(r);
   }
 
   async function confirm(choice, permitted) {
@@ -552,7 +583,8 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
       await hydrate(r, guard);
       guard();
       resumed = r;
-      return metadata(r);
+      const model=preference(r);
+      return {...metadata(r), ...(model===undefined ? {} : {model})};
     } catch (error) {
       if (epoch === generation && selected === r && active() && !closing && !dirty.has(r)) select(null);
       throw error;
@@ -908,7 +940,9 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
     if (lf !== -1) {
       const end = r.size + lf + 1;
       try {
-        const {meta, title, goal, boundary, instruction} = validate(r.data, r.complete, end, r.thread);
+        const {meta, title, goal, boundary, instruction, pref} = validate(r.data, r.complete, end, r.thread);
+        if (meta) r.webosProvider=meta.model_provider==='ncodex_webos';
+        r.pref={...r.pref,...pref};
         if (boundary) {
           r.boundary = boundary;
           r.instruction = instruction;

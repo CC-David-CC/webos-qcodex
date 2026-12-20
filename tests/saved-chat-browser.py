@@ -13,6 +13,7 @@ parser.add_argument('--runtime', type=Path, required=True, help='Packaged qcodex
 parser.add_argument('--bundle', type=Path, required=True, help='Packaged qcodex browser app directory')
 parser.add_argument('--phone', action='store_true')
 parser.add_argument('--shortcut', action='store_true', help='Also verify the native codex resume shortcut')
+parser.add_argument('--model-restart', action='store_true', help='Test per-chat settings in fresh ARM64 guests')
 opts = parser.parse_args()
 here = Path(__file__).resolve().parent
 origin = 'https://guest.invalid'
@@ -119,7 +120,110 @@ def shortcut(page,from_hint):
     print('PASS shortcut', 'printed' if from_hint else 'ordinary', 'invalid input, absent ID, menu, selected chat, NemoChonk, Ctrl+C, cwd')
 
 
+def model_restart(pw):
+    """Each stage gets an empty temporary browser profile. Share synthetic history only."""
+    r730 = 'qwen4-r730-gpu'
+    default = 'qwen4-llm-49-gpu'
+    saved = None
+
+    def visible(value, timeout=30000):
+        page.wait_for_function("s=>check.text().replaceAll('\\n','').includes(s)", arg=value, timeout=timeout)
+
+    def choose(label):
+        text = page.evaluate('check.text()')
+        index = re.search(r'^\s*[›❯>]?\s*(\d+)\.\s*' + re.escape(label), text, re.M)
+        assert index, label
+        page.keyboard.press(index[1])
+
+    def inspect(model, effort=None, change=None):
+        submit(page, '/model')
+        visible(model + ' (current)')
+        if effort or change:
+            choose(r730)
+            visible('Select Reasoning Level for ' + r730)
+            if effort:
+                row = r'^\s*[›❯>]\s*\d+\.\s*' + effort + r'\b'
+                assert re.search(row, page.evaluate('check.text()'), re.M)
+        if change:
+            choose(change)
+            visible('Model changed to ' + r730 + ' ' + change.lower())
+        else:
+            page.keyboard.press('Escape')
+            if effort:
+                page.keyboard.press('Escape')
+        visible('Ask Codex')
+        submit(page, '/exit')
+        visible('/workspace/Documents/project1 $', 60000)
+        assert page.evaluate('check.state().requests') == 0
+
+    def resume():
+        page.get_by_role('button', name='Manage saved chats').click()
+        row = page.locator('.qcodex-chats li').nth(2)
+        row.get_by_role('button', name='Resume', exact=True).click()
+
+    def wait_for_chat(n):
+        visible('orange trees in row ' + str(n), 180000)
+        visible('Ask Codex', 60000)
+
+    for stage in ('initial', 'resume', 'changed', 'unavailable'):
+        browser = pw.chromium.launch(args=['--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND'])
+        try:
+            size = {'width':390, 'height':844} if opts.phone else {'width':1366, 'height':810}
+            context = browser.new_context(viewport=size, has_touch=opts.phone, service_workers='block')
+            context.route('**/*', serve)
+            context.route_web_socket('**/*', lambda sock: (errors.append('socket'), sock.close()))
+            page = context.new_page()
+            page.on('pageerror', lambda error: errors.append(str(error)))
+            page.goto(origin)
+            page.wait_for_function('!!window.check')
+            checkbox = page.get_by_role('checkbox', name='Use saved model and reasoning on resume')
+            expect(checkbox).to_be_checked()
+            if stage == 'unavailable':
+                rows = list(map(json.loads, saved.splitlines()))
+                recorded = [row['payload']['thread_settings'] for row in rows
+                            if row['payload'].get('type') == 'thread_settings_applied']
+                assert recorded[-1]['reasoning_effort'] == 'high'
+                recorded[-1]['model'] = 'retired-model'
+                saved = ''.join(json.dumps(row) + '\n' for row in rows)
+            if saved:
+                page.evaluate('text=>check.seed(text)', saved)
+            if stage == 'changed':
+                page.get_by_role('combobox', name='Starting model').select_option(r730)
+            resume()
+            if stage == 'unavailable':
+                expect(page.locator('.qcodex-chats')).to_contain_text('reasoning level is unavailable')
+                assert page.locator('[data-serial-view]').count() == 0
+                assert page.evaluate('check.state().requests') == 0
+                page.get_by_role('button', name='Back').click()
+                page.get_by_role('combobox', name='Starting model').select_option(r730)
+                checkbox.uncheck()
+                resume()
+            wait_for_chat(3)
+            if stage == 'initial':
+                inspect(default, change='Low')
+            elif stage == 'resume':
+                inspect(r730, 'Low', 'High')
+                submit(page, 'qcodex resume 019b019f-ae81-7c62-b098-000000000003')
+                wait_for_chat(3)
+                inspect(r730, 'High')
+                submit(page, 'codex resume 019b019f-ae81-7c62-b098-000000000001')
+                wait_for_chat(1)
+                inspect(default)
+            elif stage == 'changed':
+                inspect(r730, 'High')
+            else:
+                inspect(r730, 'None')
+            saved = page.evaluate('check.saved()')
+            assert not errors, errors
+            print('PASS per-chat model', stage, page.evaluate('check.state()'), flush=True)
+        finally:
+            browser.close()
+
+
 with sync_playwright() as pw:
+    if opts.model_restart:
+        model_restart(pw)
+        raise SystemExit(0)
     browser = pw.chromium.launch(args=['--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND'])
     size = {'width':390,'height':844} if opts.phone else {'width':1366,'height':810}
     context = browser.new_context(viewport=size, has_touch=opts.phone, service_workers='block')

@@ -17,7 +17,7 @@ import {solidcraftMcp} from './solidcraft-mcp.mjs';
 import {warmTerminal} from './warm.mjs';
 import {mount as mountTerminal} from '../terminal/index.mjs';
 import {projectFs} from './project.mjs';
-import {MODEL, profiles, bin, installProfile, spawnWarm} from './models.mjs';
+import {MODEL, profiles, bin, installProfile, spawnWarm, resumeProfile} from './models.mjs';
 import {webosCommand} from './bridge.mjs';
 import {resumeCommand,resumeDirectory,resumeInput,resumeReminder} from './resume.mjs';
 import {createHistory,savedChoice} from './history.mjs';
@@ -47,6 +47,11 @@ export function mount(host) {
   const choice = make('select','qcodex-model');
   choice.setAttribute('aria-label','Starting model');
   for (const [id,name] of profiles) choice.add(new Option(name,id));
+  const restore = make('input','');
+  restore.type = 'checkbox';
+  restore.checked = true;
+  const useSaved = make('label','qcodex-use-saved-model');
+  useSaved.append(restore, 'Use saved model and reasoning on resume');
   const start = button('Open terminal', startShell);
   const manage = button('Manage saved chats', showHistory);
   manage.className = 'qcodex-secondary';
@@ -60,7 +65,7 @@ export function mount(host) {
     ['Apps','qcodex can open apps and edit one document at a time without asking. Use × to close an editor link.'],
     ['History','File text, local images and command output may go to the model and be saved in your private chats. Wait for Saved before closing.'],
   ]) details.append(make('dt','',label),make('dd','',value));
-  card.append(title,description,choice,details,actions,status);
+  card.append(title,description,choice,useSaved,details,actions,status);
   intro.append(card);
   root.append(intro);
 
@@ -189,7 +194,7 @@ export function mount(host) {
   }
   async function showHistory() {
     if (!valid() || manage.disabled) return;
-    choice.disabled = start.disabled = manage.disabled = true;
+    restore.disabled = choice.disabled = start.disabled = manage.disabled = true;
     status.textContent = 'Finding saved chats…';
     try {
       await connect();
@@ -209,10 +214,13 @@ export function mount(host) {
         run = undefined;
         status.textContent = '';
         intro.replaceChildren(card);
-        choice.disabled = start.disabled = manage.disabled = false;
+        restore.disabled = choice.disabled = start.disabled = manage.disabled = false;
         manage.focus();
       });
-      const guide = make('p','','Resume opens a new terminal with the saved messages. Goals do not restart automatically. Use /goal to check status. Deleting a saved chat leaves your WebOS Files and billing receipts in place.');
+      const mode = restore.checked
+        ? 'Resume uses the model and reasoning saved with each chat, when recorded.'
+        : 'Resume uses your starting model, '+profiles.get(selected)+'.';
+      const guide = make('p','',mode+' Goals do not restart automatically. Use /goal to check status. Deleting a saved chat leaves your WebOS Files and billing receipts in place.');
       panel.append(make('h2','','Saved chats'), guide, back, note, list);
       function render() {
         list.replaceChildren();
@@ -235,8 +243,12 @@ export function mount(host) {
             const pending=createHistory({files:ctx.files,valid:owner,run:sessionId,
               status:(...args)=>{if(history===pending)historyState(...args);}});
             try {
-              await pending.prepare(picked,active);
+              const settings=await pending.prepare(picked,active);
               if (!active()) return;
+              if (restore.checked && resumeProfile(settings)===null) {
+                note.textContent='The saved model or reasoning level is unavailable. Go Back, choose a starting model and clear “Use saved model and reasoning on resume”.';
+                return;
+              }
               history=pending;
               void startShell(picked);
             } catch (error) {
@@ -291,7 +303,7 @@ export function mount(host) {
       run = undefined;
       if (!valid()) return;
       status.textContent = 'Could not list your chats. Check your sign-in and try again.';
-      choice.disabled = start.disabled = manage.disabled = false;
+      restore.disabled = choice.disabled = start.disabled = manage.disabled = false;
     }
   }
   // Each additional GPU has its own server-enforced model binding. Keep
@@ -423,7 +435,7 @@ export function mount(host) {
   }
   async function startShell(initial) {
     if (!valid() || closing || terminal || (initial ? !history : start.disabled)) return;
-    choice.disabled = start.disabled = manage.disabled = true;
+    restore.disabled = choice.disabled = start.disabled = manage.disabled = true;
     status.textContent = 'Connecting to your WebOS account…';
     try {
       if (!initial) await connect();
@@ -483,7 +495,10 @@ export function mount(host) {
         state('ready',message);
         screen.dataset.qcodexReady = 'true';
       }
-      let picker=resumeCommand({history,valid,initial,selected:()=>{
+      // Keep the initial account and history run bound to its original
+      // model. The response bridge routes each actual request by its model.
+      const profile=restore.checked ? resumeProfile : undefined;
+      let picker=resumeCommand({history,valid,profile,initial,selected:()=>{
         opened=true;
         if (pty) ready();
       }});
@@ -528,7 +543,7 @@ export function mount(host) {
         const result=await shell.ended;
         if (!valid() || closing) return;
         const failed=!opened || result.type!=='exit' || result.code!==0;
-        picker=resumeCommand({history,valid});
+        picker=resumeCommand({history,valid,profile});
         await open(returnShell());
         ready(failed?'The saved chat did not open. Check Saved chats and try again. Bash is ready.':undefined);
       } else {
@@ -542,12 +557,12 @@ export function mount(host) {
       if (!same() || signal.aborted || closing) { if (!same()) stop(); return; }
       if (!terminal) {
         status.textContent = 'Could not connect. Check your sign-in and qcodex access, then try again.';
-        choice.disabled = start.disabled = manage.disabled = false;
+        restore.disabled = choice.disabled = start.disabled = manage.disabled = false;
       } else await finish(initial ? 'The saved chat could not be opened or continued.' : 'Linux stopped. Check your connection.');
     }
   }
   if (!same()) {
-    choice.disabled = start.disabled = manage.disabled = true;
+    restore.disabled = choice.disabled = start.disabled = manage.disabled = true;
     status.textContent = 'Sign in to WebOS to use qcodex.';
   }
   return {element:root, focus:()=>screen ? screen.terminal.focus() : intro.querySelector('button:not(:disabled)')?.focus(),

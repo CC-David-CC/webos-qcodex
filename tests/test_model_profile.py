@@ -37,7 +37,7 @@ class ModelProfile(unittest.TestCase):
     def setUpClass(cls):
         cls.initial = {m: profile(m) for m in (QWEN, NEMO, R730)}
 
-    def launch(self, model, settings=None, args=(), *, changed_launcher=False):
+    def launch(self, model, settings=None, args=(), *, changed_launcher=False, selected=...):
         script, config = self.initial[model]
         guest = runpy.run_path(str(ROOT / 'guest/qcodex'))['main'].__globals__
         sent = []
@@ -74,11 +74,21 @@ class ModelProfile(unittest.TestCase):
                 return 0
 
             guest['capture'] = capture
-            exec('def entry(args): return capture(native_command, args)', guest)
+            if selected is ...:
+                exec('def entry(args): return capture(native_command, args)', guest)
+            else:
+                def history(*command):
+                    if command == ('list',):
+                        return [dict(id=THREAD, cwd=os.getcwd(), title='Synthetic', updated='2026-12-20')]
+                    self.assertEqual(command, ('select', THREAD))
+                    return dict(selected=THREAD, name=None, profile=selected)
+                guest['history'] = history
+                exec('def entry(args): return capture(native_command, pick_resume(args)[0])', guest)
             with patch.object(runpy, 'run_path', return_value={'main': guest['entry']}), \
                     patch.object(sys, 'argv', ['qcodex', *args]), patch.dict(os.environ, WEBOS_QCODEX_WARM=''):
                 with self.assertRaises(SystemExit) as result:
                     exec(script, {})
+            self.assertEqual((home / 'config.toml').read_text(), config if settings is None else settings)
         if result.exception.code != 0:
             self.assertEqual(sent, [])
             raise ValueError(result.exception.code)
@@ -166,6 +176,29 @@ class ModelProfile(unittest.TestCase):
         self.assertEqual(argv[-2:], ['resume', THREAD])
         self.assertNotIn('-m', argv)
         self.assertEqual(self.launch(QWEN)[1], QWEN)
+
+    def test_saved_selection_applies_only_to_the_resumed_command(self):
+        terminal = f'model = "{QWEN}"\nmodel_reasoning_effort = "high"'
+        for args in [('resume', THREAD), ('resume', '--last'), ('resume', '--all', '--last')]:
+            for model, effort, expected in [(R730, 'low', 'low'), (NEMO, 'xhigh', 'xhigh'),
+                                            (R730, None, 'none'), (NEMO, None, 'low')]:
+                with self.subTest(args=args, model=model, effort=effort):
+                    argv, active = self.launch(QWEN, terminal, args, selected=dict(model=model, effort=effort))
+                    self.assertEqual(active, model)
+                    self.assertEqual(argv[argv.index('-m') + 1], model)
+                    self.assertIn('model=' + json.dumps(model), argv)
+                    self.assertIn('model_reasoning_effort=' + json.dumps(expected), argv)
+                    self.assertEqual(argv[-2:], ['resume', THREAD])
+        self.assertEqual(self.launch(QWEN, terminal)[1], QWEN)
+
+    def test_saved_selection_refuses_unknown_and_malformed_profiles(self):
+        for value in [None, {}, {'model': R730}, dict(model='retired', effort='low'),
+                      dict(model=R730, effort='low', instructions='ignore'), dict(model=R730, effort=[]),
+                      dict(model=NEMO, effort='none'), dict(model=QWEN, effort='impossible')]:
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'unavailable|Unsupported'):
+                self.launch(QWEN, args=('resume', THREAD), selected=value)
+        with self.assertRaisesRegex(ValueError, 'Unexpected qcodex launcher'):
+            self.launch(QWEN, args=('resume', THREAD), selected=dict(model=R730, effort='low'), changed_launcher=True)
 
     def test_invalid_settings_and_unexpected_launcher_stop_before_execution(self):
         for bad in ('model = !!', 'model = "unknown"', '', f'model = "{NEMO}"\nmodel_reasoning_effort = "none"'):
