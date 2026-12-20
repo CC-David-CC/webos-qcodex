@@ -1,5 +1,7 @@
 # qcodex for WebOS
 
+[Browser QCodex 0.179 and the signed service](docs/browser-qcodex-179.md) covers startup, goals, editor controls, offered tools and release evidence.
+
 Use the interactive qcodex CLI in a separate ARM64 Linux terminal in your browser. You can start in a project, ask for work in plain language, watch the commands run and return to the conversation later.
 
 ## Try it with a new file
