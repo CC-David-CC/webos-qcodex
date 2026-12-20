@@ -209,3 +209,13 @@ SolidCraft functions. The signed relay checks the group and the
 matching completed call. Only the current browser writer can operate
 on the bound DXF. No account path is resolved on the server. Test
 account replay and incomplete tool groups with `test_cadcraft_relay.py`.
+
+### OpenCADStudio in WebOS
+
+The five approved `mcp__opencadstudio` functions share short names with
+CADCraft. Each call must retain its own namespace and call ID. Only a
+complete group is accepted. Geometry, live document checks and Files
+access stay in the browser. No desktop OCS session or generic OCS
+automation is exposed by this relay. Run `test_cadcraft_relay.py` with
+both namespaces and verify the grouped request against a browser capture
+before activation.

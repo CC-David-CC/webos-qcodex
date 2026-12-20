@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
-import {cadcraftMcp} from '../cadcraft-mcp.mjs';
+import {cadcraftMcp,opencadstudioMcp} from '../cadcraft-mcp.mjs';
 import {appMcp,result} from '../app-mcp.mjs';
 import {MODEL,webosCommand} from '../bridge.mjs';
 import {desktopShell} from '../desktop.mjs';
@@ -21,13 +21,19 @@ async function fixture(t){
   const lifetime=new AbortController(),{signal}=lifetime;
   t.after(()=>lifetime.abort());
   const state={linked:null},opens=[],writes=[],auth=[];
-  function attach(path=null){
-    state.linked={app:'cadcraft',link:randomUUID(),window:'9',path:path??'Untitled',sharedView:true};
-    return {app:'cadcraft',window:'9',linked:true,status:'Ready',...(path?{path:'/workspace/'+path}:{})};
+  function attach(path=null,app='cadcraft'){
+    state.linked={app,link:randomUUID(),window:'9',path:path??'Untitled',sharedView:true};
+    return {app,window:'9',linked:true,status:'Ready',...(path?{path:'/workspace/'+path}:{})};
   }
-  const api={state:()=>state,catalog:()=>[{id:'cadcraft'}],
+  const api={state:()=>state,catalog:()=>[{id:'cadcraft'},{id:'opencadstudio'}],
     newCadcraft:async(metric,signal,request)=>{opens.push({metric,signal,request});return attach();},
-    openDocument:async path=>{opens.push(path);return attach(path.slice(11));},
+    newOpencadstudio:async(metric,signal,request)=>{
+      opens.push({metric,signal,request});return attach(null,'opencadstudio');
+    },
+    openDocument:async(path,signal,pick,listed,explicit,app)=>{
+      opens.push(app==='opencadstudio'?{app,path}:path);return attach(path.slice(11),app);
+    },
+    opencadstudio:async(...args)=>api.cadcraft(...args),
     cadcraft:async(link,name,args,signal,request)=>{
       writes.push({link,name,args,signal,request});
       if(name==='save'){
@@ -38,7 +44,7 @@ async function fixture(t){
       return {...result({entityCount:2}),private:'never sent'};
     }};
   const answers=fileAnswers(api,{submittedInput:()=>()=>true},signal);
-  const providers=cadcraftMcp(api,answers);
+  const providers=[...cadcraftMcp(api,answers),...opencadstudioMcp(api,answers)];
   const guest=appMcp(providers,()=>true,signal);
   const invoke=async(body,stop,app='cadcraft')=>{
     const io=message(body,stop),code=await guest.commands[app+'_mcp'](io);
@@ -46,7 +52,7 @@ async function fixture(t){
     return JSON.parse(Buffer.concat(io.writes).toString());
   };
   const listings={},tools=[];
-  for(const app of ['cadcraft']){
+  for(const app of ['cadcraft','opencadstudio']){
     const listed=listings[app]=await invoke({method:'tools/list'},signal,app);
     tools.push({type:'namespace',name:'mcp__'+app,tools:listed.result.tools.map(t=>
       ({type:'function',name:t.name,description:t.description,parameters:t.inputSchema}))});
@@ -59,6 +65,21 @@ async function fixture(t){
     projected.find(m=>m.name==='execute').parameters.properties.params.properties={};
     assert.deepEqual(native.tools,projected);
     tools[0]=native;
+  }
+  if(process.env.OPENCADSTUDIO_MCP_NAMESPACE){
+    const studio=JSON.parse(readFileSync(process.env.OPENCADSTUDIO_MCP_NAMESPACE));
+    assert.equal(studio.name,tools[1].name);
+    // CLI 0.179 projects away some JSON Schema bounds. The browser retains
+    // the full sizes and additionally validates each operation's geometry.
+    const projected=structuredClone(tools[1].tools);
+    for(const member of projected){
+      member.strict=false;
+      const {params,path}=member.parameters.properties;
+      if(params)for(const k of ['center','p1','p2'])delete params.properties[k].maxItems;
+      if(path){delete path.minLength;delete path.maxLength;}
+    }
+    assert.deepEqual(studio.tools,projected);
+    tools[1]=studio;
   }
   let response;
   const run=randomUUID(),thread=randomUUID(),links={};
@@ -170,4 +191,44 @@ test('an interrupted selection cannot launch and a wrong receipt cannot report a
     return {...result({path:source}),status:'saved',savedPath:'Documents/Other.dxf'};
   };
   assert.ok((await h.call('save',{path:source})).isError);
+});
+
+test('OpenCADStudio and CADCraft keep separate requests, windows and save receipts for the same DXF',async t=>{
+  const h=await fixture(t),app='opencadstudio';
+  const studio=(name,args={})=>h.call(name,args,{app});
+  const tools=JSON.parse(readFileSync(new URL('../opencadstudio-tools.json',import.meta.url)));
+  assert.deepEqual(h.listings[app].result.tools,tools);
+  assert.deepEqual(opencadstudioMcp({...h.api,newOpencadstudio:null},h.answers),[]);
+  const profile=desktopShell(randomUUID(),MODEL,randomUUID(),h.guest.config)[5];
+  assert.match(profile,/mcp__opencadstudio.*DXF.*new_drawing.*inspect_drawing/);
+  for(const tool of tools)assert.ok(profile.includes('[mcp_servers.opencadstudio.tools.'+tool.name+']'));
+  const crossed=await h.select('new_drawing',{metric:true},{app,final:{namespace:'mcp__cadcraft'}});
+  assert.equal(await h.invoke(crossed,h.signal,app),null);
+  assert.ok((await studio('new_drawing',{metric:false})).isError);
+  assert.equal(h.opens.length,0);
+  assert.equal(data(await studio('new_drawing')).metric,true);
+  assert.equal(h.opens[0].request.tool,'mcp__opencadstudio__new_drawing');
+  assert.ok((await h.call('inspect_drawing',{})).isError);
+  for(const command of ['line','dimlinear','sysvar','open','saveas','ocs_execute']){
+    assert.ok((await studio('execute',{command,params:{points:[[0,0],[1,1]]}})).isError);
+  }
+  assert.ok((await studio('save',{path:'Other.dwg'})).isError);
+  assert.equal(h.writes.length,0);
+  for(const args of [
+    {command:'rectang',params:{p1:[10,10],p2:[90,60]}},
+    {command:'circle',params:{center:[50,35],radius:10}},
+    {command:'u'},{command:'redo'},{command:'zoom',params:{mode:'extents'}}]){
+    assert.equal(data(await studio('execute',args)).entityCount,2);
+    assert.equal(h.writes.at(-1).request.tool,'mcp__opencadstudio__execute');
+  }
+  assert.deepEqual(data(await studio('save',{path:source})),{path:source});
+  assert.equal(h.state.linked,null);
+  assert.deepEqual(data(await studio('open',{path:source})),{status:'Ready',path:source});
+  assert.deepEqual(h.opens.at(-1),{path:'/workspace/'+source,app});
+  const earlier=h.writes.length;
+  h.attach(source,'cadcraft');
+  assert.ok((await studio('execute',{command:'u'})).isError);
+  assert.equal(h.writes.length,earlier);
+  assert.equal(data(await h.call('inspect_drawing',{})).entityCount,2);
+  assert.equal(h.writes.at(-1).request.tool,'mcp__cadcraft__inspect_drawing');
 });

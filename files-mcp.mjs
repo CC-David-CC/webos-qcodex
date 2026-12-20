@@ -14,9 +14,9 @@ function awaitingChoice(api,outcome) {
 
 // Both namespaces must use the same one-use literal reply, live chooser
 // and checked Files opener. Only the final linked receipt differs.
-export async function openSavedDocument(api,answers,file,signal,opened) {
+export async function openSavedDocument(api,answers,file,signal,opened,editor) {
   try {
-    const outcome=await (answers?.take(file,signal)??api.openDocument(file,signal));
+    const outcome=await (answers?.take(file,signal,editor)??api.openDocument(file,signal,undefined,undefined,undefined,editor));
     const offer=outcome?.choices&&api.state?.()?.documents;
     const discard=offer&&offer.options===outcome.choices?()=>{
       if(api.state()?.documents===offer)api.dismissDocuments();
@@ -230,23 +230,23 @@ export function fileAnswers(api,history,signal) {
     }
     if(!explicit&&!ticket.search)return;
     const id=last.id;
-    claim=(file,cancel)=>{
+    claim=(file,cancel,editor)=>{
       // A declined reply must never fall back to a different unique file.
       if(!after(thread,turn,text,id))
         throw Error('The document or folder changed. Check the file in Files before continuing.');
-      if(!explicit)return ticket.search(file,cancel,thread,turn);
+      if(!explicit)return ticket.search(file,cancel,thread,turn,editor);
       if(!pick&&text!==file)
         throw Error('The requested file does not match your selection. Reply with its full path.');
-      return ticket.open(file,cancel,thread,turn,pick?.index);
+      return ticket.open(file,cancel,thread,turn,pick?.index,editor);
     };
     return {waiting,selectionOnly:explicit,...(restored?{limit}:{})};
   }
-  function take(file,cancel) {
+  function take(file,cancel,editor) {
     const current=claim;
     if(!current||signal.aborted)return;
     reset();
     cancel.throwIfAborted();
-    return current(file,cancel);
+    return current(file,cancel,editor);
   }
   return {submitted,begin,take,reset};
 }

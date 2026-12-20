@@ -48,3 +48,18 @@ class CadCraft(TestCase):
                 self.refused([], altered)
         self.refused([], history[:-1])
         self.refused([], history + history)
+
+    def test_opencadstudio_browser_only(self):
+        studio = 'mcp__opencadstudio'
+        names = {'new_drawing', 'open', 'inspect_drawing', 'execute', 'save'}
+        both = [group(NS, names), group(studio, names)]
+        history = pair('execute', '1', NS, 'a') + pair('execute', '2', studio, 'b')
+        self.send(both, history)
+        self.refused(both + [group(studio, names)])
+        self.refused(both, history + pair('execute', '3', studio, 'a'))
+        self.refused(both, pair('ocs_execute', 'done', studio))
+        for name in names:
+            self.refused([group(studio, names - {name})])
+            self.refused([group(studio, names | {'ocs_read'})])
+            self.refused(both, pair(name, [picture()], studio))
+            self.send(both, pair(name, 'done', studio))

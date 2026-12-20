@@ -3,7 +3,10 @@ import {openSavedDocument} from './files-mcp.mjs';
 import {qualified} from './mcp-calls.mjs';
 // Native tools/list subset from CADCraft 2877c11c, crates/mcp/src/tools.rs.
 // Host restrictions are enforced separately from the original descriptions.
-import tools from './cadcraft-tools.json' with {type:'json'};
+import cadTools from './cadcraft-tools.json' with {type:'json'};
+// OpenCADStudio has its own narrow browser commands in web/workspace-tools.json.
+// They do not expose the standalone desktop session or generic control protocol.
+import studioTools from './opencadstudio-tools.json' with {type:'json'};
 
 const pathOK=path=>typeof path==='string'&&path.isWellFormed()&&/\.dxf$/iu.test(path)&&
   new TextEncoder().encode(path).length<=2048&&!/[\\:%?#*"<>\p{Cc}\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069|]/u.test(path)&&
@@ -26,12 +29,25 @@ function geometry({command,params={}}){
 }
 
 export function cadcraftMcp(api,answers) {
-  if(!api?.cadcraft||!api.newCadcraft||!api.openDocument||!answers?.take||
-     !api.catalog().some(entry=>entry.id==='cadcraft'))return [];
+  return drawingMcp(api,answers,'cadcraft',cadTools);
+}
+
+export function opencadstudioMcp(api,answers) {
+  return drawingMcp(api,answers,'opencadstudio',studioTools);
+}
+
+// Each server retains its own grant and busy state, even when both
+// editors advertise identical short names or show identically named files.
+function drawingMcp(api,answers,app,tools) {
+  const studio=app==='opencadstudio';
+  const create=studio?'newOpencadstudio':'newCadcraft';
+  const label=studio?'OpenCADStudio':'CADCraft';
+  if(!api?.[app]||!api[create]||!api.openDocument||!answers?.take||
+     !api.catalog().some(entry=>entry.id===app))return [];
   let issued,busy=false;
   function current(){
     const g=api.state().linked;
-    if(g?.app!=='cadcraft'||g.sharedView!==true||g.separateCursor||typeof g.link!=='string'||!g.link||
+    if(g?.app!==app||g.sharedView!==true||g.separateCursor||typeof g.link!=='string'||!g.link||
        typeof g.window!=='string'||!/^[1-9]\d*$/.test(g.window)||!Number.isSafeInteger(Number(g.window))||
        g.path!=='Untitled'&&!pathOK(g.path))return null;
     return {window:g.window,link:g.link,path:g.path==='Untitled'?null:g.path};
@@ -42,24 +58,24 @@ export function cadcraftMcp(api,answers) {
   }
   const server=appServer(tools,async(name,args,link,signal,request)=>{
     const reject=text=>({result:refused(text)});
-    if(!request||!Object.isFrozen(request)||request.tool!==qualified('cadcraft',name))
-      return reject('Use the registered CADCraft tool.');
-    if(busy)return reject('Wait for the current CADCraft operation.');
+    if(!request||!Object.isFrozen(request)||request.tool!==qualified(app,name))
+      return reject('Use the registered '+label+' tool.');
+    if(busy)return reject('Wait for the current '+label+' operation.');
     const before=current(),blank=name==='new_drawing',reading=name==='inspect_drawing';
     busy=true;
     try {
       if(blank||name==='open'){
         if(api.state().linked)return reject('An editor is already linked. Keep it connected.');
         if(link!=null)return changed();
-        const path=blank?null:args.path,metric=args.metric??false;
+        const path=blank?null:args.path,metric=args.metric??studio;
         if(blank&&(api.state().documents||api.state().choices))return reject('Resolve the pending location choice first.');
         if(!blank&&!pathOK(path))return reject('Give an exact relative DXF account path. Use Files to resolve a filename.');
-        const receipt=blank?await api.newCadcraft(metric,signal,request):
-          await openSavedDocument(api,answers,'/workspace/'+path,signal,outcome=>outcome);
+        const receipt=blank?await api[create](metric,signal,request):
+          await openSavedDocument(api,answers,'/workspace/'+path,signal,outcome=>outcome,app);
         if(!blank&&receipt?.result)return receipt;
         signal.throwIfAborted();
         const now=current();
-        if(!now||now.path!==path||receipt?.app!=='cadcraft'||receipt.linked!==true||receipt.window!==now.window||
+        if(!now||now.path!==path||receipt?.app!==app||receipt.linked!==true||receipt.window!==now.window||
            (blank?receipt.path!=null:receipt.path!=='/workspace/'+path)||
            receipt.status!=='Ready'&&(blank||receipt.status!=='Already open. May include unsaved changes.'))return changed();
         issued=now;
@@ -68,9 +84,9 @@ export function cadcraftMcp(api,answers) {
       // Only a read may re-acquire a link following a human edit or Files selection.
       if(!before||!(reading&&link==null)&&(!same(before,issued)||link!==before.link))return changed();
       if(reading&&args.limit!==undefined&&args.limit<0)return reject('Use a nonnegative limit. CADCraft shows up to five entities.');
-      if(name==='execute'&&!geometry(args))return reject('Use rectang, circle, line, dimlinear, zoom extents, u or redo with exact drawing parameters.');
+      if(name==='execute'&&!geometry(args))return reject(studio?'Use rectang, circle, zoom extents, u or redo with exact drawing parameters.':'Use rectang, circle, line, dimlinear, zoom extents, u or redo with exact drawing parameters.');
       if(name==='save'&&!pathOK(args.path??before.path))return reject('Use a new relative DXF path for a blank drawing or copy. Omit path to update the linked file.');
-      const answer=await api.cadcraft(before.link,name,args,signal,request);
+      const answer=await api[app](before.link,name,args,signal,request);
       signal.throwIfAborted();
       const part=answer?.content?.[0];
       if(answer?.applied===false||typeof answer?.isError!=='boolean'||!Array.isArray(answer.content)||
@@ -94,5 +110,5 @@ export function cadcraftMcp(api,answers) {
       return changed();
     }finally{busy=false;}
   });
-  return [{app:'cadcraft',tools,server}];
+  return [{app,tools,server}];
 }

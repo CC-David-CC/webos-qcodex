@@ -370,3 +370,35 @@ file when changing that pin. Standalone descriptions cover additional
 commands and formats that the browser declines. Browser tests use a
 scripted provider, temporary storage and software rendering. A live
 ARM64 session with CC settlement remains a separate check.
+
+## OpenCADStudio in the browser
+
+Use `mcp__opencadstudio` for a drawing in OpenCADStudio. The app owns
+`web/workspace-tools.json`. This package carries the same five definitions
+in `opencadstudio-tools.json`. Compare both files before refreshing the app
+pin. This is the embedded DXF interface. The desktop OCS process and its
+session controls remain separate.
+
+Ask for a new drawing in millimetres, an 80 by 50 rectangle starting at
+(10, 10), and a circle of radius 10 centred at (50, 35). Ask to undo and
+redo the circle, fit, save to a new DXF and check the reopened result.
+With `new_drawing` the metric option defaults to true. For `execute`,
+`rectang` takes absolute corners `p1` and `p2`. Use `circle` with
+`center` and `radius`, `u` or `redo` for your own recent edits and
+`zoom` with mode `extents`. Use `inspect_drawing` to check insertion
+units, the object count and up to eight entities. Changes made by hand
+require a fresh inspection. Use the editor itself to undo those changes.
+
+For `open`, give the exact relative DXF path. For `save`, give a new
+path to create a copy or omit the path to update the linked drawing.
+A confirmed save ends the current link. If saving is interrupted, check
+Files before doing anything else. A drawing still open in the editor
+may have unsaved changes. To test persistence, close it and reopen it
+through Files. Choose **Open With → OpenCADStudio** for a DXF because
+the default remains CADCraft.
+
+The isolated integration test in `tests/cadcraft-mcp.integration.mjs`
+covers the shared short names and independent grants. Set
+`OPENCADSTUDIO_MCP_NAMESPACE` to a captured synthetic 0.179 group to
+compare CLI projection against the browser descriptors. The CLI omits
+some size constraints. The original checks still apply in the browser.
