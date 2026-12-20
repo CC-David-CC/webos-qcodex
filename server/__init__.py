@@ -664,7 +664,7 @@ class Qcodex:
                             request.transport.abort()
                         raise asyncio.CancelledError()
                     await result.write(chunk)
-                await result.write_eof()
+                # aiohttp sends EOF after respond() releases the session for the next turn.
                 return result
 
     async def shutdown(self, _app):

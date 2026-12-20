@@ -427,6 +427,24 @@ class Proxy(unittest.IsolatedAsyncioTestCase):
         await resp.read()
         self.assertEqual(len(self.calls),1)
 
+    async def test_next_turn_may_start_immediately_after_stream_eof(self):
+        headers=self.issue()
+        async with self.client.post(PATH,data=self.raw,headers=headers) as first:
+            self.assertEqual(first.status,200)
+            self.assertEqual(await first.content.readline(),b'data: first\n')
+            with self.assertRaises(web.HTTPTooManyRequests):
+                self.issue()
+            self.allow.set()
+            self.assertTrue((await first.read()).endswith(b'data: second\n\n'))
+            second=self.issue()
+        async with self.client.post(PATH,data=self.raw,headers=second) as reply:
+            self.assertEqual(reply.status,200)
+            self.assertEqual(await reply.read(),b'data: first\n\ndata: second\n\n')
+        self.assertEqual(len(self.calls),2)
+        first_headers,next_headers=(headers for headers,_ in self.calls)
+        self.assertNotEqual(first_headers['Idempotency-Key'],next_headers['Idempotency-Key'])
+        self.assertNotEqual(first_headers['X-WebOS-QCodex-Turn'],next_headers['X-WebOS-QCodex-Turn'])
+
     async def test_stream_once_and_settled_receipt(self):
         headers=self.issue()
         resp=await self.client.post(PATH,data=self.raw,headers=headers)
