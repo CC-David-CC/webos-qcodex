@@ -93,6 +93,24 @@ The terminal imports the Weather command descriptor from `apps/pohoda/lib/client
 
 Ask qcodex to open a DOCX, XLSX, PPTX, PDF, SC or DXF by its exact filename. If that name appears in multiple folders, select a location above the terminal or reply with exactly one displayed folder or path. Selecting a button sends no chat message. Check the editor link above the terminal before continuing. If a file changes or Files cannot check all locations, open it in **Files** and use **Apps** to connect the intended window.
 
+### Convert a short recording in the browser
+
+This review adds a Files tool to the signed browser terminal. Try it with
+a short 16-bit PCM WAV in your account's Audio folder.
+
+> Convert /workspace/Audio/Clip.wav to Clip.flac. Keep my recording and tell me how long the saved copy is.
+
+For a second test in the same chat, type the following.
+
+> /goal Convert /workspace/Audio/Clip.flac back to Restored.wav. Leave both existing files alone. If the destination exists, ask me for another name.
+
+The browser loads FFmpeg on demand. It can convert mono or stereo
+16-bit WAV and FLAC recordings to the other format. Keep the input
+under 16 MiB and the decoded samples under 15 MiB. Metadata is omitted.
+The result is always a new file in the original folder. Check playback
+in Files. If the save is uncertain, check that folder before asking for
+another conversion.
+
 ### Create and check a DOCX with WordCraft
 
 This review adds 20 WordCraft tools to the browser terminal when the matching

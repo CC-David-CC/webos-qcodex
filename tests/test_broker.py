@@ -432,6 +432,31 @@ class Protocol(unittest.TestCase):
         with self.assertRaises(web.HTTPBadRequest):
             check([group],tool_choice=dict(type='function',name='open_document'))
 
+    def test_audio_conversion_accepts_complete_files_group_and_previous_open_only(self):
+        original = dict(type='function',name='open_document',parameters=dict(type='object'))
+        convert = dict(type='function',name='convert_audio',parameters=dict(type='object',
+                       properties=dict(file=dict(type='string'),output=dict(type='string')),
+                       required=['file','output'],additionalProperties=False))
+        group = dict(type='namespace',name='mcp__files',tools=[convert,original])
+        call = dict(type='function_call',namespace='mcp__files',name='convert_audio',
+                    call_id='audio1',arguments='{"file":"/workspace/Audio/Meeting.wav","output":"Meeting.flac"}')
+        output = dict(type='function_call_output',call_id='audio1',output='Saved a copy')
+        def verify(tools,events):
+            msg=packet()
+            msg['body'].update(tools=tools,input=events)
+            self.assertEqual(json.loads(decode(json.dumps(msg).encode(),msg['requestId'])),msg['body'])
+        for tools in [[group],[dict(group,tools=[original,convert])],[dict(group,tools=[original])],[]]:
+            verify(tools,[call,output])
+        for tools in [[convert],[dict(group,tools=[convert])],[dict(group,tools=[convert,convert])],
+                      [dict(group,tools=[original,dict(convert,name='transcode')])],
+                      [dict(group,name='mcp__weather')]]:
+            with self.assertRaises(web.HTTPBadRequest):
+                verify(tools,[])
+        for events in [[call],[call,output,call,output],[dict(call,namespace='mcp__desktop'),output],
+                       [call,dict(output,name='open_document')],[call,dict(output,output=[picture()])]]:
+            with self.assertRaises(web.HTTPBadRequest):
+                verify([group],events)
+
     def test_reject_injected_fields_or_external_content(self):
         original=packet()
         call=original['requestId']

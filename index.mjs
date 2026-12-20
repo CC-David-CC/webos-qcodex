@@ -1,4 +1,5 @@
 import {descriptor as documentTool,documentQuery,findDocuments} from '../files/src/open-document.mjs';
+import {descriptor as audioTool,convertRecording,audioFailure} from '../files/src/convert-audio.mjs';
 import {fileAnswers,filesMcp} from './files-mcp.mjs';
 import {descriptor as forecast} from '../pohoda/lib/client/forecast-command.ts';
 import {appMcp} from './app-mcp.mjs';
@@ -387,7 +388,7 @@ export function mount(host) {
   let warm,shell;
   function attach() {
     if(host.connectDesktop){
-      apps=appsPanel(host,turns.signal,{documents:{documentQuery,findDocuments},focus:()=>screen?.terminal.focus(),hideCosts:()=>{
+      apps=appsPanel(host,turns.signal,{documents:{documentQuery,findDocuments,convertRecording},focus:()=>screen?.terminal.focus(),hideCosts:()=>{
         if(!breakdown.hidden)toggleCosts();
       }});
       desktop=apps.api;
@@ -448,7 +449,7 @@ export function mount(host) {
       const device = projectFs(home,{valid,signal,notifyError:() => {
         if (valid()) host.ui.feedback('Could not save a file. Check for changes in Files.');
       }});
-      const guest=appMcp([...weatherMcp(desktop,forecast),...filesMcp(desktop,documentTool,answers),...desktopMcp(desktop),...wordcraft,...gridcraft,...deckcraft,...pdfcraft,...solidcraft],()=>valid()&&!closing,turns.signal);
+      const guest=appMcp([...weatherMcp(desktop,forecast),...filesMcp(desktop,documentTool,answers,{audioTool,audioFailure}),...desktopMcp(desktop),...wordcraft,...gridcraft,...deckcraft,...pdfcraft,...solidcraft],()=>valid()&&!closing,turns.signal);
       const command = webosCommand({selected,route,appCalls:guest.calls,files:ctx.files,run,valid:()=>(!initial||submitted())&&valid()&&!closing,lifetime:turns.signal,model:desktop?.model,
         choice:answers.begin,
         progress:message=>{ if (valid() && !closing) state('ready',message); },mark,bill:receipt});

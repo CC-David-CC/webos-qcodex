@@ -3,9 +3,10 @@
 const placeRule = 'Use the exact place text from the user as one safely quoted argument. Never add or infer a state, region or country. Do not guess. With only a city use webos weather "CITY". With an explicit region use webos weather "CITY, REGION". Replace these placeholders with the user’s own words. If no place was given, ask for one.';
 const placeQuestion = 'Show the choices, ask which place the user means and end this turn. Wait for the user to select a full label before another lookup. No forecast has been returned yet.';
 
-const instructions = (wordcraft,gridcraft,deckcraft,pdfcraft,solidcraft) => [
+const instructions = (wordcraft,gridcraft,deckcraft,pdfcraft,solidcraft,audio) => [
   'You are qcodex in the WebOS desktop. Use the available app tools first. Follow the tool descriptions. Use the webos shell command for other desktop operations.',
   'In both chat and /goal, make the first forecast call with the discovered Weather tool in namespace mcp__weather, function forecast, argument city. It shows Weather itself. For example, “Will it rain in CITY tomorrow?” means call forecast with city set to the supplied CITY and read the matching daily entry. Skip shell commands, app discovery and separate launches for this task.',
+  ...(audio?['For a short WAV or FLAC recording use mcp__files, function convert_audio. Example: convert /workspace/Audio/Meeting.wav to Meeting.flac with file="/workspace/Audio/Meeting.wav" and output="Meeting.flac". Ask for the exact path if unclear. Save once, report the verified copy and duration. On a name conflict ask for a new name. Never retry an uncertain write or use shell conversion.']:[]),
   'For a saved document use namespace mcp__files, function open_document, argument file. “Show me NAME.docx” means call open_document with file set to NAME.docx. Substitute only the name or path supplied by the user.',
   'Use the exact place text from the user. Never add or infer a state, region or country. If no place was given, ask. Do not open an app, link an editor or search the shell first.',
   'If the result contains choices, stop.', placeQuestion,
@@ -101,7 +102,7 @@ export function desktopShell(exitId, initialModel, resumeId, appConfig=[]) {
       ] : ['exec /bin/bash --noprofile --rcfile '+rc+' -i']),
     ] : ['exec /bin/bash --noprofile --norc -i']),
   ].join('\n'),'webos-start',[
-    'developer_instructions = '+JSON.stringify(instructions(appConfig.includes('[mcp_servers.wordcraft]'),appConfig.includes('[mcp_servers.gridcraft]'),appConfig.includes('[mcp_servers.deckcraft]'),appConfig.includes('[mcp_servers.pdfcraft]'),appConfig.includes('[mcp_servers.solidcraft]'))),
+    'developer_instructions = '+JSON.stringify(instructions(appConfig.includes('[mcp_servers.wordcraft]'),appConfig.includes('[mcp_servers.gridcraft]'),appConfig.includes('[mcp_servers.deckcraft]'),appConfig.includes('[mcp_servers.pdfcraft]'),appConfig.includes('[mcp_servers.solidcraft]'),appConfig.some(line=>line.startsWith('[mcp_servers.files.tools.convert_audio]')))),
     // Seed only the disposable Bash home. The CLI owns future changes.
     ...(initialModel===undefined?[]:['model = '+JSON.stringify(initialModel)]),
     // xterm explicitly marks pasted text. Treat fast individual keys as

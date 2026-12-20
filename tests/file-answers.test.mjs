@@ -215,3 +215,50 @@ test('part names preserve spaces and reject multiple targets',()=>{
   assert.deepEqual(replyTarget('Open First.sc and Second.sc'),{});
   assert.deepEqual(replyTarget('Open First.sc instead of First.pdf'),{});
 });
+
+test('a conversion reply keeps the identical source and copy even in a question or long instruction',()=>{
+  const audio={file:'/workspace/Audio/Clip.wav',output:'Clip.flac'};
+  for(const text of [
+    'Convert /workspace/Audio/Clip.wav to Clip.flac',
+    'Could you convert /workspace/Audio/Clip.wav to Clip.flac?',
+    'Can you please convert /workspace/Audio/Clip.wav to Clip.flac?',
+    'Convert the recording /workspace/Audio/Clip.wav and save it as Clip.flac.',
+    'Please convert /workspace/Audio/Clip.wav and save as Clip.flac',
+    'Can /workspace/Audio/Clip.wav be converted to Clip.flac?',
+    'Please convert the original recording /workspace/Audio/Clip.wav to Clip.flac and save as a new file without changing the original. Report the duration in seconds.',
+    'Convert /workspace/Audio/Clip.wav to Clip.flac but do not overwrite the original.',
+    'Please convert "/workspace/Audio/Clip.wav" into "Clip.flac".',
+    'Convert /workspace/Audio/Clip.wav to Clip.flac. Keep the original and tell me how long my recording is after you finish the conversion.'
+  ])assert.deepEqual(replyTarget(text),{audio});
+  assert.deepEqual(replyTarget('Convert "/workspace/My Audio/Back to work.flac" to "Back to work.wav"'),
+    {audio:{file:'/workspace/My Audio/Back to work.flac',output:'Back to work.wav'}});
+  for(const text of [
+    'Convert Clip.wav to Clip.flac',
+    'Convert /workspace/Audio/Clip.wav to Clip.wav',
+    'Convert /workspace/Audio/Clip.wav to ../Clip.flac',
+    'Convert /workspace/Audio/Clip.wav to Clip.flac or Other.flac',
+    'Convert /workspace/A.wav and /workspace/B.wav to Clip.flac',
+    'Convert /workspace/A.wav to Clip.flac.exe'
+  ])assert.deepEqual(replyTarget(text),{});
+});
+
+for(const restored of [false,true])for(const witnessed of [true,false]){
+  test('conversion matches the submitted pair on '+(restored?'resume':'a new chat')+
+       (witnessed?' with a fresh user turn':' and rejects a missing completion'),async t=>{
+    const {thread,turn,append,history,life}=await fixture(t);
+    const checks=[];
+    const api={state:()=>({}),beginFileInput:()=>({verify:(cancel,id,next)=>{
+      cancel.throwIfAborted();
+      checks.push([id,next]);
+    }})};
+    const answers=fileAnswers(api,{restored:()=>restored,submittedInput:()=>history.submittedInput()},life.signal);
+    const text='Could you convert /workspace/Audio/Clip.wav to Clip.flac?';
+    answers.submitted();
+    await append(start(turn),context(turn),message(text,turn));
+    if(witnessed)await append(complete(text,turn,thread));
+    const pick=answers.begin(user(text),thread,turn);
+    assert.deepEqual(pick.recording,{file:'/workspace/Audio/Clip.wav',output:'Clip.flac'});
+    assert.deepEqual(pick.limit.check(life.signal),witnessed?{audio:pick.recording}:undefined);
+    assert.deepEqual(checks,[[thread,turn]]);
+  });
+}

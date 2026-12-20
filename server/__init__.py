@@ -199,7 +199,7 @@ def _local_input(items):
 _APP_TOOLS = {'mcp__wordcraft': WORDCRAFT, 'mcp__gridcraft': GRIDCRAFT,
               'mcp__deckcraft': DECKCRAFT, 'mcp__pdfcraft': PDFCRAFT,
               'mcp__solidcraft': SOLIDCRAFT,
-              'mcp__weather': frozenset({'forecast'}), 'mcp__files': frozenset({'open_document'}),
+              'mcp__weather': frozenset({'forecast'}), 'mcp__files': frozenset({'open_document', 'convert_audio'}),
               'mcp__desktop': frozenset({'list_windows', 'list_apps', 'launch_app', 'focus_window', 'arrange_window'})}
 _APP_NAMES = frozenset().union(*_APP_TOOLS.values())
 
@@ -292,13 +292,20 @@ def _client_tool(tool):
     members = tool.get('tools')
     ns = tool.get('name')
     if tool.get('type') == 'namespace' and ns in _GROUPS:
+        # Previous browser packages offer open_document alone. Never
+        # accept convert_audio on its own or a partial editor namespace.
+        if not isinstance(members,list):
+            return False
+        allowed = _GROUPS[ns]
+        if ns == 'mcp__files' and len(members) == 1:
+            allowed = frozenset({'open_document'})
         if (not set(tool) <= {'type','name','description','tools'} or
-                not isinstance(members,list) or len(members) != len(_GROUPS[ns])):
+                len(members) != len(allowed)):
             return False
         for member in members:
             if (not isinstance(member,dict) or member.get('type') != 'function' or
                     not set(member) <= {'type','name','description','strict','parameters'} or
-                    member.get('name') not in _GROUPS[ns] or
+                    not isinstance(member.get('name'),str) or member['name'] not in allowed or
                     not isinstance(member.get('parameters'),dict) or member['parameters'].get('type') != 'object'):
                 return False
         _declaration_items(tool)

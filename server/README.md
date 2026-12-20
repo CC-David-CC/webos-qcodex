@@ -168,3 +168,17 @@ Keep `mcp__solidcraft__execute` and `mcp__wordcraft__execute` distinct.
 Correlate the namespace, function and call ID throughout the turn.
 SolidCraft returns text in this profile. Tool declarations alone confer
 no access to a document.
+
+## Files audio conversion
+
+The signed relay accepts `mcp__files` with exactly `open_document` or
+with both `open_document` and `convert_audio`. A browser that lacks the
+matching Files, Desktop or terminal component continues to use the
+first form. Retained call history may contain a completed conversion.
+Only a current matched browser operation can run it.
+
+Keep the namespace and short function name for each declaration,
+completion and tool receipt. Count a conversion as confirmed only
+after the browser verifies the stored copy. The signed inference
+service has no FFmpeg job and receives no audio payload from this
+tool. The usual account file service handles reading and saving.

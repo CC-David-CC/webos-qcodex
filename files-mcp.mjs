@@ -48,13 +48,27 @@ export async function openSavedDocument(api,answers,file,signal,opened) {
 
 // The Files app owns the descriptor and search. Desktop owns the user choice,
 // exact account file and editor. No app token or raw inventory enters the VM.
-export function filesMcp(api,descriptor,answers) {
+export function filesMcp(api,descriptor,answers,{audioTool,audioFailure}={}) {
   if(!api?.openDocument||!api.catalog().some(entry=>entry.id==='files'))return [];
   if(descriptor.id!=='open_document')throw Error('Unexpected Files command');
   const tools=[{name:descriptor.id,description:descriptor.description,inputSchema:descriptor.parameters}];
-  const server=appServer(tools,async(name,{file},link,signal)=>{
-    if(link!=null||name!==descriptor.id)return {result:refused('Choose a saved document.')};
-    return openSavedDocument(api,answers,file,signal);
+  // A workspace with an older Desktop retains its document tool. The
+  // conversion tool requires the matching Files implementation on the host.
+  if(api.convertAudio && audioTool?.id==='convert_audio' && typeof audioFailure==='function')
+    tools.push({name:audioTool.id,description:audioTool.description,inputSchema:audioTool.parameters});
+  const server=appServer(tools,async(name,args,link,signal,request)=>{
+    if(link!=null)return {result:refused('Files does not accept editor links.')};
+    if(name===descriptor.id)return openSavedDocument(api,answers,args.file,signal);
+    if(!request||request.tool!=='mcp__files__convert_audio')
+      return {result:refused('This conversion has no current request. Check Files before continuing.')};
+    try {
+      const saved=await api.convertAudio(args.file,args.output,signal,request);
+      signal.throwIfAborted();
+      return {result:result(saved)};
+    } catch(error) {
+      signal.throwIfAborted();
+      return {result:refused(audioFailure(error))};
+    }
   });
   return [{app:'files',tools,server}];
 }
@@ -69,11 +83,33 @@ export function documentReply(offer,last) {
   if(matches.length===1)return {offer,index:offer.options.indexOf(matches[0])};
 }
 
+// This can only narrow a tool call. One named recording and one named
+// destination must match literally. Do not synthesize a path or run a
+// command from text. All writes still require the current broker operation.
+function audioOperands(text) {
+  if(typeof text!=='string'||!/\b(?:convert(?:ed|ing)?|transcod(?:e|ed|ing))\b/iu.test(text)||
+     !/\.(?:wav|flac)\b/iu.test(text))return;
+  if(text.length>8192||/[\r\n]/u.test(text)||text.match(/\.(?:flac|wav)\b/igu).length!==2)return {};
+  const ask=text.replace(/\b(?:do not|don['’]t|never) (?:overwrite|replace|change|delete)\b/igu,'');
+  if(/\b(?:not|instead of|never|except|don['’]t)\b/iu.test(ask)||/\sor\s/iu.test(ask))return {};
+  const start=text.indexOf('/workspace/');
+  if(start<1||start!==text.lastIndexOf('/workspace/')||!/\s|"/u.test(text[start-1]))return {};
+  const source=/^(\/workspace\/[^"]+?\.(?:wav|flac))("?)\s+(?:be (?:converted|transcoded) )?(?:to|into|as|and save (?:it )?as)\s+/iu.exec(text.slice(start));
+  if(!source||(text[start-1]==='"')!==Boolean(source[2]))return {};
+  const target=/^("[^"]+\.(?:wav|flac)"|[^"/]+\.(?:wav|flac))(?=$|[,.!?](?:\s|$)|\s)/iu.exec(text.slice(start+source[0].length));
+  if(!target)return {};
+  const output=target[1].startsWith('"')?target[1].slice(1,-1):target[1];
+  if(output.includes('/')||/\.wav$/iu.test(source[1])===/\.wav$/iu.test(output))return {};
+  return {audio:{file:source[1],output}};
+}
+
 // Recognize direct, single-target replies only. Never fill in a missing
 // argument, look back into the transcript or infer a region or a folder.
 // Ordinary multi-step work remains with QCodex. Comparing a complete
 // operand matters here ("Team Brief.docx" is not "Brief.docx").
 export function replyTarget(text) {
+  const operands=audioOperands(text);
+  if(operands)return operands;
   if(!text||text.length>2059||/[\r\n]/u.test(text))return;
   const quoted=value=>/^"[^"]+"$/u.test(value)?value.slice(1,-1):value;
   const clean=text.trim().replace(/[.!?]$/u,'').replace(/ please$/iu,'');
@@ -138,6 +174,12 @@ export function fileAnswers(api,history,signal) {
     },120000);
   }
   function begin(last,thread,turn,objective) {
+    const pick=beginChoice(last,thread,turn,objective);
+    const part=last?.role==='user'&&last.type==='message'&&last.content?.length===1?last.content[0]:null;
+    const bound=audioOperands(objective?.output??(part?.type==='input_text'?part.text:null));
+    return bound?{...pick,recording:bound.audio??{}}:pick;
+  }
+  function beginChoice(last,thread,turn,objective) {
     const fresh=mark;
     mark=claim=undefined;
     const waiting=api?.state?.().documents;
@@ -150,8 +192,9 @@ export function fileAnswers(api,history,signal) {
     // input below may consume a selection or start a new search.
     if(!fresh)return waiting||explicit?{waiting,selectionOnly:explicit}:undefined;
     const {ticket,after,restored}=fresh;
-    if(restored){
-      // Only a fresh, complete user turn can lift an earlier restriction.
+    if(restored||(!explicit&&audioOperands(text))){
+      // Require the same fresh keyboard witness for a direct recording pair
+      // in a new chat. Earlier restrictions still require a fresh user turn.
       // No text is read from saved answers or from the display hint.
       limit={};
       if(!ticket||!thread||!turn||signal.aborted||ticket.offer!==waiting)
