@@ -324,3 +324,12 @@ test('a bare Weather command yields an explicit question and no automatic second
   assert.deepEqual(calls.map(row=>row[0]),['Salem',labels[1],'Tbilisi Georgia','São Paulo, 27, BR','St. John’s','La Virginia']);
   assert.equal(calls[1][1],'17');
 });
+
+test('goal instructions prioritize advertised app functions over generic shell discovery',()=>{
+  const guide=JSON.parse(desktopShell().at(-1).split('\n')[0].slice('developer_instructions = '.length));
+  assert.match(guide,/\/goal.*mcp__weather.*forecast.*city/);
+  assert.match(guide,/mcp__files.*open_document.*file/);
+  assert.ok(guide.indexOf('mcp__weather')<guide.indexOf('webos apps'));
+  assert.match(guide,/current\.localTime/);
+  assert.doesNotMatch(guide,/Cedartown|Portland|Field Note|Office 92|Maine|Oregon/i);
+});
