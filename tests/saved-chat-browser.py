@@ -127,7 +127,8 @@ def model_restart(pw):
     saved = None
 
     def visible(value, timeout=30000):
-        page.wait_for_function("s=>check.text().replaceAll('\\n','').includes(s)", arg=value, timeout=timeout)
+        # The narrow terminal pads both ends of wrapped selector lines.
+        page.wait_for_function(r"s=>check.text().replace(/\s+/g,' ').includes(s)", arg=value, timeout=timeout)
 
     def choose(label):
         text = page.evaluate('check.text()')
