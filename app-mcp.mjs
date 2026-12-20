@@ -170,7 +170,7 @@ export function appServer(tools,dispatch,field) {
 
 // One bounded request on the guest command channel per JSON-RPC operation.
 // The in-browser terminal, link and request must all outlive the call.
-function mcpCommand(app,server,calls,alive,lifetime) {
+function mcpCommand(app,server,calls,alive,lifetime,answers) {
   return async ({args,stdin,stdout,signal})=>{
     let active=AbortSignal.any([signal,lifetime]);
     if (active.aborted||!alive()) { calls.interrupt(app);return 1; }
@@ -217,7 +217,12 @@ function mcpCommand(app,server,calls,alive,lifetime) {
         active=await calls.take(app,packet,active);
         if (!active||active.aborted||!alive()) return 1;
         const request=Object.freeze({operation:packet.request.operation,tool:packet.request.tool});
-        const answer=await server({method:packet.method,params:packet.params,link:packet.link,[completedRequest]:request},active,hold);
+        // Only a matching, authenticated command may spend a numbered reply.
+        const selection=answers?.selected(request.tool,packet.params.arguments,active,packet.link);
+        const answer=selection===false
+          ? {result:refused('Selection not confirmed. Ask for the full label or path and stop.')}
+          : selection?.result ? selection
+          : await server({method:packet.method,params:packet.params,link:packet.link,[completedRequest]:request},active,hold);
         reply={...answer,request};
       }
       const out=encoder.encode(JSON.stringify(reply)+'\n');
@@ -227,6 +232,7 @@ function mcpCommand(app,server,calls,alive,lifetime) {
         await writer.write(out.subarray(i,i+8192));
       }
       if(active.aborted||!alive())return 1;
+      if(pending&&reply.result?._meta)answers?.offered(packet.providerCall,reply.request.tool,reply.result);
       pending=undefined;
       return 0;
     } catch {return 1;}
@@ -242,14 +248,14 @@ function mcpCommand(app,server,calls,alive,lifetime) {
 
 // Registrations come only from trusted application imports. Nothing from a
 // model, guest or saved session can add a server or a command here.
-export function appMcp(registrations,alive,lifetime) {
+export function appMcp(registrations,alive,lifetime,answers) {
   const commands={},config=[];
   lifetime.throwIfAborted();
   const calls=appCalls(registrations,lifetime);
   for (const {app,tools,server} of registrations) {
     const command=app+'_mcp';
     config.push(...mcpConfig(app,tools));
-    commands[command]=mcpCommand(app,server,calls,alive,lifetime);
+    commands[command]=mcpCommand(app,server,calls,alive,lifetime,answers);
   }
   return {commands,config,calls};
 }

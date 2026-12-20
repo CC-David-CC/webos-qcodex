@@ -217,10 +217,10 @@ export function appsPanel(host,signal,{focus,hideCosts,documents}) {
       if(paths?.error){
         locations.append(make('div','',paths.error));
       }else if(paths){
-        locations.append(make('div','','Choose one location to open, or reply with an exact path.'));
+        locations.append(make('div','','Choose a location. In chat, reply with its number or exact path.'));
         paths.options.forEach(({folder,path},i)=>{
           const row=button('',event=>{restore(event);void paths.choose(i,event);});
-          row.append(make('strong','',folder),make('small','',path));
+          row.append(make('strong','',(i+1)+'. '+folder),make('small','',path));
           row.style.cssText='display:block;width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere';
           row.lastChild.style.display='block';
           row.dir='auto';
@@ -244,9 +244,9 @@ export function appsPanel(host,signal,{focus,hideCosts,documents}) {
         result.setAttribute('role','status');
         places.append(result);
       }else if(choices){
-        places.append(make('div','','Which place? Show a forecast here, then reply in chat separately.'));
+        places.append(make('div','','Which place? Reply in chat with its number or full label. Buttons show the forecast without replying.'));
         choices.labels.forEach((label,index)=>{
-          const option=button(label,async event=>{
+          const option=button((index+1)+'. '+label,async event=>{
             restore(event);
             try{await choices.choose(index,event);}
             catch{if(!signal.aborted&&!offered){selected='Could not confirm the forecast. Check Weather.';paint();}}

@@ -452,7 +452,7 @@ export function mount(host) {
       const device = projectFs(home,{valid,signal,notifyError:() => {
         if (valid()) host.ui.feedback('Could not save a file. Check for changes in Files.');
       }});
-      const guest=appMcp([...weatherMcp(desktop,forecast),...filesMcp(desktop,documentTool,answers,{audioTool,audioFailure}),...photoMcp(desktop),...vectorMcp(desktop),...desktopMcp(desktop),...wordcraft,...gridcraft,...deckcraft,...pdfcraft,...solidcraft,...cadcraftMcp(desktop,answers),...opencadstudioMcp(desktop,answers)],()=>valid()&&!closing,turns.signal);
+      const guest=appMcp([...weatherMcp(desktop,forecast),...filesMcp(desktop,documentTool,answers,{audioTool,audioFailure}),...photoMcp(desktop),...vectorMcp(desktop),...desktopMcp(desktop),...wordcraft,...gridcraft,...deckcraft,...pdfcraft,...solidcraft,...cadcraftMcp(desktop,answers),...opencadstudioMcp(desktop,answers)],()=>valid()&&!closing,turns.signal,answers);
       const command = webosCommand({selected,route,appCalls:guest.calls,files:ctx.files,run,valid:()=>(!initial||submitted())&&valid()&&!closing,lifetime:turns.signal,model:desktop?.model,
         choice:answers.begin,
         progress:message=>{ if (valid() && !closing) state('ready',message); },mark,bill:receipt});

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {fileAnswers,filesMcp,replyTarget} from '../files-mcp.mjs';
 import {createHistory} from '../history.mjs';
+import {appMcp} from '../app-mcp.mjs';
+import {weatherMcp} from '../weather-mcp.mjs';
 
 const offer={options:['One','Two'].map(folder=>({folder,path:'/workspace/'+folder+'/Report.docx'}))};
 const exact=offer.options[1].path;
@@ -301,4 +303,161 @@ for(const [ext,kind] of [['svg','vector'],['png','photo']]){
       assert.equal(pick.limit.check(life.signal),undefined);
     });
   }
+}
+
+// A number refers to the live host list only. Run through completed provider
+// calls and the actual rollout device. The Desktop fixture records dispatch.
+async function numberedReply(t,app,mode) {
+  const {history,life,append,thread,turn}=await fixture(t);
+  const {signal}=life, previous=randomUUID(), call=randomUUID();
+  const labels=Object.freeze(['Portland, OR, US','Portland, ME, US']);
+  const options=Object.freeze(offer.options.map(row=>Object.freeze({...row})));
+  const weather=app==='weather', name=weather?'forecast':'open_document';
+  const places={labels,dismiss(){}}, paths={options}, actions=[];
+  const state={},verified=[];
+  let control,active=true;
+  const api={
+    catalog:()=>[{id:app}],state:()=>state,
+    directory:()=>[{window:'7',app:'weather',access:'forecast'}],
+    beginFileInput:()=>active?{hasChoice:true,offer:state.documents,
+      verify(cancel,id,next) {
+        cancel.throwIfAborted();
+        assert.equal(id,thread);assert.equal(next,turn);
+        if(mode==='invalid ticket')throw Error('Selection changed');
+        verified.push(next);
+      },
+      open(path,cancel,id,next,index) {
+        this.verify(cancel,id,next);
+        actions.push({path,index});
+        return {status:'Ready'};
+      }}:undefined,
+    async weather(city,window,cancel){
+      if(city==='Portland'){
+        state.choices=places;
+        return {app:'weather',window:'7',choices:labels};
+      }
+      const allowed=control?.limit?.check?.(cancel);
+      if(allowed?.place!==city.toLowerCase()||allowed.window!==window)throw Error('No selection');
+      actions.push(city);
+      return {app:'weather',window:'7',place:city};
+    },
+    async openDocument(file) {
+      if(file!=='Report.docx')throw Error('No selection');
+      state.documents=paths;
+      return {status:'Choose a document location',choices:options};
+    },
+  };
+  const answers=fileAnswers(api,history,signal);
+  const providers=weather?weatherMcp(api,{id:name,description:'Fixture',parameters:{
+    type:'object',required:['city'],properties:{city:{type:'string'}}}}):filesMcp(api,descriptor,answers);
+  const guest=appMcp(providers,()=>true,signal,answers);
+  const command=guest.commands[app+'_mcp'];
+  async function pipe(packet){
+    const out=[];
+    const code=await command({args:[],signal,stdin:new ReadableStream({start(c){
+      c.enqueue(Buffer.from(JSON.stringify(packet)+'\n'));c.close();
+    }}),stdout:new WritableStream({write(b){out.push(b);}})});
+    assert.equal(code,0);
+    return JSON.parse(Buffer.concat(out));
+  }
+  const {listing}=await pipe({method:'tools/list'});
+  const namespace='mcp__'+app;
+  const args=value=>weather?{city:value}:{file:value};
+  async function invoke(input,id=randomUUID()){
+    const item={type:'function_call',status:'completed',id:'fc_'+id,call_id:id,name,namespace,arguments:JSON.stringify(input)};
+    const stream=guest.calls.start([{type:'namespace',name:namespace,tools:[{type:'function',name}]}]);
+    for(const event of [{type:'response.output_item.done',output_index:0,item},
+      {type:'response.completed',response:{status:'completed',output:[item]}}])
+      stream.push(Buffer.from('data: '+JSON.stringify(event)+'\n\n'));
+    const {result}=await pipe({method:'tools/call',listing,providerCall:id,params:{name,arguments:input},
+      request:{operation:'op_'+randomUUID().replaceAll('-',''),tool:namespace+'__'+name}});
+    return result;
+  }
+  answers.begin({},thread,previous);
+  const initial=args(weather?'Portland':'Report.docx');
+  const result=await invoke(initial,call);
+  assert.equal(result._meta['ksu.codes/awaitUserInput'],weather?'weather-place-v1':'document-location-v1');
+  const root={turn_id:previous,root_turn_id:previous};
+  const event=(type,props)=>['event_msg',{type,...props}];
+  const completed=item=>event('item_completed',{thread_id:thread,turn_id:previous,item});
+  const response=(type,props)=>['response_item',{type,...props,internal_chat_message_metadata_passthrough:{turn_id:previous}}];
+  const answer='Which one?', id=randomUUID(), order=mode==='other call'?randomUUID():call;
+  if(mode==='different list'){
+    const parsed=JSON.parse(result.content[0].text);
+    parsed.choices.reverse();
+    result.content[0].text=JSON.stringify(parsed);
+  }
+  if(mode==='unmarked')delete result._meta;
+  const output={call_id:order,output:[{type:'input_text',text:result.content[0].text}]};
+  const goal=mode!=='chat';
+  await append(event('task_started',{...root,turn_attribution:{...root,turn_trigger:goal?'goal':'user'}}),context(previous),
+    ...(goal?[response('function_call_output',{namespace:'agent',name:'goal_objective',output:'Find it'})]:
+      [message('Find it',previous),complete('Find it',previous,thread)]),
+    response('function_call',{namespace,name,call_id:order,status:'completed',arguments:JSON.stringify(initial)}),
+    completed({type:'McpToolCall',id:order,server:app,tool:name,arguments:initial,status:'completed',result}),
+    response('function_call_output',output),
+    completed({type:'AgentMessage',id,content:[{type:'Text',text:answer}]}),
+    response('message',{id,role:'assistant',status:'completed',content:[{type:'output_text',text:answer}]}));
+  answers.begin({type:'function_call_output',...output},thread,previous);
+  if(mode!=='incomplete')await append(event('task_complete',{...root,last_agent_message:answer}));
+  if(mode==='later turn')await append(start(randomUUID()));
+  if(mode==='cancelled')await append(event('turn_aborted',{...root}));
+  if(mode==='mixed')Object.assign(state,{choices:places,documents:paths});
+  if(mode==='dismissed')Object.assign(state,{choices:null,documents:undefined});
+  if(mode!=='unwitnessed')answers.submitted();
+  const text=({digit:'2','wrong digit':'2',oversize:'16',outside:'the third one',other:'Maybe tomorrow?',zero:'0',
+    multiple:'the second one or the first',newline:'second\nfirst',replayed:'second'})[mode]??'the second one';
+  await append(start(turn),context(turn),message(text,turn));
+  if(mode!=='not completed')await append(complete(text,turn,thread));
+  control=answers.begin(user(text),mode==='thread'||mode==='old thread'?randomUUID():thread,turn);
+  if(mode==='blur')active=false;
+  if(mode==='renewed'||mode==='stale offer'){
+    if(weather)state.choices={...places};else state.documents={...paths};
+  }
+  if(mode==='aborted')await append(event('turn_aborted',{turn_id:turn}));
+  if(mode==='expired')t.mock.timers.tick(120001);
+  const value=weather?labels[1]:exact;
+  const mismatch=mode==='wrong'||mode==='wrong digit';
+  const other=mismatch||['stale offer','bad window','bad schema','old thread','extra message','invalid ticket'].includes(mode);
+  const request=args(mode==='bad option'?'Not offered':other?(weather?labels[0]:options[0].path):value);
+  if(mode==='other window'||mode==='bad window')request.window=8;
+  if(mode==='bad schema')request.other='unexpected';
+  if(mode==='extra message')await append(message('A different reply',turn));
+  const refusal=await invoke(request);
+  if(mismatch&&weather) {
+    assert.equal(refusal.isError,false);
+    assert.deepEqual(refusal._meta,{'ksu.codes/awaitUserInput':'weather-place-v1'});
+    const pending=JSON.parse(refusal.content[0].text);
+    assert.equal(pending.app,'weather');
+    assert.equal(pending.window,'7');
+    assert.deepEqual(pending.choices,labels);
+    assert.equal(pending.current,undefined);
+    assert.match(pending.next,/No selection/);
+  }else if(mismatch){
+    assert.equal(refusal.isError,false);
+    assert.deepEqual(verified,[turn]);
+    assert.deepEqual(refusal._meta,{'ksu.codes/awaitUserInput':'document-location-v1'});
+    assert.deepEqual(JSON.parse(refusal.content[0].text),{
+      status:'No document opened',next:'Ask for the full document path and stop.'
+    });
+    assert.equal(state.documents,paths);
+  }else assert.equal(refusal._meta,undefined,mode);
+  if(mode==='replayed'||mismatch){
+    const retry=await invoke(args(value));
+    assert.equal(retry._meta,undefined);
+    assert.equal(retry.isError,true);
+  }
+  const expected=['chat','goal','digit','replayed'].includes(mode);
+  assert.deepEqual(actions,expected?[weather?value:{path:value,index:1}]:[],mode);
+}
+
+for(const app of ['weather','files']){
+  test(app+' binds a single fresh number to one completed question and one matching command',async t=>{
+    t.mock.timers.enable({apis:['setTimeout']});
+    for(const mode of ['chat','goal','digit','replayed','wrong','outside','oversize','other','zero','multiple','newline',
+        'unmarked','different list','incomplete','other call','later turn','cancelled','mixed','dismissed','unwitnessed',
+        'not completed','thread','blur','renewed','aborted','expired','stale offer','bad option','bad schema',
+        'old thread','extra message','invalid ticket',...(app==='weather'?['other window','bad window']:['wrong digit'])])
+      await numberedReply(t,app,mode);
+  });
 }

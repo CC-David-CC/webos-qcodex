@@ -148,26 +148,110 @@ export function replyTarget(text) {
     return {place:text.normalize('NFC').toLowerCase(),folder:text};
 }
 
+// Interpret only a complete standalone number or ordinal. Never look for
+// an index inside the provider's message, CLI prompt or a longer request.
+function numbered(text) {
+  if(/^(?:[1-9]|1[0-5])$/u.test(text))return Number(text)-1;
+  const word=/^(?:the )?([a-z]+)(?: one)?$/i.exec(text)?.[1]?.toLowerCase();
+  if(!word)return;
+  const i=['first','second','third','fourth','fifth','sixth','seventh','eighth',
+    'ninth','tenth','eleventh','twelfth','thirteenth','fourteenth','fifteenth'].indexOf(word);
+  if(i>=0)return i;
+}
+
 // Enter in this terminal is the only way to arm a reply. A title, a prior
 // message echoed by the CLI or a new model turn cannot choose a duplicate.
 // Recheck the fresh rollout append at dispatch, after the stream confirms
 // this specific Files call. Never pass a selection to other tools or Bash.
 export function fileAnswers(api,history,signal) {
-  let mark,claim,timer,limit;
+  let mark,claim,timer,limit,question,choose,conversation,previous;
+
+  // Keep only this terminal's last delivered, still visible MCP question.
+  // The object identity rejects a refresh even with byte-identical labels.
+  function offered(call,tool,result) {
+    const kind=result._meta['ksu.codes/awaitUserInput'];
+    const weather=tool==='mcp__weather__forecast'&&kind==='weather-place-v1';
+    if(!weather&&!(tool==='mcp__files__open_document'&&kind==='document-location-v1'))return;
+    const {choices,documents}=api.state();
+    const display=weather?choices:documents;
+    const rows=weather?display?.labels:display?.options;
+    if(!conversation||!previous||!rows||choices?.labels?.length&&documents?.options)return;
+    const text=result.content[0].text, body=JSON.parse(text);
+    if(JSON.stringify(body.choices)!==JSON.stringify(rows))return;
+    clearTimeout(timer);
+    question={thread:conversation,turn:previous,call,kind,text,display,rows,tool,weather,
+      window:body.window,until:performance.now()+120000};
+    timer=setTimeout(()=>{question=undefined;},120000);
+  }
+  function selected(tool,args,cancel,link) {
+    if(!choose)return;
+    const select=choose;
+    choose=undefined;
+    return link==null&&select(tool,args,cancel);
+  }
+  function bindNumber(index,offer,fresh,thread,turn,text,id) {
+    const {ticket,after}=fresh, previousTurn=previous;
+    choose=(tool,args,signal)=>{
+      const {choices,documents}=api.state();
+      if(!api.beginFileInput()||tool!==offer.tool||offer.thread!==thread||offer.turn!==previousTurn||
+         performance.now()>=offer.until||choices?.labels?.length&&documents?.options)return false;
+      const {rows,display,weather}=offer;
+      if((weather?choices:documents)!==display||rows!==(weather?display.labels:display.options))return false;
+      const row=rows[index];
+      if(!row||!args||!after(thread,turn,text,id,undefined,offer))return false;
+      if(weather){
+        if(!rows.includes(args.city)||Object.keys(args).some(k=>k!=='city'&&k!=='window')||
+           args.window!==undefined&&(!Number.isSafeInteger(args.window)||String(args.window)!==offer.window)||
+           !api.directory(false,true).some(w=>w.app==='weather'&&w.window===offer.window&&w.access==='forecast'))return false;
+        if(args.city!==row){
+          // The provider picked a different member of this same list. Nothing
+          // ran. Consume the ticket and leave the current question visible.
+          // No discard hook or new numbered authorization accompanies it.
+          try{ticket.verify(signal,thread,turn);}catch{return false;}
+          const reply=result({app:'weather',window:offer.window,choices:rows,
+            next:'No selection was made. Ask for the full place label and stop.'});
+          reply._meta={'ksu.codes/awaitUserInput':'weather-place-v1'};
+          return {result:reply};
+        }
+        limit.check=cancel=>{
+          if(cancel!==signal)return;
+          ticket.verify(cancel,thread,turn);
+          return {place:row.normalize('NFC').toLowerCase(),window:args.window===undefined?undefined:offer.window};
+        };
+      }else{
+        if(!ticket.open||Object.keys(args).length!==1||!rows.some(option=>option.path===args.file))return false;
+        if(args.file!==row.path){
+          // A different listed path can only ask for clarification. Consume
+          // the reply without opening a file or reissuing unchecked paths.
+          try{ticket.verify(signal,thread,turn);}catch{return false;}
+          const reply=result({status:'No document opened',next:'Ask for the full document path and stop.'});
+          reply._meta={'ksu.codes/awaitUserInput':'document-location-v1'};
+          return {result:reply};
+        }
+        claim=(file,cancel)=>{
+          if(cancel!==signal||file!==row.path)throw Error('Selection changed');
+          return ticket.open(file,cancel,thread,turn,index);
+        };
+      }
+      return true;
+    };
+  }
+
   function reset() {
     clearTimeout(timer);
     if(limit)delete limit.check;
     limit=undefined;
-    mark=claim=undefined;
+    question=choose=mark=claim=undefined;
   }
   signal.addEventListener('abort',reset,{once:true});
   function submitted() {
+    const offer=question;
     reset();
     if(signal.aborted)return;
     const ticket=api?.beginFileInput?.();
-    const restored=history.restored?.()===true||ticket?.hasChoice===true;
+    const restored=history.restored?.()===true||ticket?.hasChoice===true||!!offer;
     if((!ticket||ticket.linked)&&!restored)return;
-    mark={ticket,restored,after:history.submittedInput()};
+    mark={ticket,restored,offer,after:history.submittedInput()};
     timer=setTimeout(()=>{
       const expired=mark?.restored;
       reset();
@@ -176,6 +260,8 @@ export function fileAnswers(api,history,signal) {
   }
   function begin(last,thread,turn,objective) {
     const pick=beginChoice(last,thread,turn,objective);
+    conversation=thread;
+    previous=turn;
     const part=last?.role==='user'&&last.type==='message'&&last.content?.length===1?last.content[0]:null;
     const text=objective?.output??(part?.type==='input_text'?part.text:null);
     const photo=photoOperands(text);
@@ -186,16 +272,27 @@ export function fileAnswers(api,history,signal) {
   }
   function beginChoice(last,thread,turn,objective) {
     const fresh=mark;
-    mark=claim=undefined;
-    const waiting=api?.state?.().documents;
+    mark=claim=choose=undefined;
+    const {documents:waiting,choices}=api?.state?.()??{};
     const part=last?.type==='message'&&last.role==='user'&&Array.isArray(last.content)&&
       last.content.length===1?last.content[0]:null;
     const text=part?.type==='input_text'&&typeof part.text==='string'?part.text:'';
     const pick=documentReply(waiting,last);
     const explicit=!!pick||text.startsWith('/workspace/');
+    const index=numbered(text);
+    if(index!==undefined&&(fresh?.offer||waiting||choices?.labels?.length||fresh?.restored)){
+      limit={};
+      if(!objective&&fresh?.ticket&&fresh.offer&&thread&&turn&&
+         (!pick||index===pick.index)&&fresh.ticket.offer===waiting)
+        bindNumber(index,fresh.offer,fresh,thread,turn,text,last.id);
+      return {waiting,limit,selectionOnly:true};
+    }
     // Even an unverified literal can prevent a wrong open. Only verified
     // input below may consume a selection or start a new search.
-    if(!fresh)return waiting||explicit?{waiting,selectionOnly:explicit}:undefined;
+    if(!fresh){
+      if(choices?.labels?.length||question)return {waiting,selectionOnly:explicit,limit:{}};
+      return waiting||explicit?{waiting,selectionOnly:explicit}:undefined;
+    }
     const {ticket,after,restored}=fresh;
     if(restored||(!explicit&&(audioOperands(text)||photoOperands(objective?.output??text)))){
       // Require the same fresh keyboard witness for a direct recording pair
@@ -210,7 +307,7 @@ export function fileAnswers(api,history,signal) {
           ticket.verify(cancel,thread,turn);
           const kind=after.intent(thread,turn,text,id,objective);
           if(kind==='goal')return {ordinary:true};
-          if(kind==='text')return replyTarget(text)??{ordinary:true};
+          if(kind==='text')return replyTarget(text)??(fresh.offer||waiting||choices?.labels?.length?{}:{ordinary:true});
         };
         return {limit,waiting};
       }
@@ -248,5 +345,5 @@ export function fileAnswers(api,history,signal) {
     cancel.throwIfAborted();
     return current(file,cancel,editor);
   }
-  return {submitted,begin,take,reset};
+  return {submitted,begin,take,reset,selected,offered};
 }

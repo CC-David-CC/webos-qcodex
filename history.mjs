@@ -210,7 +210,59 @@ function savedQuestion(thread) {
     return false;
   }
 
-  return {observe, starting:id=>turn?.id===id&&turn.next==='call', result:() => turn?.next === 'done' ? Object.freeze({kind:turn.kind}) : null};
+  // A live question also has to match the exact call and result this host
+  // delivered. The saved hint can never supply these or grant a selection.
+  function confirms(rows,receipt) {
+    turn={id:receipt.turn,next:'call'};
+    for(const {type,payload:p} of rows){
+      if(!advance(type,p,type==='event_msg'&&p.type))return false;
+      if(turn.next==='output'&&turn.output!==receipt.text)return false;
+    }
+    return turn.next==='done'&&turn.call===receipt.call&&turn.kind===receipt.kind&&
+      'mcp__'+turn.server+'__'+turn.tool===receipt.tool;
+  }
+
+  return {observe, confirms, starting:id=>turn?.id===id&&turn.next==='call', result:() => turn?.next === 'done' ? Object.freeze({kind:turn.kind}) : null};
+}
+
+// Look back at most one bounded turn, only for a numbered reply. Require
+// the last completed question, never an older matching tool elsewhere.
+function priorOffer(bytes,end,thread,receipt) {
+  const turn=receipt.turn;
+  if(receipt.thread!==thread||!version.test(turn)||!end)return false;
+  const tail=[],floor=Math.max(0,end-1024*1024);
+  let call=false,context=false;
+  for(let pos=end;pos>floor;){
+    const lf=bytes.subarray(floor,pos-1).lastIndexOf(10);
+    if(lf<0&&floor)return false;
+    const at=floor+lf+1;
+    const row=JSON.parse(decoder.decode(bytes.subarray(at,pos-1)));
+    pos=at;
+    const {type,payload:p}=row;
+    if(!call) {
+      tail.push(row);
+      if(type==='response_item'&&p.type==='function_call')call=true;
+      continue;
+    }
+    if(p.turn_id!=null&&p.turn_id!==turn||p.thread_id!=null&&p.thread_id!==thread)return false;
+    if(type==='event_msg'&&p.type==='task_started'){
+      const a=p.turn_attribution;
+      return context&&p.turn_id===turn&&p.root_turn_id===turn&&a?.turn_id===turn&&
+        a.root_turn_id===turn&&['goal','user'].includes(a.turn_trigger)&&
+        a.parent_turn_id==null&&a.initiating_agent_path==null&&
+        savedQuestion(thread).confirms(tail.reverse(),receipt);
+    }
+    if(type==='turn_context'){
+      if(context||p.turn_id!==turn)return false;
+      context=true;
+    }else if(type==='response_item'){
+      if(p.internal_chat_message_metadata_passthrough?.turn_id!==turn||
+         !(p.type==='message'&&p.role!=='assistant'||
+           p.type==='function_call_output'&&p.name==='goal_objective'&&p.namespace==='agent'&&p.call_id==null))return false;
+    }else if(!(type==='world_state'||type==='token_usage_record'||type==='event_msg'&&
+        (p.type==='item_completed'&&p.item?.type==='UserMessage'||p.type==='thread_settings_applied'||p.type==='token_count')))return false;
+  }
+  return false;
 }
 
 // Validate completed lines without changing even the whitespace or decoding a
@@ -626,7 +678,7 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
     const epoch=generation, prior=new Map();
     for(const r of records.values())if(visible(r.path))prior.set(r,r.size);
     let used=false;
-    function intent(thread,turn,text,id,objective) {
+    function intent(thread,turn,text,id,objective,offer) {
       if(used||!active()||closing||epoch!==generation||!thread||!turn)return false;
       used=true;
       const matches=Array.from(records.values()).filter(r=>r.thread===thread&&visible(r.path));
@@ -645,6 +697,7 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
           at=lf+1;
         }
         if(!text||typeof id!=='string'||!id)return false;
+        if(offer&&(objective||offer.turn===turn||!priorOffer(r.data,from,thread,offer)))return false;
         if(objective)return startsGoal(rows,thread,turn,text,id,objective)?'goal':false;
         for(const {type,payload:item} of rows){
           if(type==='event_msg'&&['thread_goal_updated','thread_rolled_back'].includes(item.type))return false;
