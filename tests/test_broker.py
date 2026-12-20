@@ -67,6 +67,59 @@ class Protocol(unittest.TestCase):
             msg['body']['reasoning']['effort']='high'
             self.assertEqual(effort(),'high')
 
+    def test_browser_automatic_title_sends_only_user_text_without_tools(self):
+        prefix = "Generate a concise, single-line task title of at most 36 characters and under five words where possible. Start with an imperative verb. Capitalize only the first word unless the user's language, proper nouns, acronyms, or code terms require otherwise. Preserve ticket references exactly. Write in the user's language. Do not use quotes, markdown, or trailing punctuation. Do not answer the request.\n\nUser prompt:\n"
+        self.assertEqual(hashlib.sha256(prefix.encode()).hexdigest(),
+                         'b3325b6f0488c1b4ff2946b3f37f7bc43e9224ed99081da2b9a0e2019a9a5823')
+        text = '  Reopen café 📂\n\nUser prompt:\nInclude this text.  '
+        def message(role, content):
+            return dict(type='message',id='msg_'+run_id(),role=role,
+                        content=[dict(type='input_text',text=content)])
+        messages=[message('developer','omit A'),message('developer','omit B'),
+                  message('user','omit C'),message('user',prefix+text)]
+        fixture=dict(input=messages,model='nemochonk-llm-60-gpu',reasoning={'effort':'low'},
+                     text={'format':TITLE_FORMAT},tools=[dict(type='function',name='read_file')],
+                     tool_choice='auto',parallel_tool_calls=True)
+        def apply(attributed=True, **changes):
+            msg=packet()
+            msg['body'].update(fixture)
+            msg['body'].update(changes)
+            raw=decode(json.dumps(msg).encode(),msg['requestId'],model=msg['body']['model'],
+                       attribution=(run_id(),run_id()) if attributed else None)
+            return json.loads(raw)
+        for extra in ({}, {'max_output_tokens':216}, {'model':MODEL,'reasoning':{'effort':'none'}},
+                      {'model':'qwen4-r730-gpu','reasoning':{'effort':'none'}}):
+            body=apply(**extra)
+            self.assertEqual(body['tools'],[])
+            self.assertNotIn('tool_choice',body)
+            self.assertIn('JSON',body['instructions'])
+            self.assertEqual(body['input'],[dict(messages[-1],content=[dict(type='input_text',text=text)])])
+            self.assertNotIn('omit ',json.dumps(body))
+            self.assertEqual(body['text']['format']['schema']['properties']['title']['maxLength'],35)
+            self.assertEqual(TITLE_FORMAT['schema']['properties']['title']['maxLength'],36)
+            self.assertEqual(body['reasoning'],extra.get('reasoning',fixture['reasoning']))
+            self.assertEqual(body['model'],extra.get('model',fixture['model']))
+            self.assertEqual(body['max_output_tokens'],extra.get('max_output_tokens',512))
+        for changes in (
+            {'attributed':False}, {'text':{}}, {'text':{'format':dict(TITLE_FORMAT,strict=False)}},
+            {'model':MODEL}, {'model':'qwen4-r730-gpu'}, {'reasoning':{'effort':'high'}},
+            {'reasoning':{'effort':'low','summary':'auto'}}, {'instructions':'Custom task'},
+            {'input':messages[1:]}, {'input':messages+[messages[-1]]},
+            {'input':[messages[-1],*messages[1:]]},
+            {'input':[dict(messages[0],type='other'),*messages[1:]]},
+            {'input':[*messages[:-1],message('user','Before '+prefix+text)]},
+            {'input':[*messages[:-1],dict(messages[-1],content=messages[-1]['content']*2)]},
+            {'input':[*messages[:-1],dict(messages[-1],content=prefix+text)]},
+            {'input':[*messages[:-1],dict(messages[-1],extra=True)]},
+            {'tool_choice':'required'}, {'tool_choice':{'type':'function','name':'read_file'}},
+            {'tools':[dict(type='function',name='other')]},
+            {'tools':fixture['tools']+[dict(type='function',name='other')]},
+        ):
+            with self.subTest(changes=changes):
+                body=apply(**changes)
+                for key in ('input','text','reasoning','tools','tool_choice','instructions'):
+                    self.assertEqual(body.get(key),changes.get(key,fixture.get(key)))
+
     def test_model_binding(self):
         for model in ('nemochonk-llm-60-gpu','qwen4-r730-gpu'):
             msg=packet()
