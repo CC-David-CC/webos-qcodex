@@ -421,6 +421,35 @@ class Proxy(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp.headers.get('X-Request-ID'),self.rid)
         self.assertEqual(self.use('receipt',run=self.run,call=self.call),dict(pending=False,cc=14))
 
+    async def test_only_the_signed_relay_selects_and_spends_the_wait_budget(self):
+        self.refusals=[('tier_busy',run_id())]
+        self.broker.billing.refused_before_generation=lambda *_:True
+        self.allow.set()
+        with patch('webos_qcodex.BUSY_DELAYS',(1.1,)):
+            headers=self.issue()
+            headers['X-Qcodex-Wait-Seconds']='300'
+            resp=await self.client.post(PATH,data=self.raw,headers=headers)
+        self.assertEqual(resp.status,200)
+        await resp.read()
+        self.assertEqual(len(self.calls),2)
+        (first,original),(last,again)=self.calls
+        self.assertEqual(original,again)
+        self.assertEqual(first['Idempotency-Key'],last['Idempotency-Key'])
+        self.assertEqual(first['X-Qcodex-Wait-Seconds'],'40')
+        self.assertTrue(1 <= int(last['X-Qcodex-Wait-Seconds']) <= 39)
+
+    async def test_wait_expiry_is_final_with_no_new_charge_or_retry(self):
+        self.refusals=[('capacity_wait_ended',None)]
+        self.broker.billing.refused_before_generation=lambda *_:self.fail('No generation was admitted')
+        self.allow.set()
+        headers=self.issue()
+        resp=await self.client.post(PATH,data=self.raw,headers=headers)
+        self.assertEqual(resp.status,429)
+        await resp.read()
+        self.assertEqual(len(self.calls),1)
+        self.assertEqual(self.calls[0][0]['X-Qcodex-Wait-Seconds'],'40')
+        self.assertEqual(self.use('receipt',run=self.run,call=self.call),dict(pending=False,cc=0))
+
     async def test_refusal_is_bounded_and_uncertainty_is_final(self):
         with patch('webos_qcodex.BUSY_DELAYS',(.01,.01)):
             for code,rid,proof,expected in [('tier_busy',None,True,1),('account_busy',run_id(),True,1),

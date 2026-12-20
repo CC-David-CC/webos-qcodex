@@ -3,6 +3,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import math
 import re
 import secrets
 import threading
@@ -467,8 +468,14 @@ class Qcodex:
         # Never repeat an editor command, interrupted stream or uncertain call.
         until = time.monotonic()+40
         for delay in (*BUSY_DELAYS,None):
+            # Spend the existing admission budget once across the bridge queue
+            # and proven unserved retries. A guest cannot set or extend it.
+            seconds = math.ceil(until-time.monotonic())
+            if seconds <= 0:
+                raise web.HTTPTooManyRequests()
+            attempt_headers = {**headers, 'X-Qcodex-Wait-Seconds': str(seconds)}
             item.started=True
-            async with client.post(ENDPOINT,data=data,headers=headers,allow_redirects=False) as response:
+            async with client.post(ENDPOINT,data=data,headers=attempt_headers,allow_redirects=False) as response:
                 rid = response.headers.getall('X-Request-ID',[])
                 item.request_id = UUID(rid[0]) if len(rid)==1 and canonical(rid[0]) else None
                 if (delay is None or time.monotonic()+delay>until or
