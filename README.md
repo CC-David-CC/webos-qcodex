@@ -151,7 +151,9 @@ The 128 MiB limit covers one encoded request, including the conversation, tools 
 
 ## Continue on another device
 
-Sign in to the same account. Open qcodex, choose **Open terminal**, and run one of the following in Bash.
+Sign in to the same account. Open qcodex and choose your starting model. Select **Manage saved chats**, check the title, folder and date, then choose **Resume** on the right chat. This opens a new terminal in the recorded WebOS folder when available. If qcodex asks which folder to use, check the location before continuing. It restores the messages without starting a goal or sending a model request. If the chat changed, go back and reopen the list.
+
+To choose a chat from Bash, select **Open terminal** and run one of the following commands.
 
 | Command | What you get |
 | --- | --- |

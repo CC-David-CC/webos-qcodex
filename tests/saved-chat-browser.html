@@ -1,0 +1,63 @@
+<!doctype html><meta charset="utf-8">
+<link rel="stylesheet" href="/index.css">
+<style>body{margin:0}.window-content.qcodex{height:100vh}</style>
+<script type="module">
+import {mount} from '/index.mjs';
+import {fixture,path} from '/tests/history-fixture.mjs';
+const api=fixture(),owner=new AbortController();
+await api.seed(3);
+const account={public:{kind:'registered',sub:'sample'}};
+let starts=0,stops=0,requests=0,live=account;
+let held=false,discard=false,waitForSelection=false,release;
+const files={
+  async request(op,data){
+    if(op==='start'){starts++;return {run:crypto.randomUUID(),model:data.model};}
+    if(op==='stop'){stops++;return {};}
+    if((op==='history-read'&&held)||(waitForSelection&&op==='history-list'&&api.calls.some(c=>c.op==='history-read')))
+      await new Promise(resolve=>release=resolve);
+    if(op.startsWith('history-')){
+      const result=await api.files.request(op,data);
+      if(op==='history-read'&&discard)api.records.delete(path(3));
+      return result;
+    }
+    requests++;
+    throw Error('No model calls are permitted');
+  },
+};
+const make=(tag,cls='',text='')=>Object.assign(document.createElement(tag),{className:cls,textContent:text});
+const host={
+  ui:{make,textButton:(text,click)=>Object.assign(make('button','',text),{onclick:click}),feedback(){}},
+  signal:owner.signal,session:()=>live,onDispose:fn=>owner.signal.addEventListener('abort',fn),
+  w:{id:'1',workspace:1},desktop:{active:'1',current:1,launch(){}},
+  storage:{accountFileContext:async()=>({owner:account.public.sub,files,valid:()=>live===account})},
+};
+const app=mount(host);
+document.body.append(app.element);
+window.check={
+  pause:()=>{waitForSelection=true;},
+  release:()=>release(),
+  discard:()=>{discard=true;},
+  outside(){
+    const field=make('input');
+    field.id='external';
+    field.style='position:fixed;top:0;left:0;z-index:5';
+    field.addEventListener('focus',()=>{host.desktop.active='2';});
+    document.body.append(field);
+  },
+  back(){
+    host.desktop.active='1';
+    document.querySelector('#external').remove();
+    app.focus();
+  },
+  stale:()=>{api.records.get(path(3)).entry.nameVersion=crypto.randomUUID();},
+  hold:()=>{held=true;},blocked:()=>!!release,
+  swap:()=>{live={public:{kind:'registered',sub:'other'}};release();},
+  state:()=>({starts,stops,requests,reads:api.calls.filter(c=>c.op==='history-read').map(c=>[1,2,3].find(n=>path(n)===c.path))}),
+  text:()=>{
+    const term=document.querySelector('[data-serial-view]')?.terminal;
+    if(!term)return '';
+    const b=term.buffer.active;
+    return Array.from({length:term.rows},(_,i)=>b.getLine(b.baseY+i)?.translateToString(true)||'').join('\n');
+  },
+};
+</script>

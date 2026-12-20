@@ -1,3 +1,4 @@
+import {sameRevision} from './history.mjs';
 const uuid = '[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}';
 const pathname = new RegExp('^/\\d{4}/\\d{2}/\\d{2}/rollout-\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}-(' + uuid + ')(?:_' + uuid + ')?\\.jsonl$');
 
@@ -29,12 +30,46 @@ async function readName(stdin, signal) {
   }
 }
 
+// Use an existing, verified WebOS folder as the VM's working directory.
+// Other locations keep the native directory picker. No path enters Bash code.
+export async function resumeDirectory({cwd},device) {
+  const base='/workspace';
+  if (!cwd.startsWith(base+'/') || cwd.slice(base.length+1).split('/').some(p=>!p||p.startsWith('.'))) return base;
+  try {
+    if ((await device.getattr(cwd.slice(base.length))).type==='dir') return cwd;
+  } catch { /* A deleted or unavailable folder leaves the decision to the CLI. */ }
+  return base;
+}
+
+// xterm answers terminal queries on its own. Only a real submission in this
+// terminal can authorize a restored conversation to start model traffic.
+export function resumeInput(textarea, signal, terminal) {
+  let submitted=false;
+  function submit(event) {
+    if (!event.isTrusted || event.isComposing || event.repeat || textarea.readOnly ||
+        textarea.ownerDocument.activeElement!==textarea) return;
+    if (event.type==='keydown' ? event.key==='Enter' || (event.ctrlKey && ['j','m'].includes(event.key))
+        : ['insertLineBreak','insertParagraph'].includes(event.inputType)) submitted=true;
+  }
+  for (const name of ['keydown','beforeinput','input'])
+    textarea.addEventListener(name,submit,{signal,capture:true});
+  const enter=Array.from(terminal?.querySelectorAll('.terminal-touchkeys button')||[])
+    .find(button=>button.textContent==='Enter');
+  enter?.addEventListener('click',event=>{
+    if (event.isTrusted && !enter.disabled && !textarea.readOnly) submitted=true;
+  },{signal,capture:true});
+  return ()=>submitted;
+}
+
 // A first launch on another device may need to rebuild the native client's
 // local index. Keep unselected account conversations outside its directory.
-export function resumeCommand({history,valid}) {
+export function resumeCommand({history,valid,initial,selected}) {
   function index() {
     const ids = new Map();
     for (const entry of history.list()) {
+      // A thread can have multiple saved rollout paths. On the first
+      // native selection expose exactly the verified row, even if older.
+      if (initial && !sameRevision(entry,initial)) continue;
       const id = pathname.exec(entry.path)?.[1];
       if (!id || typeof entry.cwd !== 'string' || typeof entry.title !== 'string' ||
           !Number.isFinite(Date.parse(entry.updated))) throw new Error('Invalid conversation metadata');
@@ -50,6 +85,7 @@ export function resumeCommand({history,valid}) {
     try {
       let data;
       if (args.length === 2 && args[0] === 'name') {
+        if (initial) return 1;
         const name = await readName(stdin,signal);
         await history.setName(args[1], name, ok);
         data = {saved:args[1]};
@@ -62,7 +98,10 @@ export function resumeCommand({history,valid}) {
         } else if (args.length === 2 && args[0] === 'select') {
           const item = rows.find(row=>row.id===args[1]);
           if (!item) return 1;
-          const chosen = await history.resume(item.path, ok);
+          const chosen = await history.resume(item.path,ok,initial);
+          if (!ok() || (initial && !sameRevision(chosen,initial))) return 1;
+          if (initial) selected?.();
+          initial=undefined;
           data = {selected:item.id, name:chosen.name};
         } else return 1;
       }

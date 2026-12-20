@@ -3,9 +3,9 @@ import {mount as mountTerminal} from '../terminal/index.mjs';
 import {projectFs} from './project.mjs';
 import {MODEL, profiles, bin, installProfile, spawnWarm} from './models.mjs';
 import {webosCommand} from './bridge.mjs';
-import {resumeCommand} from './resume.mjs';
-import {createHistory} from './history.mjs';
-import {desktopCommand,desktopShell} from './desktop.mjs';
+import {resumeCommand,resumeDirectory,resumeInput} from './resume.mjs';
+import {createHistory,savedChoice} from './history.mjs';
+import {desktopCommand,desktopShell,returnShell} from './desktop.mjs';
 import {appsPanel} from './apps-panel.mjs';
 import {installSelection} from './selection.mjs';
 import {terminalOutput} from '../terminal-arm64/output.mjs';
@@ -195,7 +195,7 @@ export function mount(host) {
         choice.disabled = start.disabled = manage.disabled = false;
         manage.focus();
       });
-      const guide = make('p','','In a new terminal, qcodex resume restores messages. Goals do not restart automatically. Use /goal to check status. Deleting a saved chat leaves your WebOS Files and billing receipts in place.');
+      const guide = make('p','','Resume opens a new terminal with the saved messages. Goals do not restart automatically. Use /goal to check status. Deleting a saved chat leaves your WebOS Files and billing receipts in place.');
       panel.append(make('h2','','Saved chats'), guide, back, note, list);
       function render() {
         list.replaceChildren();
@@ -208,7 +208,34 @@ export function mount(host) {
           const summary = make('div','');
           summary.append(label,make('p','',entry.cwd+' · '+when));
           const choices = make('div','qcodex-actions');
-          const cancel = button('Cancel',()=>{ choices.replaceChildren(remove); remove.focus(); });
+          let picked;
+          try { picked=savedChoice(entry); } catch { /* Leave malformed rows unavailable. */ }
+          const resume = button('Resume',async()=>{
+            const active=()=>valid()&&!closing&&!terminal&&run===sessionId&&resume.isConnected;
+            if (!picked || back.disabled || !active()) return;
+            list.inert = back.disabled = true;
+            note.textContent = 'Checking the selected chat…';
+            const pending=createHistory({files:ctx.files,valid:owner,run:sessionId,
+              status:(...args)=>{if(history===pending)historyState(...args);}});
+            try {
+              await pending.prepare(picked,active);
+              if (!active()) return;
+              history=pending;
+              void startShell(picked);
+            } catch (error) {
+              if (active()) note.textContent = error.code==='ESTALE'
+                ? 'The chat changed. Go back and reopen the list.'
+                : 'Could not open this chat. Check your connection and try again.';
+            } finally {
+              if (history!==pending) void pending.close().catch(()=>{});
+              if (active()) {
+                list.inert = back.disabled = false;
+                resume.focus();
+              }
+            }
+          });
+          resume.disabled=!picked;
+          const cancel = button('Cancel',()=>{ choices.replaceChildren(resume,remove); remove.focus(); });
           const confirm = button('Delete permanently',async()=>{
             if (back.disabled || !valid() || run !== sessionId || !confirm.isConnected) return;
             back.disabled = true;
@@ -233,7 +260,7 @@ export function mount(host) {
           confirm.className = 'qcodex-danger';
           const remove = button('Delete…',()=>{ choices.replaceChildren(cancel,confirm); cancel.focus(); });
           remove.className = 'qcodex-secondary';
-          choices.append(remove);
+          choices.append(resume,remove);
           item.append(summary,choices);
           list.append(item);
         }
@@ -370,15 +397,16 @@ export function mount(host) {
     root.append(top,breakdown,python,loading,terminal.element);
     if(apps)top.after(apps.strip,apps.panel);
   }
-  async function startShell() {
-    if (start.disabled || !valid()) return;
+  async function startShell(initial) {
+    if (!valid() || closing || terminal || (initial ? !history : start.disabled)) return;
     choice.disabled = start.disabled = manage.disabled = true;
     status.textContent = 'Connecting to your WebOS account…';
     try {
-      await connect();
+      if (!initial) await connect();
       guard();
       attach();
-      history = createHistory({files:ctx.files,valid:owner,run,status:historyState});
+      const submitted=initial ? resumeInput(screen.terminal.textarea,turns.signal,terminal.element) : ()=>true;
+      if (!initial) history = createHistory({files:ctx.files,valid:owner,run,status:historyState});
       const base = new URL('assets/qcodex/' + disk.disk.sha256 + '/',document.baseURI);
       const [{createKernel},{createAccountHome}] = await Promise.all([
         import(new URL('dist/web.mjs',base).href),
@@ -391,13 +419,13 @@ export function mount(host) {
       const device = projectFs(home,{valid,signal,notifyError:() => {
         if (valid()) host.ui.feedback('Could not save a file. Check for changes in Files.');
       }});
-      const command = webosCommand({selected,route,files:ctx.files,run,valid:()=>valid()&&!closing,lifetime:turns.signal,model:desktop?.model,
+      const command = webosCommand({selected,route,files:ctx.files,run,valid:()=>submitted()&&valid()&&!closing,lifetime:turns.signal,model:desktop?.model,
         progress:message=>{ if (valid() && !closing) state('ready',message); },mark,bill:receipt});
       const exitId=crypto.randomUUID();
       const options=()=>({cols:session.cols,rows:session.rows,cwd:'/workspace',signal,
         env:{TERM:'xterm-256color',LANG:'C.UTF-8',PS1:'\\w $ ',PATH:bin+':'+'/usr/local/bin:/usr/bin:/bin:/run/kw/bin'}});
       warm=warmTerminal({
-        signal:turns.signal,
+        signal:turns.signal,prepared:!initial,
         spawn:(startup,cwd='/workspace')=>spawnWarm(vm,{...options(),cwd},startup),
         display:data=>new Promise(resolve=>renderer.write(data,resolve)),
         attach:arm=>{pty=arm;arm.resize(session.cols,session.rows);},
@@ -411,31 +439,68 @@ export function mount(host) {
           retry.hidden=phase!=='failed';
         },
       });
+      let opened=false;
+      function ready(message='Terminal ready. WebOS Files are in /workspace.') {
+        if (!valid() || closing) return;
+        state('ready',message);
+        screen.dataset.qcodexReady = 'true';
+      }
+      let picker=resumeCommand({history,valid,initial,selected:()=>{
+        opened=true;
+        if (pty) ready();
+      }});
       vm = await createKernel({
         distro:new URL('linux.erofs',base),worker:true,cpus:1,signal,
         mounts:{'/workspace':device,'/opt/webos-qcodex-home/sessions':history.device},
-        commands:{['qcodex_gate_'+exitId.replaceAll('-','')]:warm.launch,webos_responses:command,webos_resume:resumeCommand({history,valid}),
+        commands:{['qcodex_gate_'+exitId.replaceAll('-','')]:warm.launch,webos_responses:command,webos_resume:request=>picker(request),
           ...(desktop?{webos:desktopCommand(desktop,valid,turns.signal,exitId)}:{})},
       });
       if (!valid() || closing) { vm.stop(); return; }
       await installProfile(vm,selected,signal);
-      shell=pty=await vm.spawn('/bin/bash',desktopShell(exitId,selected),options());
-      guard();
-      pty.resize(session.cols,session.rows);
-      state('ready','Terminal ready. WebOS Files are in /workspace.');
-      screen.dataset.qcodexReady = 'true';
-      screen.terminal.focus();
-      const output=terminalOutput(()=>valid()&&!closing&&renderer,turns.signal);
+      async function open(args){
+        const config=options();
+        if (initial) config.cwd=await resumeDirectory(initial,device);
+        guard();
+        if (closing) return;
+        const next=await vm.spawn('/bin/bash',args,config);
+        guard();
+        if (closing) return;
+        shell=pty=next;
+        pty.resize(session.cols,session.rows);
+      }
+      const pipe=()=>shell.output.pipeTo(terminalOutput(()=>valid()&&!closing&&renderer,turns.signal),{signal});
+      if (initial) state('waiting','Opening the selected chat…');
+      await open(desktopShell(exitId,selected,initial?.id));
+      if (closing) return;
       void preparePython();
-      void warm.start();
-      await shell.output.pipeTo(output,{signal});
+      if (initial) {
+        // Do not let buffered input from a cancelled or failed resume run
+        // as Bash commands. Preserve the VM and its settings across PTYs.
+        loading.hidden=true;
+        if (opened) ready();
+        await pipe();
+        if (!valid() || closing) return;
+        pty=null;
+        state('waiting','Returning to Bash…');
+        const result=await shell.ended;
+        if (!valid() || closing) return;
+        const failed=!opened || result.type!=='exit' || result.code!==0;
+        picker=resumeCommand({history,valid});
+        await open(returnShell());
+        ready(failed?'The saved chat did not open. Check Saved chats and try again. Bash is ready.':undefined);
+      } else {
+        ready();
+        screen.terminal.focus();
+        void warm.start();
+      }
+      if (!closing) await pipe();
       if (valid()) await finish('Shell exited.');
     } catch {
       if (!same() || signal.aborted || closing) { if (!same()) stop(); return; }
       if (!terminal) {
         status.textContent = 'Could not connect. Check your sign-in and qcodex access, then try again.';
         choice.disabled = start.disabled = manage.disabled = false;
-      } else await finish('Linux stopped. Check your connection.');
+      } else await finish(initial ? 'The saved chat could not be opened or continued.' : 'Linux stopped. Check your connection.');
     }
   }
   if (!same()) {

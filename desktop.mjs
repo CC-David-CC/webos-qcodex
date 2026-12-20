@@ -19,10 +19,14 @@ const instructions = [
   'Report actual results. A draft is not a saved file. On Stop, cancellation, losing a link or an unconfirmed action stop and let the user decide. Closing the link leaves Bash and Files connected.',
 ].join(' ');
 
-export function desktopShell(exitId, initialModel) {
+const rc='/opt/webos-qcodex-home/editor.bashrc';
+export const returnShell=()=>['--noprofile','--rcfile',rc,'-i'];
+
+export function desktopShell(exitId, initialModel, resumeId) {
   // Observe the foreground CLI returning to Bash. Never parse typed input.
   if (exitId !== undefined && !/^[0-9a-f-]{36}$/.test(exitId)) throw Error('Invalid shell marker');
-  const rc='/opt/webos-qcodex-home/editor.bashrc';
+  if (resumeId !== undefined && (!exitId || typeof resumeId!=='string' ||
+      !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(resumeId))) throw Error('Invalid saved chat');
   const gate='qcodex_gate_'+exitId?.replaceAll('-','');
   // An interactive launch elsewhere can change the VM defaults before
   // the first root prompt. Do not return to a stale prepared session.
@@ -42,7 +46,14 @@ export function desktopShell(exitId, initialModel) {
     'export PS1="\\w $ "',
     ...(exitId ? [
       "(umask 077; printf '%s\\n' '"+hook+"' > "+rc+") || exit 1",
-      'exec /bin/bash --noprofile --rcfile '+rc+' -i',
+      // A selected chat uses the exact same launcher as a typed resume.
+      // Only a validated UUID reaches it as a separate positional argument.
+      ...(resumeId ? [
+        'command qcodex resume "$2"',
+        'result=$?',
+        'if [[ -x /run/kw/bin/webos ]]; then /run/kw/bin/webos '+exitId+' >/dev/null; fi',
+        'exit "$result"',
+      ] : ['exec /bin/bash --noprofile --rcfile '+rc+' -i']),
     ] : ['exec /bin/bash --noprofile --norc -i']),
   ].join('\n'),'webos-start',[
     'developer_instructions = '+JSON.stringify(instructions),
@@ -54,7 +65,7 @@ export function desktopShell(exitId, initialModel) {
     'disable_paste_burst = true',
     '[shell_environment_policy.set]',
     'PATH = "/usr/local/bin:/usr/bin:/bin:/run/kw/bin"',
-  ].join('\n')];
+  ].join('\n'),...(resumeId?[resumeId]:[])];
 }
 
 const help = [

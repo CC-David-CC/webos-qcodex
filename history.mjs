@@ -31,6 +31,24 @@ function identity(path) {
   if (!m || m[7] === m[8] || !directory(path.slice(0, 11))) throw fail('EACCES');
   return m[7];
 }
+// Bind the displayed row to the same immutable rollout and name revision.
+// Do not retain a mutable listing object or a title as a launch argument.
+export function savedChoice(entry) {
+  if (!nameState(entry) || !Number.isSafeInteger(entry.bytes) || entry.bytes < 1 || entry.bytes > maxBytes ||
+      typeof entry.sha256 !== 'string' || !digestPattern.test(entry.sha256)) throw fail('EINVAL');
+  const {path,bytes,sha256,nameVersion,cwd,name,title,updated} = entry;
+  if (typeof cwd!=='string' || !cwd || cwd.length>4096 || /[\p{C}\p{Zl}\p{Zp}]/u.test(cwd)) throw fail('EINVAL');
+  if (typeof title!=='string' || !title || (name!==null && title!==name) ||
+      typeof updated!=='string' || !Number.isFinite(Date.parse(updated))) throw fail('EINVAL');
+  return Object.freeze({id:identity(path),path,bytes,sha256,nameVersion,cwd,name,title,updated});
+}
+
+export function sameRevision(entry, choice) {
+  return entry?.path===choice.path && entry.bytes===choice.bytes && entry.sha256===choice.sha256 &&
+    entry.nameVersion===choice.nameVersion && entry.cwd===choice.cwd && entry.name===choice.name &&
+    entry.title===choice.title && entry.updated===choice.updated && identity(entry.path)===choice.id;
+}
+
 function parent(path) {
   return path.slice(0, path.lastIndexOf('/')) || '/';
 }
@@ -234,7 +252,7 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
         const hash = await digest(data);
         guard();
         if (hash !== r.hash) throw fail('EIO');
-        validate(data, 0, data.length, r.thread);
+        r.recordedCwd = validate(data, 0, data.length, r.thread).meta?.cwd;
         r.data = data;
       })();
       r.loading = loading;
@@ -250,10 +268,48 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
     guard();
   }
 
+  // Read the chosen revision once and keep it outside the guest mount
+  // until the native launch has confirmed it still exists after boot.
+  async function prepare(choice, permitted) {
+    await ready;
+    const r=records.get(choice.path);
+    const guard=()=>{
+      mounted();
+      if (!permitted() || selected || !r || !sameRevision(metadata(r),choice)) throw fail('ESTALE');
+    };
+    guard();
+    await hydrate(r,guard);
+    guard();
+    if (r.recordedCwd!==choice.cwd) throw fail('ESTALE');
+  }
+
+  async function confirm(choice, permitted) {
+    const r=records.get(choice.path);
+    const guard=()=>{
+      mounted();
+      if (!permitted() || selected || !r?.data || !sameRevision(metadata(r),choice)) throw fail('ESTALE');
+    };
+    try {
+      const {entries}=await request('list',{},guard);
+      guard();
+      const matches=Array.isArray(entries) && entries.filter(item=>item?.path===choice.path);
+      if (matches.length!==1 || !sameRevision(matches[0],choice)) throw fail('ESTALE');
+    } catch (error) {
+      if (r && !selected) r.data=null;
+      report(error);
+      throw error;
+    }
+  }
+
   // Only a completed read authorizes the selected rollout for an index update.
   // The selection's generation must survive the account request and SHA check.
-  async function resume(path, permitted = () => true) {
+  async function resume(path, permitted = () => true, initial) {
     if (!path || !permitted()) throw fail('EACCES');
+    if (initial) {
+      if (initial.path!==path) throw fail('ESTALE');
+      await confirm(initial,permitted);
+      if (!permitted()) throw fail('ESTALE');
+    }
     select(path);
     const r = selected, epoch = generation;
     const guard = () => {
@@ -546,5 +602,5 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
     rename:denied, remove:denied,
     close:() => close().catch(() => {}),
   };
-  return {device, ready, list, select, resume, setName, unselect:() => select(null), flush, close};
+  return {device, ready, list, select, prepare, resume, setName, unselect:() => select(null), flush, close};
 }

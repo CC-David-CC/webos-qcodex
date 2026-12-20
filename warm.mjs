@@ -29,8 +29,8 @@ async function close(arm) {
   try { await arm?.close?.(); } catch {}
 }
 
-export function warmTerminal({signal,spawn,display,status,attach,detach}) {
-  let phase='loading',current,foreground=false;
+export function warmTerminal({signal,spawn,display,status,attach,detach,prepared=true}) {
+  let phase=prepared?'loading':'loaded',current,foreground=false;
   function show(next,text){
     phase=next;
     if(!signal.aborted)status(next,text);
