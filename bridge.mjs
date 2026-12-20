@@ -51,16 +51,21 @@ function readStream(stream, signal) {
 }
 // A title can arrive between Enter and an editor request. It must not
 // consume a document choice or start a new Desktop turn.
-function nativeTitle(body,format) {
-  const schema=format.schema, spec=schema.properties?.title;
+function titleRequest(body) {
+  const format=body.text?.format, schema=format?.schema, spec=schema?.properties?.title;
+  if (format?.type!=='json_schema'||format.name!=='codex_output_schema'||format.strict!==true||
+      Object.keys(format).length!==4||schema?.type!=='object'||schema.additionalProperties!==false||
+      Object.keys(schema).length!==4||!Array.isArray(schema.required)||schema.required.length!==1||
+      schema.required[0]!=='title'||spec?.type!=='string'||Object.keys(schema.properties).length!==1||
+      spec.minLength!==1||Object.keys(spec).length!==3) return false;
+  // The signed broker recognizes the legacy format alone. Native titles
+  // also require the exact two-message request.
+  if (spec.maxLength===36) return true;
   const [instruction,user]=body.input;
   const single=(item,role)=>item?.type==='message'&&item.role===role&&typeof item.id==='string'&&
     Object.keys(item).length===4&&Array.isArray(item.content)&&item.content.length===1&&
     item.content[0]?.type==='input_text'&&typeof item.content[0].text==='string'&&Object.keys(item.content[0]).length===2;
-  return spec?.maxLength===35&&spec.minLength===1&&spec.type==='string'&&Object.keys(spec).length===3&&
-    format.strict===true&&Object.keys(format).length===4&&Object.keys(body.text).length===1&&
-    schema.type==='object'&&schema.additionalProperties===false&&Object.keys(schema).length===4&&
-    Array.isArray(schema.required)&&Object.keys(schema.properties).length===1&&
+  return spec.maxLength===35&&Object.keys(body.text).length===1&&
     Array.isArray(body.tools)&&!body.tools.length&&body.tool_choice==='auto'&&!Object.hasOwn(body,'instructions')&&
     body.reasoning?.effort===(body.model==='nemochonk-llm-60-gpu'?'low':'none')&&Object.keys(body.reasoning).length===1&&
     body.input.length===2&&single(instruction,'developer')&&single(user,'user')&&
@@ -96,10 +101,7 @@ async function input(stdin, signal) {
       || (packet.turn !== null && !uuid(packet.turn))
       || !profiles.has(body?.model) || body.stream !== true || body.store !== false || !Array.isArray(body.input))
     throw new Error('Unsupported request');
-  const format = body.text?.format;
-  const title = format?.type === 'json_schema' && format.name === 'codex_output_schema' &&
-    format.schema?.required?.length === 1 && format.schema.required[0] === 'title' &&
-    (format.schema?.properties?.title?.maxLength === 36 || nativeTitle(body,format));
+  const title = titleRequest(body);
   return {bytes, target:body.model, call:packet.requestId, title, thread:packet.thread, tools:body.tools,
     turn:packet.turn, last:!title&&body.input.at(-1)};
 }

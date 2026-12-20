@@ -289,10 +289,22 @@ _NATIVE_PROMPT = (
 )
 
 
+def _matches_title_format(body, expected):
+    text = body.get('text')
+    if not isinstance(text, dict) or text.get('format') != expected:
+        return False
+    # Python equates True with 1 and False with 0. Match the browser's JSON types.
+    fmt = text['format']
+    schema = fmt['schema']
+    return (fmt['strict'] is True and schema['additionalProperties'] is False and
+            type(schema['properties']['title']['minLength']) in (int, float))
+
+
 def _native_title(body):
     """Identify the browser fork's exact two-message title request."""
     items = body['input']
-    if (body.get('text') != {'format': _NATIVE_TITLE} or body.get('tools') != [] or
+    if (not _matches_title_format(body, _NATIVE_TITLE) or len(body['text']) != 1 or
+            body.get('tools') != [] or
             body.get('tool_choice') != 'auto' or 'instructions' in body or
             body.get('reasoning') != {'effort': 'low' if body['model'] == NANO else 'none'} or
             len(items) != 2):
@@ -373,9 +385,8 @@ def decode(raw, call, *, model=MODEL, attribution=None, statement=None, owner=No
         # Never forward guest HTTP headers, provider choices, IDs or retry policy.
         if attribution:
             thread, turn = attribution
-            text = body.get('text')
             native_title = _native_title(body)
-            title = native_title or isinstance(text, dict) and text.get('format') == TITLE_FORMAT
+            title = native_title or _matches_title_format(body, TITLE_FORMAT)
             if title:
                 _automatic_title(body, native=native_title)
             # The pinned CLI requests "none" for background titles. Nano

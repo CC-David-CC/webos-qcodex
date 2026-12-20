@@ -6,9 +6,9 @@ function awaitingChoice(api,outcome) {
   const rows=outcome?.choices;
   if(outcome?.status!=='Choose a document location'||!Array.isArray(rows)||rows.length<2||rows.length>8)return false;
   const options=api.state?.()?.documents?.options;
-  return Array.isArray(options)&&options.length===rows.length&&rows.every(({path,folder},i)=>
-    typeof path==='string'&&path.startsWith('/workspace/')&&typeof folder==='string'&&
-    path===options[i]?.path&&folder===options[i]?.folder)&&new Set(rows.map(r=>r.path)).size===rows.length;
+  return options===rows&&rows.every(({path,folder})=>
+    typeof path==='string'&&path.startsWith('/workspace/')&&typeof folder==='string')&&
+    new Set(rows.map(r=>r.path)).size===rows.length;
 }
 
 // The Files app owns the descriptor and search. Desktop owns the user choice,
@@ -21,10 +21,14 @@ export function filesMcp(api,descriptor,answers) {
     if(link!=null||name!==descriptor.id)return {result:refused('Choose a saved document.')};
     try {
       const outcome=await (answers?.take(file,signal)??api.openDocument(file,signal));
-      signal.throwIfAborted();
+      const offer=outcome?.choices&&api.state?.()?.documents;
+      const discard=offer&&offer.options===outcome.choices?()=>{
+        if(api.state()?.documents===offer)api.dismissDocuments();
+      }:undefined;
+      if(!discard)signal.throwIfAborted();
       const reply=result(outcome);
       if(awaitingChoice(api,outcome))reply._meta={'ksu.codes/awaitUserInput':'document-location-v1'};
-      return {result:reply};
+      return discard?{result:reply,discard}:{result:reply};
     } catch(error) {
       signal.throwIfAborted();
       const known=[

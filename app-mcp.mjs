@@ -125,7 +125,7 @@ function valid(rule,value) {
 // Tools are supplied by the app build, never by a list maintained here.
 export function appServer(tools,dispatch) {
   const byName=new Map(tools.map(t=>[t.name,t]));
-  return async (packet,signal)=>{
+  return async (packet,signal,hold)=>{
     signal.throwIfAborted();
     if (packet.method==='tools/list') return {result:{tools}};
     const {name,arguments:args={}}=packet.params;
@@ -133,8 +133,16 @@ export function appServer(tools,dispatch) {
     if (!tool||!valid(tool.inputSchema,args)||
         Object.keys(args).some(key=>!Object.hasOwn(tool.inputSchema.properties??{},key)))
       return {result:refused('Check the tool name and arguments against tools/list.')};
+    // Pending choices belong to this browser dispatch until the reply
+    // is handed off. No callback or choice token enters the guest packet.
     try {
-      return await dispatch(name,args,packet.link,signal,packet.request);
+      const reply=await dispatch(name,args,packet.link,signal,packet.request);
+      if(typeof reply?.discard!=='function')return reply;
+      const {discard,...data}=reply;
+      if(signal.aborted||data.result?.isError)discard();
+      else hold?.(discard);
+      signal.throwIfAborted();
+      return data;
     } catch {
       signal.throwIfAborted();
       return {result:refused('The app did not confirm this request. Stop and check its window. Do not automatically repeat it.')};
@@ -151,6 +159,17 @@ function mcpCommand(app,server,calls,alive,lifetime) {
     if (args.length) return 1;
     const reader=stdin.getReader(),writer=stdout.getWriter();
     const readSignal=active;
+    let pending;
+    const discard=()=>{
+      const rollback=pending;
+      pending=undefined;
+      rollback?.();
+    };
+    const hold=rollback=>{
+      pending=rollback;
+      if(active.aborted)discard();
+      else active.addEventListener('abort',discard,{once:true});
+    };
     const cancel=()=>{
       calls.interrupt(app);
       reader.cancel().catch(()=>{});
@@ -180,7 +199,7 @@ function mcpCommand(app,server,calls,alive,lifetime) {
         active=await calls.take(app,packet,active);
         if (!active||active.aborted||!alive()) return 1;
         const request=Object.freeze({operation:packet.request.operation,tool:packet.request.tool});
-        const answer=await server({method:packet.method,params:packet.params,link:packet.link,request},active);
+        const answer=await server({method:packet.method,params:packet.params,link:packet.link,request},active,hold);
         reply={...answer,request};
       }
       const out=encoder.encode(JSON.stringify(reply)+'\n');
@@ -189,9 +208,13 @@ function mcpCommand(app,server,calls,alive,lifetime) {
         if (active.aborted||!alive()) return 1;
         await writer.write(out.subarray(i,i+8192));
       }
-      return active.aborted||!alive()?1:0;
+      if(active.aborted||!alive())return 1;
+      pending=undefined;
+      return 0;
     } catch {return 1;}
     finally {
+      active?.removeEventListener('abort',discard);
+      discard();
       readSignal.removeEventListener('abort',cancel);
       reader.releaseLock();
       writer.releaseLock();

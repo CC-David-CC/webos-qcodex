@@ -451,3 +451,38 @@ test('only the current visible forecast choices signal a wait to a goal',async()
   for(const invalid of [[],['One'],['Same','Same'],['One',null],['One',''],Array.from({length:16},(_,i)=>'Town '+i)])
     assert.equal(await run(invalid),undefined);
 });
+
+test('a cancelled or undelivered forecast leaves no buttons from that call',async()=>{
+  for(const way of ['before-return','reset','writing','lost-output','new-offer','delivered']){
+    const ctl=new AbortController();
+    let visible,dismissed=0;
+    function offer(){
+      const labels=Object.freeze(['Portland, ME','Portland, OR']);
+      return {labels,dismiss(){dismissed++;visible=undefined;}};
+    }
+    const first=offer(),next=offer();
+    const api={catalog:()=>[{id:'weather'}],state:()=>({choices:visible}),weather:async()=>{
+      visible=first;
+      if(way==='before-return')ctl.abort();
+      if(way==='reset')h.guest.calls.reset();
+      return {app:'weather',window:'7',choices:first.labels};
+    }};
+    const h=await fixture(weatherMcp(api,weather));
+    h.select();
+    const io=pipes(JSON.stringify(h.packet())+'\n',ctl.signal);
+    io.stdout=new WritableStream({write(bytes){
+      const answer=JSON.parse(new TextDecoder().decode(bytes));
+      assert.deepEqual(Object.keys(answer).sort(),['request','result']);
+      assert.deepEqual(answer.result._meta,{'ksu.codes/awaitUserInput':'weather-place-v1'});
+      if(way==='new-offer')visible=next;
+      if(way==='lost-output')throw Error('connection closed');
+      if(way!=='delivered')ctl.abort();
+    }});
+    const code=await h.guest.commands.weather_mcp(io);
+    assert.equal(code,way==='delivered'?0:1,way);
+    ctl.abort();
+    h.guest.calls.reset();
+    assert.equal(visible,way==='new-offer'?next:way==='delivered'?first:undefined,way);
+    assert.equal(dismissed,way==='new-offer'||way==='delivered'?0:1,way);
+  }
+});

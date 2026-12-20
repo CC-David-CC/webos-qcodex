@@ -1,6 +1,7 @@
 """Local-only gateway tests. Both application servers use loopback sockets."""
 import asyncio
 import base64
+from copy import deepcopy
 import hashlib
 import io
 import json
@@ -27,6 +28,23 @@ run_id = lambda: str(uuid4())
 def packet():
     return dict(v=1,requestId=run_id(),thread=run_id(),turn=run_id(),
                 body=dict(model=MODEL,stream=True,store=False,input=[{'role':'user','content':'Hello'}]))
+
+
+def invalid_title_formats(original):
+    for change in (
+        lambda f: f['schema']['properties']['title'].pop('minLength'),
+        lambda f: f.update(strict=False),
+        lambda f: f.update(strict=1),
+        lambda f: f['schema'].update(additionalProperties=0),
+        lambda f: f['schema']['properties']['title'].update(minLength=True),
+        lambda f: f['schema']['properties']['title'].update(extra=True),
+        lambda f: f['schema']['properties'].update(extra={'type':'string'}),
+        lambda f: f['schema'].update(required=['title','other']),
+        lambda f: f.update(extra=True),
+    ):
+        changed=deepcopy(original)
+        change(changed)
+        yield changed
 
 
 def picture(fmt='PNG'):
@@ -103,6 +121,7 @@ class Protocol(unittest.TestCase):
             dict(input=[pair[0],dict(pair[1],content=pair[1]['content']*2)]),
             dict(input=[pair[0],dict(pair[1],extra='retain')]),
             dict(text={'format':dict(formatting,strict=False)}),dict(instructions='keep'),
+            *(dict(text={'format':f}) for f in invalid_title_formats(formatting)),
             dict(reasoning={'effort':'high'}),dict(model='nemochonk-llm-60-gpu'),
         ):
             with self.subTest(change=change):
@@ -268,6 +287,12 @@ class Protocol(unittest.TestCase):
         self.assertEqual(forwarded(text=title)['max_output_tokens'],512)
         self.assertEqual(forwarded(text=title,max_output_tokens=200)['max_output_tokens'],200)
         self.assertEqual(forwarded(text=title,max_output_tokens=400000)['max_output_tokens'],512)
+        for changed in invalid_title_formats(title['format']):
+            with self.subTest(format=changed):
+                out=forwarded(text={'format':changed})
+                self.assertNotIn('max_output_tokens',out)
+                self.assertNotIn('instructions',out)
+                self.assertEqual(out['text']['format'],changed)
         title['format']['schema']['properties']['extra']={'type':'string'}
         self.assertNotIn('max_output_tokens',forwarded(text=title))
         self.assertNotIn('max_output_tokens',forwarded(text={'format':{'type':'text'}}))

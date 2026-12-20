@@ -46,18 +46,44 @@ function host({grant, reply, route, model, choice}={}) {
   });
   return {controller,run,invoke,sent,permitted,messages,receipts,labels,disconnect:()=>{alive=false;}};
 }
+function* invalidTitleFormats(format) {
+  for (const change of [
+    f=>{delete f.schema.properties.title.minLength;},
+    f=>{f.strict=false;},
+    f=>{f.strict=1;},
+    f=>{f.schema.additionalProperties=0;},
+    f=>{f.schema.properties.title.minLength=true;},
+    f=>{f.schema.properties.title.extra=true;},
+    f=>{f.schema.properties.extra={type:'string'};},
+    f=>{f.schema.required=['title','other'];},
+    f=>{f.extra=true;},
+  ]) {
+    const copy=structuredClone(format);
+    change(copy);
+    yield copy;
+  }
+}
+
 test('a title and a reply have separate progress, labels and charge receipts',async()=>{
   const h=host();
   const title=packet(), reply=packet();
   title.body.text={format:{type:'json_schema',name:'codex_output_schema',strict:true,
     schema:{type:'object',additionalProperties:false,required:['title'],
-      properties:{title:{type:'string',maxLength:36}}}}};
+      properties:{title:{type:'string',minLength:1,maxLength:36}}}}};
   for (const p of [reply,title]) assert.equal(await h.invoke(pipes(line(p))),0);
   assert.ok(h.messages.includes('Waiting for the GPU…'));
   assert.ok(h.messages.includes('Naming the conversation…'));
   assert.deepEqual(h.labels,[[reply.requestId,'Model'],[title.requestId,'Chat title']]);
   assert.deepEqual(h.receipts,[reply.requestId,title.requestId]);
   assert.equal(h.sent.length,2);
+  // A 36-character title schema must match the signed broker exactly.
+  for (const format of invalidTitleFormats(title.body.text.format)) {
+    const p=packet();
+    p.body.text={format};
+    assert.equal(await h.invoke(pipes(line(p))),0);
+    assert.deepEqual(h.labels.at(-1),[p.requestId,'Model']);
+    assert.equal(h.receipts.at(-1),p.requestId);
+  }
 });
 test('exact digest and byte stream, one charge lookup per request, no guest grant',async()=>{
   const id=randomUUID();
@@ -255,5 +281,12 @@ test('0.179 title is charged separately without consuming a pending human Files 
     }
     assert.equal(h.receipts.length,5);
     assert.equal(choices.length,4);
+    for (const format of invalidTitleFormats(title.body.text.format)) {
+      const p=packet({body:{...title.body,text:{format}},turn:randomUUID()});
+      assert.equal(await h.invoke(pipes(line(p))),0);
+      assert.deepEqual(h.labels.at(-1),[p.requestId,'Model']);
+      assert.deepEqual(choices.at(-1),[p.body.input.at(-1),p.thread,p.turn]);
+      assert.equal(calls.at(-1)[1],p.turn);
+    }
   }
 });

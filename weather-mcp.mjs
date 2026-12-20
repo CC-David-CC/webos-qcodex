@@ -46,7 +46,11 @@ export function weatherMcp(api,descriptor) {
     try {
       const argv=['weather',city,...(window===undefined?[]:['--window',String(window)])];
       const value=await desktopRequest(api,argv,signal);
-      signal.throwIfAborted();
+      const offer=value?.choices&&api.state?.()?.choices;
+      const discard=offer&&offer.labels===value.choices?()=>{
+        if(api.state()?.choices===offer)offer.dismiss();
+      }:undefined;
+      if(!discard)signal.throwIfAborted();
       if (value?.app!=='weather'||window!==undefined&&value.window!==String(window))
         throw Error('Wrong target');
       const reply=result(placeClock(value));
@@ -54,10 +58,10 @@ export function weatherMcp(api,descriptor) {
       // from a later lookup, a dismissed offer or a forecast do not count.
       const labels=value.choices;
       if(!value.current&&Array.isArray(labels)&&labels.length>=2&&labels.length<=15&&
-         Object.isFrozen(labels)&&labels===api.state?.()?.choices?.labels&&
+         Object.isFrozen(labels)&&labels===offer?.labels&&
          labels.every(label=>typeof label==='string'&&label.trim())&&new Set(labels).size===labels.length)
         reply._meta={'ksu.codes/awaitUserInput':'weather-place-v1'};
-      return {result:reply};
+      return discard?{result:reply,discard}:{result:reply};
     } catch (error) {
       // Surface only known Desktop messages. Never forward an internal error,
       // arbitrary text from a service, or a user's saved location list.

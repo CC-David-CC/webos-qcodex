@@ -57,7 +57,7 @@ test('window enumeration and service errors never reveal an unshared file or its
 });
 
 test('only a live, distinct Files choice stops automatic goal continuation',async()=>{
-  const choices=offer.options.map(row=>({...row}));
+  const choices=offer.options;
   const status='Choose a document location';
   let shown=offer, answer={status,choices};
   const api={catalog:()=>[{id:'files'}],state:()=>({documents:shown}),openDocument:async()=>answer};
@@ -69,7 +69,7 @@ test('only a live, distinct Files choice stops automatic goal continuation',asyn
   assert.deepEqual(yes._meta,{'ksu.codes/awaitUserInput':'document-location-v1'});
   assert.equal(yes.isError,false);
   assert.deepEqual(yes.content,[{type:'text',text:JSON.stringify(answer)}]);
-  for(const invalid of [null,{options:[]},{options:choices.toReversed()},{options:[choices[0],choices[0]]}]){
+  for(const invalid of [null,{options:[]},{options:choices.map(r=>({...r}))},{options:choices.toReversed()},{options:[choices[0],choices[0]]}]){
     shown=invalid;
     assert.equal((await invoke())._meta,undefined);
   }
@@ -82,5 +82,26 @@ test('only a live, distinct Files choice stops automatic goal continuation',asyn
   for(const v of [{status:'Ready',choices},{status},{linked:true,app:'wordcraft'}, {status:'document-location-v1'}]){
     answer=v;
     assert.equal((await invoke())._meta,undefined);
+  }
+});
+
+test('a cancelled Files reply clears only its own location options',async()=>{
+  for(const replaced of [false,true]){
+    let shown,clears=0;
+    const ctl=new AbortController();
+    const next={options:offer.options.map(r=>({...r}))};
+    const api={catalog:()=>[{id:'files'}],state:()=>({documents:shown}),
+      dismissDocuments(){shown=undefined;clears++;},
+      async openDocument(){
+        shown=offer;
+        ctl.abort();
+        if(replaced)shown=next;
+        return {status:'Choose a document location',choices:offer.options};
+      }};
+    const [{server}]=filesMcp(api,descriptor);
+    await assert.rejects(server({method:'tools/call',params:{name:'open_document',
+      arguments:{file:'Report.docx'}}},ctl.signal),{name:'AbortError'});
+    assert.equal(shown,replaced?next:undefined);
+    assert.equal(clears,replaced?0:1);
   }
 });
