@@ -322,3 +322,110 @@ test('the model gets the selected place clock for readings and issues, not the b
     assert.equal(fallback.current.localTime,undefined);
   }
 });
+
+test('a guest reaching a streamed function before final confirmation waits for that exact call once',async()=>{
+  for (const lineEnd of ['\n','\r\n']) {
+    const h=await fixture(),first=call(),second=call('second',{city:'Salem'});
+    const stream=h.guest.calls.start([group],new AbortController().signal);
+    const send=event=>stream.push(bytes(event.replaceAll('\r\n',lineEnd)));
+    send(done(first)+done(second,1));
+    const packet=h.packet();
+    const early=h.invoke(packet);
+    await new Promise(r=>setImmediate(r));
+    assert.equal(h.calls.length,0);
+    assert.equal(await h.invoke(h.packet()),null);
+    assert.equal(await h.invoke(h.packet({city:'wrong'},'second')),null);
+    assert.equal(await h.invoke(h.packet(sample,'unrelated')),null);
+    const other=h.invoke(h.packet({city:'Salem'},'second'));
+    await new Promise(r=>setImmediate(r));
+    assert.equal(h.calls.length,0);
+    send(completed(first,second));
+    assert.deepEqual((await early)?.request,packet.request);
+    assert.equal((await other)?.result.isError,false);
+    assert.deepEqual(h.calls.map(c=>c.city),[sample.city,'Salem']);
+    assert.equal(await h.invoke(packet),null);
+    assert.equal(await h.invoke(h.packet()),null);
+  }
+});
+
+test('an early call cannot survive a failed, changed, interrupted or superseded stream',async()=>{
+  for (const reason of ['disconnect','stop','renew','cancel','interrupt','close','next','reset','invalid','mismatch','denied','truncated','elsewhere','inactive']) {
+    const h=await fixture(),t=new AbortController(),command=new AbortController();
+    const stream=h.guest.calls.start([group],t.signal);
+    stream.push(bytes(done(call())));
+    const reply=h.invoke(h.packet(),command.signal);
+    await new Promise(r=>setImmediate(r));
+    assert.equal(h.calls.length,0);
+    if (reason==='disconnect') t.abort();
+    if (reason==='stop') command.abort();
+    if (reason==='renew') await h.list();
+    if (reason==='cancel') stream.cancel();
+    if (reason==='interrupt') h.guest.calls.interrupt('weather');
+    if (reason==='close') h.life.abort();
+    if (reason==='next') h.guest.calls.start([group],new AbortController().signal);
+    if (reason==='reset') h.guest.calls.reset();
+    if (reason==='invalid') stream.push(bytes('data: {\n\n'));
+    if (reason==='mismatch') stream.push(bytes(completed(call('first',{city:'wrong'}))));
+    if (reason==='denied') stream.push(bytes('data: {"type":"response.failed"}\n\n'));
+    if (reason==='truncated') stream.push(bytes(completed()));
+    if (reason==='elsewhere') stream.push(bytes(completed(call('other'))));
+    if (reason==='inactive') {h.alive.now=false;stream.push(bytes(completed(call())));}
+    assert.equal(await reply,null,reason);
+    h.alive.now=true;
+    stream.push(bytes(completed(call())));
+    assert.equal(await h.invoke(h.packet()),null,reason);
+    assert.equal(h.calls.length,0,reason);
+  }
+});
+
+test('a timed-out guest request cannot execute later or borrow a later response',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const h=await fixture(),stream=h.guest.calls.start([group],new AbortController().signal);
+  stream.push(bytes(done(call())));
+  const reply=h.invoke(h.packet());
+  await new Promise(r=>setImmediate(r));
+  t.mock.timers.tick(5001);
+  assert.equal(await reply,null);
+  stream.push(bytes(completed(call())));
+  assert.equal(await h.invoke(h.packet()),null);
+  h.select();
+  assert.equal(await h.invoke(h.packet()),null);
+  assert.equal(h.calls.length,0);
+  h.select(call('fresh'));
+  assert.ok(await h.invoke(h.packet(sample,'fresh')));
+  assert.equal(h.calls.length,1);
+});
+
+test('the signed bridge settles early dispatch only after a matching final event, including split streams',async()=>{
+  for (const end of ['verified','wrong','truncated','stopped']) {
+    const h=await fixture(),sent=Promise.withResolvers(),transport=new AbortController();
+    let body,bills=0;
+    const handler=webosCommand({run:randomUUID(),lifetime:h.life.signal,valid:()=>true,
+      appCalls:h.guest.calls,progress(){},bill(){bills++;},
+      files:{async request(){return {ticket:'a'.repeat(43)};}},
+      send:async()=>new Response(new ReadableStream({start(controller){
+        body=controller;
+        controller.enqueue(bytes(done(call())));
+      }}),{headers:{'content-type':'text/event-stream'}})});
+    const io=pipes(JSON.stringify({v:1,thread:randomUUID(),turn:randomUUID(),requestId:randomUUID(),
+      body:{model:MODEL,input:[{role:'user',content:'fixture'}],stream:true,store:false,tools:[group]}})+'\n',transport.signal);
+    const first=handler({...io,stdout:new WritableStream({write(line){if (JSON.parse(line).data)sent.resolve();}})});
+    await sent.promise;
+    const reply=h.invoke(h.packet());
+    await new Promise(r=>setImmediate(r));
+    assert.equal(h.calls.length,0);
+    if(end==='stopped')transport.abort();
+    else {
+      if(end!=='truncated') {
+        const final=bytes(completed(end==='verified'?call():call('other')));
+        for (const b of final)body.enqueue(Uint8Array.of(b));
+      }
+      body.close();
+    }
+    await first;
+    assert.equal(Boolean(await reply),end==='verified',end);
+    assert.equal(h.calls.length,Number(end==='verified'));
+    assert.equal(bills,1);
+    assert.equal(await h.invoke(h.packet()),null);
+  }
+});

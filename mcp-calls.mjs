@@ -3,6 +3,7 @@
 const appPattern=/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/;
 const localPattern=/^[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*$/;
 const callPattern=/^[A-Za-z0-9_.:-]{1,256}$/;
+const confirmationTimeout=5000;
 export function qualified(app,name) {
   const key='mcp__'+app+'__'+name;
   if (typeof app!=='string'||!appPattern.test(app)||typeof name!=='string'||!localPattern.test(name)||key.length>64)
@@ -20,7 +21,7 @@ function same(a,b,depth=0) {
 // An added item can still be provisional. Index the streamed records without
 // granting access. Require the same complete call at item.done and completed,
 // including any fragments that were visible to the native client.
-function events(onItem,cancel) {
+function events(onProvisional,onConfirmed,cancel) {
   const decoder=new TextDecoder('utf-8',{fatal:true});
   const slots=new Map();
   let buffer='',closed=false,responseId;
@@ -47,7 +48,7 @@ function events(onItem,cancel) {
       }
       check(accepted.length===slots.size);
       closed=true;
-      for (const call of accepted) onItem(call);
+      for (const call of accepted) onConfirmed(call.call_id);
     } else if (['response.failed','response.incomplete','response.cancelled','error'].includes(type)) {
       closed=true;cancel();
     } else if (type==='response.function_call_arguments.delta'||type==='response.function_call_arguments.done') {
@@ -78,6 +79,7 @@ function events(onItem,cancel) {
           typeof item.arguments==='string'&&(item.status===undefined||item.status==='completed')&&
           (!slot||!slot.done&&identity(slot.added,item,true)&&(!slot.args&&!slot.sealed||slot.args===item.arguments)));
         slots.set(index,{done:item});
+        onProvisional(item);
       }
     }
   }
@@ -127,10 +129,10 @@ export function appCalls(registrations,lifetime) {
   }
   // Opening another non-title request retires unused selections. A new
   // tools/list cannot inherit a pending call from another CLI connection.
-  function start(tools) {
+  function start(tools,transport) {
     stop();
     const controller=new AbortController(),pending=new Map(),offered=new Map();
-    run={controller,pending,offered};
+    run={controller,pending,offered,transport};
     for (const group of tools??[]) {
       if (group?.type!=='namespace'||!Array.isArray(group.tools)) continue;
       for (const [app,provider] of providers) {
@@ -156,7 +158,14 @@ export function appCalls(registrations,lifetime) {
       try { args=JSON.parse(item.arguments); } catch { return; }
       if (!args||Array.isArray(args)||typeof args!=='object') return;
       spent.add(id);
-      pending.set(id,{key,args,listing,expires:performance.now()+130000});
+      // Reserve the identity, never dispatch it from output_item.done alone.
+      pending.set(id,{key,args,listing,confirmed:false});
+    },id=>{
+      const slot=pending.get(id);
+      if (!slot||controller.signal.aborted||slot.listing.controller.signal.aborted||transport?.aborted) return;
+      slot.confirmed=true;
+      slot.expires=performance.now()+130000;
+      slot.wake?.();
     },cancel):()=>{};
     return {push,cancel};
   }
@@ -168,20 +177,47 @@ export function appCalls(registrations,lifetime) {
     for (const [key,slot] of run.offered)
       if (slot.listing===listed) run.offered.delete(key);
     for (const [id,slot] of run.pending)
-      if (slot.listing===listed) run.pending.delete(id);
+      if (slot.listing===listed) {
+        run.pending.delete(id);
+        slot.wake?.();
+      }
   }
-  function take(app,packet,signal) {
+  // The guest starts tools/call at output_item.done. A slow final record must
+  // neither lose the request nor grant access before the full match. Wait only
+  // for the exact item of a live stream, with one claimant and a short limit.
+  async function take(app,packet,signal) {
     const {request,providerCall,listing,params}=packet;
     const key=providers.get(app)?.keys.get(params?.name);
-    const selected=run?.pending.get(providerCall);
+    const current=run, selected=current?.pending.get(providerCall);
     if (!selected||!key||key!==selected.key||listing!==selected.listing.id||
         !request||request.tool!==key||Object.keys(request).length!==2||
         typeof request.operation!=='string'||!/^op_[a-f0-9]{32}$/.test(request.operation)||
-        operations.has(request.operation)||performance.now()>=selected.expires||
+        operations.has(request.operation)||selected.wake||
         !same(selected.args,params.arguments===undefined?{}:params.arguments)) return;
-    const active=AbortSignal.any([signal,lifetime,run.controller.signal,selected.listing.controller.signal]);
+    const active=AbortSignal.any([signal,lifetime,current.controller.signal,selected.listing.controller.signal]);
     if (active.aborted) return;
-    run.pending.delete(providerCall);
+    if (!selected.confirmed) {
+      if (!current.transport||current.transport.aborted) return;
+      const waiting=AbortSignal.any([active,current.transport]);
+      const deadline=performance.now()+confirmationTimeout;
+      await new Promise(resolve=>{
+        const wake=()=>{
+          clearTimeout(timer);
+          waiting.removeEventListener('abort',wake);
+          resolve();
+        };
+        const timer=setTimeout(wake,confirmationTimeout);
+        selected.wake=wake;
+        waiting.addEventListener('abort',wake,{once:true});
+      });
+      if (performance.now()>=deadline||!selected.confirmed) {
+        current.pending.delete(providerCall);
+        return;
+      }
+    }
+    if (current!==run||active.aborted||current.pending.get(providerCall)!==selected||
+        performance.now()>=selected.expires||operations.has(request.operation)) return;
+    current.pending.delete(providerCall);
     operations.add(request.operation);
     return active;
   }

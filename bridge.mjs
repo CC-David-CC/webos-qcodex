@@ -122,7 +122,7 @@ export function webosCommand({selected=MODEL, route, files, run, valid, lifetime
       // is never an identity, billing or authorization input.
       if (!item.title) {
         model?.(item.thread,item.turn,item.selection);
-        selection=appCalls?.start(item.tools);
+        selection=appCalls?.start(item.tools,combined);
       }
       const hash = await digest(item.bytes);
       check();

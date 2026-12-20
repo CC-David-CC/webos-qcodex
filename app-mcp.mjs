@@ -177,8 +177,8 @@ function mcpCommand(app,server,calls,alive,lifetime) {
         if (packet?.method!=='tools/call'||!object(packet.params)||
             Object.keys(packet).some(k=>!['method','params','link','providerCall','listing','request'].includes(k))||
             Object.keys(packet.params).some(k=>!['name','arguments'].includes(k))) return 1;
-        active=calls.take(app,packet,active);
-        if (!active) return 1;
+        active=await calls.take(app,packet,active);
+        if (!active||active.aborted||!alive()) return 1;
         const request=Object.freeze({operation:packet.request.operation,tool:packet.request.tool});
         const answer=await server({method:packet.method,params:packet.params,link:packet.link,request},active);
         reply={...answer,request};
