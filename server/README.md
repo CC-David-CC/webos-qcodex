@@ -191,3 +191,12 @@ same browser dispatch as Files. The return is one text receipt. The signed
 relay has no image bytes, editor handles, browser storage credentials or
 permission to carry out the edit itself. Update the viewer and editor with
 the approved declaration before accepting new production work.
+
+## VectorCraft tool identity
+
+Preserve the `mcp__vectorcraft` namespace on `flip_copy`. PhotoCraft
+has the same short function name. Each complete declaration has its
+own signed entry and the relay checks the namespace, arguments and call
+identity. The browser carries out the drawing operations and checks
+the export with Files. Use the companion viewer and native editor
+revisions for this review. No image bytes belong in model requests.

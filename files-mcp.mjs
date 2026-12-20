@@ -179,6 +179,7 @@ export function fileAnswers(api,history,signal) {
     const part=last?.role==='user'&&last.type==='message'&&last.content?.length===1?last.content[0]:null;
     const text=objective?.output??(part?.type==='input_text'?part.text:null);
     const photo=photoOperands(text);
+    if(photo?.vector)return {...pick,vector:photo.vector};
     if(photo)return {...pick,photo:photo.photo??{}};
     const bound=audioOperands(text);
     return bound?{...pick,recording:bound.audio??{}}:pick;

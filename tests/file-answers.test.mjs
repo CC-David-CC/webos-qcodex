@@ -38,7 +38,11 @@ async function fixture(t,documents) {
   const api={
     catalog:()=>[{id:'files'}],
     state:()=>({documents}),
-    beginFileInput:()=>({offer:documents,async open(path,cancel,id,next,index){
+    beginFileInput:()=>({offer:documents,verify(cancel,id,next){
+      cancel.throwIfAborted();
+      assert.equal(id,thread);
+      assert.equal(next,turn);
+    },async open(path,cancel,id,next,index){
       cancel.throwIfAborted();
       log.push({path,id,next,index});
       return {status:'Ready'};
@@ -261,4 +265,40 @@ for(const restored of [false,true])for(const witnessed of [true,false]){
     assert.deepEqual(pick.limit.check(life.signal),witnessed?{audio:pick.recording}:undefined);
     assert.deepEqual(checks,[[thread,turn]]);
   });
+}
+
+for(const [ext,kind] of [['svg','vector'],['png','photo']]){
+  for(const mode of ['typed','goal','changed goal']){
+    test(kind+' copy binds the two literal paths to a fresh '+mode+' after an ordinary reply',async t=>{
+      const {thread,turn,append,answers,life}=await fixture(t);
+      const file='/workspace/Pictures/Flag.'+ext,output='Copy.'+ext;
+      const text='Flip '+file+' horizontally and save as '+output+'.';
+      answers.submitted();
+      let last=user(text),objective;
+      if(mode==='typed'){
+        await append(start(turn),context(turn),message(text,turn),complete(text,turn,thread));
+      }else{
+        const harness=(kind,content,turn_id)=>({...user(content),id:randomUUID(),
+          internal_chat_message_metadata_passthrough:{turn_id,content_item_kinds:[kind],
+            content_item_metadata:[{provenance:{type:'harness'}}]}});
+        const root={turn_id:turn,root_turn_id:turn};
+        const meta={internal_chat_message_metadata_passthrough:{turn_id:turn}};
+        last=harness('goal.internal_context','Current goal',turn);
+        objective={id:randomUUID(),output:text};
+        await append(['response_item',harness('user.goal',text,randomUUID())],
+          ['event_msg',{type:'thread_goal_updated',threadId:thread,goal:{threadId:thread,status:'active',objective:text}}],
+          ['event_msg',{type:'task_started',...root,turn_attribution:{...root,turn_trigger:'goal'}}],
+          context(turn),['response_item',{type:'function_call_output',namespace:'agent',name:'goal_objective',...objective,...meta}],
+          ['world_state',{}],['response_item',last],
+          ['response_item',{type:'function_call',namespace:'mcp__'+kind+'craft',name:'flip_copy',call_id:randomUUID(),...meta}],
+          ['token_usage_record',{turn_id:turn}]);
+        if(mode==='changed goal')objective.output=text.replace('Copy.','Other.');
+      }
+      const pick=answers.begin(last,thread,turn,objective);
+      if(mode!=='changed goal')assert.deepEqual(pick[kind],{file,output});
+      const expected=mode==='typed'?{[kind]:{file,output}}:mode==='goal'?{ordinary:true}:undefined;
+      assert.deepEqual(pick.limit.check(life.signal),expected);
+      assert.equal(pick.limit.check(life.signal),undefined);
+    });
+  }
 }

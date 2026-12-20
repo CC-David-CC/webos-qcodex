@@ -322,3 +322,20 @@ The operation cannot edit an existing project or follow another window.
 The browser review used Chromium with software rendering at desktop
 and emulated phone widths. The model and account storage were simulated.
 An actual ARM64 session, real billing and a physical phone still need checks.
+
+## VectorCraft horizontal SVG copies
+
+Ask QCodex to flip a simple drawing into a new file.
+
+> Flip /workspace/Pictures/Flag.svg horizontally and save as Copy.svg.
+
+Both an ordinary message and a new goal in this conversation can specify
+the source path and the destination name. The model selects
+`mcp__vectorcraft__flip_copy` and supplies both arguments. Browser checks
+bind the operation to the submitted pair. Name the original by full path
+and choose a different filename in the same folder.
+
+This tool supports simple drawings made of solid rectangles on an
+integer artboard. Use the editor directly for more complex work. A saved
+SVG copy and the editable VectorCraft project are separate. If the
+result is uncertain, check Files before trying again.

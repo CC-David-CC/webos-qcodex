@@ -446,6 +446,12 @@ class Protocol(unittest.TestCase):
             self.assertEqual(json.loads(decode(json.dumps(msg).encode(),msg['requestId'])),msg['body'])
         verify([group],[call,output])
         verify([],[call,output])
+        vector=dict(group,name='mcp__vectorcraft')
+        mirrored=dict(call,namespace=vector['name'],call_id='vector1',
+                      arguments='{"file":"/workspace/Pictures/Flag.svg","output":"Mirror.svg"}')
+        verify([vector,group],[call,output,mirrored,dict(output,call_id='vector1')])
+        with self.assertRaises(web.HTTPBadRequest):
+            verify([vector,group],[mirrored,output])
         for tools in [[flip],[dict(group,tools=[flip,flip])],[dict(group,name='mcp__files')],
                       [dict(group,tools=[dict(flip,name='save')])]]:
             with self.assertRaises(web.HTTPBadRequest):

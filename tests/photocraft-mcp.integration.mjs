@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {MODEL,webosCommand} from '../bridge.mjs';
 import {appMcp} from '../app-mcp.mjs';
 import {desktopShell} from '../desktop.mjs';
-import {photoMcp,photoOperands} from '../photocraft-mcp.mjs';
+import {photoMcp,vectorMcp,photoOperands} from '../photocraft-mcp.mjs';
 
 const conversion={file:'/workspace/Pictures/Team Board.png',output:'New Board.png'};
 const command='flip_copy',namespace='mcp__photocraft';
@@ -97,5 +97,28 @@ test('one authenticated horizontal flip, no command replay, no raw account error
   assert.doesNotMatch(JSON.stringify(uncertain),/private details/);
   assert.match(uncertain.result.content[0].text,/check files/i);
   assert.equal(calls.length,2);
+  lifetime.abort();
+});
+
+test('the two flip_copy tools require different file types and exact namespaces',async()=>{
+  const args={file:'/workspace/Pictures/Signal.svg',output:'Signal East.svg'};
+  const prompt='Flip '+args.file+' horizontally, then export a copy as "'+args.output+'". Keep the original unchanged.';
+  assert.deepEqual(photoOperands(prompt),{vector:args});
+  for(const text of ['In PhotoCraft, '+prompt,prompt.replace('East.svg','East.png'),
+    prompt.replace('horizontally','vertically'),prompt+' Then do it again.']){
+    assert.deepEqual(photoOperands(text),{});
+  }
+  const lifetime=new AbortController(),{signal}=lifetime;
+  const client={catalog:()=>['files','photocraft','vectorcraft'].map(id=>({id})),
+    flipPhoto:()=>assert.fail('Wrong editor'),flipVector:()=>assert.fail('Wrong identity')};
+  const [photo]=photoMcp(client),[vector]=vectorMcp(client);
+  const config=appMcp([photo,vector],()=>true,signal).config.join('\n');
+  assert.ok(config.includes('[mcp_servers.vectorcraft.tools.flip_copy]'));
+  assert.ok(config.includes('[mcp_servers.photocraft.tools.flip_copy]'));
+  for(const [to,other] of [[photo,vector],[vector,photo]]) {
+    const reply=await to.server({method:'tools/call',params:{name:'flip_copy',arguments:args},
+      request:{operation:'op_'+'a'.repeat(32),tool:'mcp__'+other.app+'__flip_copy'}},signal);
+    assert.equal(reply.result.isError,true);
+  }
   lifetime.abort();
 });
