@@ -289,7 +289,15 @@ To choose a chat from Bash, select **Open terminal** and run one of the followin
 
 The list uses titles, folders and dates. A new device fetches the full saved conversation only after you choose it. Type `/rename Garden project` in the conversation to choose a name yourself. Listing conversations, opening one and assigning your own name use no model credits.
 
-The account stores chat records separately from your Files drive. Running programs end with the terminal. Resuming a chat in a new terminal restores its messages. A goal never restarts automatically there. Check status with `/goal` and review your files before asking for more work.
+The account saves chat history separately from your Files drive. Wait for saving to finish before closing. Programs running in the terminal end when the terminal closes.
+
+### Continue a saved goal
+
+1. Open the saved chat in the same account. An unfinished active goal reopens paused. Completed goals stay complete. Opening the chat, pressing Enter on an empty prompt and checking `/goal` do not start work.
+2. Read `/goal` and review the files. The checkpoint includes the objective, status, budget, recorded usage and time. It cannot bring back running commands or unsaved changes in other apps.
+3. Type `/goal resume` to continue a paused goal. This can use credits. A normal question gets its own reply and leaves the goal paused. Use `/goal clear` to remove the current goal. Clearing keeps messages, including earlier mentions of the goal, in the chat.
+
+If another window changed the chat, copy any unsent text and reopen the saved chat before continuing. For older chats and interrupted saves with no confirmed goal checkpoint, review the messages and create a new goal if needed. The app never guesses an objective from the transcript.
 
 To remove a saved conversation, select **Manage saved chats** on the opening screen. Use **Delete** beside the correct title and choose **Delete permanently**. Removing a saved chat leaves documents, API request history and billing receipts in place. Finish work in other windows before deleting it.
 

@@ -1,3 +1,4 @@
+import {goalProfile} from './goal-profile.mjs';
 export const MODEL = 'qwen4-llm-49-gpu';
 export const profiles = new Map([
   [MODEL, 'Qwen4 · llm-49 · text and images'],
@@ -130,7 +131,7 @@ def launch(launcher, port, home, args):
     if not sys.argv[1:] and os.environ.get('WEBOS_QCODEX_WARM') == '1':
         argv.extend(['-c', 'tui.terminal_title=["activity","thread-title","project-name"]'])
     return argv
-guest['native_command'] = launch
+${goalProfile}
 try:
     sys.exit(main(sys.argv[1:]))
 except KeyboardInterrupt:

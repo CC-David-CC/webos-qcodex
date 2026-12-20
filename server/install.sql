@@ -12,4 +12,6 @@ GRANT SELECT, INSERT, DELETE ON webos_qcodex.thread TO :"runtime";
 GRANT UPDATE (native_name, name_version) ON webos_qcodex.thread TO :"runtime";
 GRANT SELECT, INSERT, UPDATE, DELETE ON webos_qcodex.rollout TO :"runtime";
 GRANT SELECT, INSERT ON webos_qcodex.record, webos_qcodex.billing_key TO :"runtime";
+GRANT SELECT, INSERT, UPDATE ON webos_qcodex.goal_revision TO :"runtime";
+GRANT SELECT, INSERT, UPDATE, DELETE ON webos_qcodex.goal TO :"runtime";
 COMMIT;

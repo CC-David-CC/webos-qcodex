@@ -4,7 +4,7 @@ const pathname = new RegExp('^/\\d{4}/\\d{2}/\\d{2}/rollout-\\d{4}-\\d{2}-\\d{2}
 
 // Names can contain spaces and punctuation. Keep them out of command arguments
 // and accept one short JSON string (or null for a cleared name) through EOF.
-async function readName(stdin, signal) {
+async function readValue(stdin, signal, max = 2048) {
   const reader = stdin.getReader();
   const decoder = new TextDecoder('utf-8', {fatal:true});
   const cancel = () => { reader.cancel().catch(()=>{}); };
@@ -16,13 +16,15 @@ async function readName(stdin, signal) {
       const {value,done} = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > 2048) throw new Error('Name too long');
+      if (size > max) throw new Error('Value too long');
       text += decoder.decode(value, {stream:true});
     }
     signal.throwIfAborted();
     text += decoder.decode();
     if (!text.endsWith('\n') || text.indexOf('\n') !== text.length - 1) throw new Error('Invalid name');
-    return JSON.parse(text);
+    const value = JSON.parse(text);
+    if (max > 2048 && text !== JSON.stringify(value)+'\n') throw new Error('Invalid goal envelope');
+    return value;
   } finally {
     signal.removeEventListener('abort', cancel);
     cancel();
@@ -87,9 +89,15 @@ export function resumeCommand({history,valid,initial,selected}) {
     const sink = stdout.getWriter();
     try {
       let data;
-      if (args.length === 2 && args[0] === 'name') {
+      if (args.length === 2 && args[0] === 'goal-open') {
         if (initial) return 1;
-        const name = await readName(stdin,signal);
+        data = await history.goalOpen(args[1],ok);
+      } else if (args.length === 2 && args[0] === 'goal-write') {
+        if (initial) return 1;
+        data = await history.goalWrite(args[1],await readValue(stdin,signal,65536),ok);
+      } else if (args.length === 2 && args[0] === 'name') {
+        if (initial) return 1;
+        const name = await readValue(stdin,signal);
         await history.setName(args[1], name, ok);
         data = {saved:args[1]};
       } else {

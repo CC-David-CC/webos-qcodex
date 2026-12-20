@@ -509,7 +509,7 @@ class Protocol(unittest.TestCase):
         use,run=enter(broker)
         for owner,sid in [('alpha','other-session'),('beta','session-one')]:
             other,_=enter(broker,owner,sid)
-            for op in ['history-list','stop','authorize','receipt','history-read','history-save','history-delete','history-name']:
+            for op in ['history-list','stop','authorize','receipt','history-read','history-save','history-delete','history-name','history-goal']:
                 with self.assertRaises(web.HTTPForbidden):
                     other(op,run=run)
         with self.assertRaises(web.HTTPBadRequest):
@@ -522,7 +522,7 @@ class Protocol(unittest.TestCase):
                 broker.dispatch(SimpleNamespace(kind=kind,deadline=deadline),{})
 
 
-    def test_naming_requires_this_run_to_open_or_create_the_thread(self):
+    def test_naming_and_goals_require_this_run_to_open_or_create_the_thread(self):
         broker=Qcodex(lambda *_:True,ORIGIN,None,secrets.token_bytes(32))
         use,run=enter(broker)
         events=[]
@@ -531,14 +531,15 @@ class Protocol(unittest.TestCase):
             return {'createdThread': op=='history-save' and data.get('path')=='new'}
         broker.history=SimpleNamespace(dispatch=dispatch)
         def name(path,allowed):
-            n=len(events)
-            if allowed:
-                use('history-name',run=run,path=path)
-                self.assertEqual(events[n:],[('history-name',path)])
-            else:
-                with self.assertRaises(web.HTTPForbidden):
-                    use('history-name',run=run,path=path)
-                self.assertEqual(len(events),n)
+            for operation in ('history-name','history-goal'):
+                n=len(events)
+                if allowed:
+                    use(operation,run=run,path=path)
+                    self.assertEqual(events[n:],[(operation,path)])
+                else:
+                    with self.assertRaises(web.HTTPForbidden):
+                        use(operation,run=run,path=path)
+                    self.assertEqual(len(events),n)
         use('history-list',run=run)
         name('first',False)
         use('history-read',run=run,path='first')
@@ -554,6 +555,27 @@ class Protocol(unittest.TestCase):
         name('new',False)
         _,run=enter(broker)
         name('second',False)
+
+    def test_legacy_append_pins_the_run_generation_and_cannot_adopt_a_goal(self):
+        broker=Qcodex(lambda *_:True,ORIGIN,None,secrets.token_bytes(32))
+        use,run=enter(broker)
+        generation=run_id()
+        def dispatch(owner,op,data):
+            if op=='history-read':
+                return {'nameVersion':generation}
+            self.assertEqual(op,'history-save')
+            self.assertEqual(data['nameVersion'],generation)
+            self.assertIsNone(data['goalVersion'])
+            return {'nameVersion':generation}
+        broker.history=SimpleNamespace(dispatch=dispatch)
+        fields=dict(run=run,path='old',expected='a'*64)
+        with self.assertRaises(web.HTTPConflict):
+            use('history-save',**fields)
+        use('history-read',**fields)
+        use('history-save',**fields)
+        other,second=enter(broker)
+        with self.assertRaises(web.HTTPConflict):
+            other('history-save',**(fields | {'run':second}))
 
 
 class Proxy(unittest.IsolatedAsyncioTestCase):

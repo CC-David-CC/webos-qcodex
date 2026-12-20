@@ -479,6 +479,7 @@ class Session:
     calls: dict = field(default_factory=dict,repr=False)
     history_lock: threading.Lock = field(default_factory=threading.Lock,repr=False)
     created: set[str] = field(default_factory=set,repr=False)
+    generations: dict[str,str] = field(default_factory=dict,repr=False)
     selected: str | None = field(default=None,repr=False)
     until: float = field(default_factory=lambda:time.monotonic()+IDLE)
     busy: bool = False
@@ -507,6 +508,8 @@ class Qcodex:
                 'webos_qcodex.thread': 'SELECT INSERT DELETE',
                 'webos_qcodex.rollout': 'SELECT INSERT UPDATE DELETE',
                 'webos_qcodex.record': 'SELECT INSERT',
+                'webos_qcodex.goal_revision': 'SELECT INSERT UPDATE',
+                'webos_qcodex.goal': 'SELECT INSERT UPDATE DELETE',
                 'webos_qcodex.billing_key': 'SELECT INSERT',
                 'webos_inference.api_key': 'SELECT INSERT UPDATE',
                 'webos_inference.request': 'SELECT',
@@ -596,22 +599,33 @@ class Qcodex:
                     or not self.active_session(session.owner,session.sid)):
                 raise web.HTTPForbidden()
             return result
-        if op in ('history-list','history-read','history-save','history-delete','history-name'):
+        if op in ('history-list','history-read','history-save','history-delete','history-name','history-goal'):
             try:
                 with session.history_lock:
                     if (session.stopped or self.closing or principal.deadline <= time.time()
                             or not self.active_session(session.owner,session.sid)):
                         raise web.HTTPForbidden()
                     path = data.get('path')
-                    if op == 'history-name' and (not isinstance(path,str) or
+                    if op in ('history-name','history-goal') and (not isinstance(path,str) or
                             path != session.selected and path not in session.created):
-                        raise web.HTTPForbidden(text='Open the conversation before naming it.')
+                        raise web.HTTPForbidden(text='Open the conversation before editing it.')
+                    # Already-open pre-upgrade clients do not send revisions
+                    # for appends. Bind them to the generation actually read
+                    # or created in this run. Never synthesize a goal version.
+                    if (op == 'history-save' and data.get('expected') is not None
+                            and 'nameVersion' not in data and 'goalVersion' not in data):
+                        if not isinstance(path,str) or path not in session.generations:
+                            raise web.HTTPConflict(text='Reopen the saved conversation.')
+                        data = dict(data,nameVersion=session.generations[path],goalVersion=None)
                     result = self.history.dispatch(session.owner,op,data)
+                    if op in ('history-read','history-save','history-name') and result.get('nameVersion'):
+                        session.generations[path] = result['nameVersion']
                     if op == 'history-read':
                         session.selected = path
                     elif op == 'history-save' and result.get('createdThread') is True:
                         session.created.add(path)
                     elif op == 'history-delete':
+                        session.generations.pop(path,None)
                         session.created.discard(path)
                         if session.selected == path:
                             session.selected = None

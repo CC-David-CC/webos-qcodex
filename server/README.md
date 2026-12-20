@@ -28,6 +28,22 @@ The history schema keeps account threads, individual rollouts, and the ordered n
 
 A conversation name is separate from its rollout. The native CLI can request one paid structured answer to name a new chat. The user can also rename it for free. Rename and deletion require both the current content digest and the current name version. Reopening a chat restores its name locally without submitting a model request.
 
+## Saved goals and browser restarts
+
+Use `install.sql` for a new schema. To upgrade an existing chat store, back up the database and gateway configuration, then run this once as the migration owner before installing the matching relay. Supply the same database and runtime role as the existing gateway.
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -v runtime="$GATEWAY_INFERENCE_ROLE" -d "$DATABASE_NAME" -f upgrade-goals.sql
+```
+
+The migration creates two relations in one transaction. A rollout owns zero or one `goal_revision` rows and a revision owns zero or one `goal` rows. A missing revision means no checkpoint has been confirmed. A revision without a goal records a clear. Delete cascades from the owner-scoped rollout. The runtime role cannot delete revision rows directly. Keep these relations on rollback and keep a version-aware broker for existing clients. Use a fresh terminal after changing the gateway.
+
+The signed relay checks account, selected rollout, content digest, name generation and goal revision. `history-goal` also binds a mutation ID to the update for acknowledgement retries. A new typed goal event suspends the old snapshot until a matching checkpoint covers the appended prefix. Ordinary appends advance the covered prefix. Reopening an unconfirmed prefix restores history alone. A stale client must reload before changing the saved state. Never merge state from other rollouts by title, folder or a reused thread ID.
+
+The browser selects a single verified native row for the thread. The pinned guest creates its own SQLite schema. The profile checks both migrations, restores only that row, discards its local continuation deferrals and converts a running goal to paused on open. The profile never uploads a database, credentials, queued work or permissions. Numeric fields travel as canonical decimal strings to preserve signed 64-bit values. On quiet resume for paused, blocked and usage-limited goals the final CLI argument is an empty string. In 0.179 this suppresses the default Resume menu without submitting a prompt. Recheck this contract when changing the CLI.
+
+Run the JavaScript history tests and Python profile, broker and history-store tests against disposable PostgreSQL. Before release, exercise fresh browser processes with the actual guest. Verify no resume menu, no action on empty Enter or `/goal`, one explicit `/goal resume`, durable completion and clear, and no provider attempt from a stale window. Only test with synthetic data. Keep database backups, request payloads and transcripts outside the web root.
+
 ## Install on a split deployment
 
 1. Confirm that the existing public inference service owns model requests, recovery and settlement. Check that the signing gateway, both chat services and the model all use the intended API and database. Keep public inference on its existing listener.

@@ -1,4 +1,4 @@
-"""Offline Qcodex tests. PG_BIN must point to a PostgreSQL 18 bin directory.
+"""Offline Qcodex tests. PG_BIN must point to a PostgreSQL 16 or 18 bin directory.
 
 Run in a private scratch directory as a non-root user. Set PYTHONPATH to WebOS
 scripts. Never use an existing server. The temporary cluster has no TCP listener.
@@ -26,8 +26,8 @@ def private_store():
     binaries = Path(os.environ['PG_BIN']).resolve()
     env = {k: v for k, v in os.environ.items() if not k.startswith('PG')}
     version = subprocess.check_output([binaries / 'postgres', '-V'], env=env, text=True)
-    if 'PostgreSQL) 18.' not in version:
-        raise RuntimeError('These tests require PostgreSQL 18.')
+    if not any(f'PostgreSQL) {major}.' in version for major in (16, 18)):
+        raise RuntimeError('These tests require PostgreSQL 16 or 18.')
     with tempfile.TemporaryDirectory(prefix='qpg-', dir='.') as folder:
         root = Path(folder).resolve()
         data = root / 'data'
@@ -315,6 +315,8 @@ class History(unittest.TestCase):
             db.execute("GRANT UPDATE (native_name, name_version) ON webos_qcodex.thread TO history_fixture")
             db.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON webos_qcodex.rollout TO history_fixture")
             db.execute("GRANT SELECT, INSERT ON webos_qcodex.record TO history_fixture")
+            db.execute("GRANT SELECT, INSERT, UPDATE ON webos_qcodex.goal_revision TO history_fixture")
+            db.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON webos_qcodex.goal TO history_fixture")
 
         class RestrictedStore(Store):
             @contextmanager
