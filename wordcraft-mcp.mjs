@@ -44,7 +44,7 @@ function wordcraftServer(api,answers,tools) {
   }
   function stale() {
     issued=undefined;
-    return {link:null,result:refused('Check the linked WordCraft window with list_documents. Read the draft and reselect before editing. Do not repeat an unconfirmed action.')};
+    return {link:null,result:refused('Check the linked WordCraft window with list_documents. Then read the draft with get_text or inspect_document and reselect before editing. Do not repeat an unconfirmed action.')};
   }
   function opened(reply,path) {
     const g=current();
@@ -96,9 +96,20 @@ function wordcraftServer(api,answers,tools) {
     const saved=name==='save_document'&&!answer.isError;
     if(saved&&(answer.status!=='saved'||answer.savedPath!==(args.path?.slice(11)??g.path)))return stale();
     const now=current();
-    const same=now&&now.link===link&&now.window===g.window&&now.path===g.path;
-    if(!same&&!saved)return stale();
+    const sameWindow=now&&now.window===g.window&&now.path===g.path;
+    const same=sameWindow&&now.link===link;
     const reply={result:{isError:answer.isError,content:answer.content.map(part=>content(name,part))}};
+    if(answer.refreshed===true){
+      // Only Desktop can rotate this cursor after verifying the same editor
+      // and resource. Never accept a new window, a failed read or an edit.
+      if((name!=='get_text'&&name!=='inspect_document')||answer.isError||issued!==link||
+          !sameWindow||same||answer.link!==now.link)return stale();
+      reply.result.content.push({type:'text',text:'The draft changed before this read. Your cursor moved to the end. Select the text again before replacing or formatting it.'});
+      reply.result._meta={'ksu.codes/wordcraftRevisionChanged':true};
+      issued=now.link;
+      return {...reply,link:issued,retirePending:true};
+    }
+    if(!same&&!saved)return stale();
     // A confirmed Save As changes the resource. No permission follows it.
     if(saved&&(!same||answer.savedPath!==g.path)){
       issued=undefined;

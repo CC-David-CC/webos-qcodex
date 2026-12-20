@@ -73,8 +73,10 @@ async function fixture(t){
   async function select(name,args={},options={}){
     const id=randomUUID(),call_id='call_'+id,operation='op_'+id.replaceAll('-','');
     const item={type:'function_call',id:'fc_'+id,namespace:group,name,call_id,arguments:JSON.stringify(args)};
-    const events=[{type:'response.output_item.done',output_index:0,item},
-      {type:'response.completed',response:{status:'completed',output:[{...item,...options.final}]}}];
+    const output=[item,...options.siblings??[]];
+    const events=output.map((item,output_index)=>({type:'response.output_item.done',output_index,item}));
+    events.push({type:'response.completed',response:{status:'completed',
+      output:[{...item,...options.final},...output.slice(1)]}});
     response=new Response(events.map(e=>'event: '+e.type+'\ndata: '+JSON.stringify(e)+'\n\n').join(''),
       {status:options.status??200,headers:{'content-type':'text/event-stream'}});
     const message={v:1,thread,turn:randomUUID(),requestId:randomUUID(),
@@ -278,7 +280,7 @@ test('a link must have been issued here and match the current independent cursor
   };
   const stale=await h.call('type_text',{text:'Changed'});
   assert.ok(stale.isError);
-  assert.match(stale.content[0].text,/list_documents/);
+  assert.match(stale.content[0].text,/list_documents.*get_text or inspect_document/);
   assert.ok((await h.call('get_text')).isError);
   assert.equal(called,1);
   await h.call('list_documents');
@@ -348,4 +350,76 @@ test('interrupting a writer retires delivery once, preserving the editor without
   assert.equal(attempts,1);
   assert.equal(h.state.linked,original);
   assert.equal(h.opens.length,1);
+});
+
+for (const name of ['get_text','inspect_document']) {
+  test(name+' returns a verified new draft and retires queued actions on that response',async t=>{
+    const h=await fixture(t);
+    const {id}=JSON.parse((await h.call('open_document',{path})).content[0].text);
+    const old=h.state.linked.link;
+    const newer=id+'-'+randomUUID();
+    let count=0;
+    const original=h.api.wordcraft;
+    h.api.wordcraft=async(link,tool)=>{
+      assert.equal(link,old);
+      assert.equal(tool,name);
+      count++;
+      h.state.linked={...h.state.linked,link:newer};
+      return {...result('3 orders\nHuman note'),refreshed:true,link:newer};
+    };
+    const args={text:'stale'};
+    const sibling={type:'function_call',id:'fc_'+randomUUID(),namespace:group,name:'type_text',
+      call_id:'call_'+randomUUID(),arguments:JSON.stringify(args)};
+    const mixed={commands:[{command:'document.text'},{command:'text.insert',params:{text:'stale'}}]};
+    const batch={...sibling,id:'fc_'+randomUUID(),call_id:'call_'+randomUUID(),name:'batch',arguments:JSON.stringify(mixed)};
+    const read=await h.call(name,{doc:id},{siblings:[sibling,batch]});
+    assert.equal(read.isError,false);
+    assert.equal(count,1);
+    assert.equal(JSON.parse(read.content[0].text),'3 orders\nHuman note');
+    assert.equal(read._meta['ksu.codes/wordcraftRevisionChanged'],true);
+    assert.match(read.content[1].text,/select.*again/i);
+    assert.ok(!JSON.stringify(read).includes(newer));
+    h.api.wordcraft=original;
+    // stdio stores the new link when the first result arrives. It cannot
+    // make a second call planned in the old response a fresh instruction.
+    const queued=await h.invoke({method:'tools/call',listing:h.listed.listing,providerCall:sibling.call_id,
+      params:{name:'type_text',arguments:args},request:{operation:'op_'+randomUUID().replaceAll('-',''),
+        tool:group+'__type_text'},link:newer});
+    assert.equal(queued,null);
+    assert.equal(await h.invoke({method:'tools/call',listing:h.listed.listing,providerCall:batch.call_id,
+      params:{name:'batch',arguments:mixed},request:{operation:'op_'+randomUUID().replaceAll('-',''),
+        tool:group+'__batch'},link:newer}),null);
+    assert.equal(h.writes.length,0);
+    assert.equal((await h.call('select_text',{text:'3 orders',doc:id})).isError,false);
+    assert.equal(h.writes.at(-1).link,newer);
+    const write=await h.select('type_text',args);
+    assert.equal(write.link,newer);
+    assert.ok((await h.invoke({...write,link:old})).result.isError);
+    assert.equal(h.writes.length,1);
+  });
+}
+
+test('only a verified read refresh of the same linked WordCraft document can update its handle',async t=>{
+  const h=await fixture(t);
+  for(const mode of ['window','path','app','cursor','old','wrong','failure','stale','write','no-marker','missing']){
+    h.attach('Documents/Team.docx');
+    await h.call('list_documents');
+    const next='8-'+randomUUID();
+    h.api.wordcraft=async link=>{
+      const g=h.state.linked;
+      h.state.linked={...g,link:next};
+      if(mode==='window')h.state.linked.window='9';
+      if(mode==='path')h.state.linked.path='Documents/Other.docx';
+      if(mode==='app')h.state.linked.app='other';
+      if(mode==='cursor')h.state.linked.separateCursor=false;
+      if(mode==='old')h.state.linked.link=link;
+      if(mode==='missing')h.state.linked=null;
+      return {...result('never sent'),refreshed:mode!=='no-marker',link:mode==='wrong'?link:next,
+        isError:mode==='failure',...(mode==='stale'?{applied:false}:{})};
+    };
+    const answer=mode==='write'?await h.call('type_text',{text:'stale'}):await h.call('get_text');
+    assert.equal(answer.isError,true,mode);
+    assert.equal(answer._meta,undefined);
+    assert.doesNotMatch(JSON.stringify(answer),/never sent/);
+  }
 });

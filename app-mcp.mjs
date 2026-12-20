@@ -242,7 +242,11 @@ function mcpCommand(app,server,calls,alive,lifetime,answers) {
           ? {result:refused('Selection not confirmed. Ask for the full label or path and stop.')}
           : selection?.result ? selection
           : await server({method:packet.method,params:packet.params,link:packet.link,[completedRequest]:request},active,hold);
-        reply={...answer,request};
+        // A newly reviewed cursor must not reach another operation planned
+        // in the old response, even when stdio forwards its updated link.
+        const {retirePending,...output}=answer;
+        if(retirePending===true&&!active.aborted)calls.interrupt(app);
+        reply={...output,request};
       }
       const out=encoder.encode(JSON.stringify(reply)+'\n');
       if (out.length>5*1024*1024) return 1;
