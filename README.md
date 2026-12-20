@@ -40,7 +40,7 @@ You can type the next shell command while a listing scrolls. The shell runs it w
 
 `/workspace` is the top of your Files drive. Use `pwd` to see where you are, `ls` to list items and `cd` to change folders. Paths with spaces need quotes. Use `/tmp` for disposable work. Files outside the mounted drive and saved chat history disappear with the guest. Your computer's own drive and the WebOS server's files are outside this guest.
 
-**Bash is free to open.** The model is `qwen4-llm-49-gpu`. Model requests use the signed-in account's credits. One goal can require multiple requests. qcodex can also ask the model to name a new conversation. That request appears as **Chat title** in the CC breakdown. Reading a file in an assistant task can put its contents into a model request and a saved conversation. Keep secrets out of the terminal and prompts.
+**Bash is free to open.** Choose the starting model before opening the terminal. Use `/model` to inspect or change the active model and reasoning effort. Confirm a default with **Enter** to keep it across `/exit` and the next interactive launch in this terminal, even in another folder. Choose **s** for this session only when offered. Closing the terminal clears its defaults. Other terminals have their own choices. A one-shot `qcodex exec` uses the starting model and its default effort. Model requests use the signed-in account's credits. One goal can require multiple requests. qcodex can also ask the model to name a new conversation. That request appears as **Chat title** in the CC breakdown. Reading a file in an assistant task can put its contents into a model request and a saved conversation. Keep secrets out of the terminal and prompts.
 
 The assistant can run programs, read terminal output and use files. It can also find WebOS apps and link and edit a document automatically. It cannot see your screen. To copy a few words, drag across the terminal text, right-click the highlight and choose **Copy**. Ctrl+C still interrupts a terminal program.
 
@@ -130,7 +130,7 @@ webos undo LINK
 webos redo LINK
 ```
 
-Only the user closes the editor link. Esc and Ctrl+C go to the terminal. After closing the link with ×, choose **Allow requests** when you want to link another editor.
+Only you can close the link with **×**. Esc and Ctrl+C go to the terminal. To reconnect, open **Apps**, find the right document under **Open windows** and check its window number, workspace and access. Choose **Edit together** beside that document, or **Connect** for read-only access. Check the linked file above the terminal before continuing. Disconnecting the editor leaves the guest’s access to WebOS Files in place. Close the terminal to end that access.
 
 For WordCraft, use the new link when a response includes one. A `document-changed` result means the pending step made no edit. Read `current.text` or run `webos read NEW_LINK`, then plan a fresh step. Select a unique phrase again before replacing it. Old links cannot write.
 

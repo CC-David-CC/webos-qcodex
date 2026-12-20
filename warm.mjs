@@ -41,10 +41,10 @@ export function warmTerminal({signal,spawn,display,status,attach,detach}) {
     show('loading','Loading qcodex · Bash is available');
     let text='',head='',configured=false;
     const decode=startupOutput(()=>{configured=true;});
-    const deadline=new AbortController();
-    const active=AbortSignal.any([signal,deadline.signal]);
+    const startup=new AbortController();
+    const active=AbortSignal.any([signal,startup.signal]);
     // A missing startup signal must fail with a retry, never assume success.
-    const timer=setTimeout(()=>deadline.abort(),5*60_000);
+    const timer=setTimeout(()=>startup.abort(),5*60_000);
     instance.wait=new Promise(resolve=>instance.done=resolve);
     try {
       const pending=spawn(active);
@@ -76,6 +76,10 @@ export function warmTerminal({signal,spawn,display,status,attach,detach}) {
           return;
         }
         clearTimeout(timer);
+        instance.retire=()=>{
+          show('loaded','');
+          startup.abort();
+        };
         instance.connect=()=>{
           show('attached','');
           attach(arm);
@@ -95,7 +99,7 @@ export function warmTerminal({signal,spawn,display,status,attach,detach}) {
       const used=phase==='attached';
       current=null;
       if(used&&!signal.aborted)detach();
-      show(used?'loaded':'failed',used?'':'qcodex failed to start · Bash is available');
+      if(phase!=='loaded')show(used?'loaded':'failed',used?'':'qcodex failed to start · Bash is available');
       instance.done();
     }
   }
@@ -103,6 +107,7 @@ export function warmTerminal({signal,spawn,display,status,attach,detach}) {
     if(signal.aborted||cancel.aborted)return 75;
     if(phase==='loaded')return 76;
     if(phase!=='ready')return 75;
+    if(args[0]==='separate')current.retire();
     if(args[0]!=='interactive')return 76;
     const item=current;
     await item.connect();

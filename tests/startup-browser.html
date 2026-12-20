@@ -11,17 +11,24 @@ import {fixture} from '/tests/history-fixture.mjs';
 import {bin,installProfile,profiles,spawnWarm} from '/models.mjs';
 import {warmTerminal} from '/warm.mjs';
 
-const history=createHistory({...fixture(),valid:()=>true,run:'synthetic-startup'});
+const api=fixture();
+if(window.defaults==='resume')await api.seed(1);
+const history=createHistory({...api,valid:()=>true,run:'synthetic-startup'});
 const abort=new AbortController(),{signal}=abort;
 const workspace={
   getattr(path){
-    if(path==='/')return {type:'dir',mode:0o700};
+    if(['/','/Documents','/Documents/project1'].includes(path))return {type:'dir',mode:0o700};
     throw Object.assign(Error('ENOENT'),{code:'ENOENT'});
   },
-  readdir(){return [];},
+  readdir(path){
+    if(path==='/')return [{type:'dir',name:'Documents'}];
+    if(path==='/Documents')return [{type:'dir',name:'project1'}];
+    return [];
+  },
 };
 const [cols,rows]=window.startupSize.split('x').map(Number);
-const model=({68:'qwen4-llm-49-gpu',38:'nemochonk-llm-60-gpu',20:'qwen4-r730-gpu'})[cols];
+const model=({root:'qwen4-llm-49-gpu',folder:'qwen4-r730-gpu',resume:'nemochonk-llm-60-gpu'})[window.defaults]??
+  ({68:'qwen4-llm-49-gpu',38:'nemochonk-llm-60-gpu',20:'qwen4-r730-gpu'})[cols];
 const terminal=new Terminal({cols,rows,fontSize:13});
 terminal.open(document.querySelector('#screen'));
 terminal.focus();
@@ -39,7 +46,7 @@ async function until(check,label,timeout=35000){
     const b=terminal.buffer.active;
     const text=Array.from({length:terminal.rows},(_,i)=>b.getLine(b.baseY+i)?.translateToString(true)||'').join('\n');
     if(text.includes('disabled until startup completes'))throw Error('Premature Ready');
-    if(check(text))return;
+    if(check(text))return text;
     if(performance.now()-start>timeout)throw Error('Timed out at '+label);
     await new Promise(resolve=>setTimeout(resolve,12));
   }
@@ -63,7 +70,7 @@ try {
       webos_resume:resumeCommand({history,valid:()=>true}),webos_responses:async()=>{requests++;return 1;}},
   });
   await installProfile(vm,model,signal);
-  shell=pty=await vm.spawn('/bin/bash',desktopShell(id),options);
+  shell=pty=await vm.spawn('/bin/bash',desktopShell(id,model),options);
   terminal.onData(x=>{pty.write(x).catch(error=>{failed=error;});});
   shell.output.pipeTo(terminalOutput(()=>terminal,signal),{signal}).catch(error=>{if(!signal.aborted)failed=error;});
   void warm.start();
@@ -71,26 +78,31 @@ try {
   type('echo BASH-WORKS\r');
   await until(s=>s.includes('\nBASH-WORKS'),'Bash during startup');
   await until(()=>phase==='ready','ready',310000);
-  // The smallest supported PTY cannot show all three model names at once.
-  if(cols===20){terminal.resize(96,28);shell.resize(96,28);}
-  type('qcodex\r');
-  await until(prompt,'first prompt');
-  type('/model\r');
-  await until(picker,'immediate /model');
-  type('\x1b');
-  await until(s=>prompt(s)&&!picker(s),'close model picker');
-  type('/rename Offline check\r');
-  await until(()=>names.some(t=>t.includes('Offline check')),'rename');
-  if(uuid.test(screen)||names.some(t=>uuid.test(t)))throw Error('Private title reached xterm before exit');
-  const exitAt=screen.length;
-  type('/exit\r');
-  await until(bash,'return to Bash');
-  type('echo BASH-AGAIN\r');
-  await until(s=>s.includes('\nBASH-AGAIN'),'Bash after exit');
-  // /exit already prints a private resume command in the user's terminal.
-  // Only that plain line can contain a UUID. A title must never include one.
-  const exit=screen.slice(exitAt).replace(/\r\n  (?:\x1b\[36m)?codex resume [0-9a-f-]{36}(?:\x1b\[39m)?\r\n/,'');
-  if(uuid.test(exit)||names.some(t=>uuid.test(t)))throw Error('Private title reached xterm after exit');
+  if(window.defaults){
+    const {checkDefaults}=await import('/tests/defaults-browser.mjs');
+    await checkDefaults({scenario:window.defaults,api,type,until,prompt,picker,model});
+  }else{
+    // The smallest supported PTY cannot show all three model names at once.
+    if(cols===20){terminal.resize(96,28);shell.resize(96,28);}
+    type('qcodex\r');
+    await until(prompt,'first prompt');
+    type('/model\r');
+    await until(picker,'immediate /model');
+    type('\x1b');
+    await until(s=>prompt(s)&&!picker(s),'close model picker');
+    type('/rename Offline check\r');
+    await until(()=>names.some(t=>t.includes('Offline check')),'rename');
+    if(uuid.test(screen)||names.some(t=>uuid.test(t)))throw Error('Private title reached xterm before exit');
+    const exitAt=screen.length;
+    type('/exit\r');
+    await until(bash,'return to Bash');
+    type('echo BASH-AGAIN\r');
+    await until(s=>s.includes('\nBASH-AGAIN'),'Bash after exit');
+    // /exit already prints a private resume command in the user's terminal.
+    // Only that plain line can contain a UUID. A title must never include one.
+    const exit=screen.slice(exitAt).replace(/\r\n  (?:\x1b\[36m)?codex resume [0-9a-f-]{36}(?:\x1b\[39m)?\r\n/,'');
+    if(uuid.test(exit)||names.some(t=>uuid.test(t)))throw Error('Private title reached xterm after exit');
+  }
   window.result={done:true,ok:!requests&&starts===1&&phase==='loaded',requests,starts,model,cols,rows};
 }catch(error){
   window.result={done:true,ok:false,requests,error:String(error)};

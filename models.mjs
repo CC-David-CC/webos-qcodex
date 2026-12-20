@@ -16,7 +16,7 @@ export function spawnWarm(vm, options, signal) {
 export async function installProfile(vm, id, signal) {
   if (!profiles.has(id)) throw Error('Unknown model');
   const script = `#!/usr/bin/python3 -I
-import os, runpy, sys, types
+import json, os, runpy, sys, tomllib, types
 main = runpy.run_path('/usr/local/bin/qcodex')['main']
 guest = main.__globals__
 default = guest['MODEL']
@@ -35,9 +35,20 @@ def envelope(data, headers):
     return types.FunctionType(validate.__code__, env)(data, headers)
 guest['envelope'] = envelope
 original = guest['native_command']
-def launch(launcher, *args):
+def launch(launcher, port, home, args):
+    interactive = not args or guest['resume_options'](args)
+    try:
+        with (home / 'config.toml').open('rb') as f:
+            settings = tomllib.load(f)
+    except (OSError, ValueError):
+        sys.exit('Cannot read the qcodex settings in this terminal. Check config.toml.')
+    if settings.get('model') not in allowed:
+        sys.exit('Unsupported qcodex model in this terminal. Check config.toml.')
+    if interactive:
+        guest['MODEL'] = settings['model']
     resolve = launcher.resolved_models
     catalog = launcher.catalog_payload
+    chosen = {}
     def models(registry, **kwargs):
         base, = (m for m in resolve(registry, selected=default) if m['id'] == default)
         entries = []
@@ -52,11 +63,28 @@ def launch(launcher, *args):
                              thinking=dict(budget_range=None, modes={v:dict(parameters=dict(reasoning_effort=v),
                                  description='Max (NemoChonk)' if v=='xhigh' else 'Reasoning effort '+v)
                                  for v in ('low','high','xhigh')}))
+            if key == settings['model']:
+                chosen.update(model)
             entries.append(model)
         launcher.catalog_payload = lambda _: catalog(entries)
         return entries
     launcher.resolved_models = models
-    argv = original(launcher, *args)
+    argv = original(launcher, port, home, args)
+    levels = launcher.thinking.selectors(chosen)
+    effort = settings.get('model_reasoning_effort')
+    if effort is not None and not any(item['effort'] == effort for item in levels):
+        sys.exit('Unsupported qcodex reasoning effort for this model. Check config.toml.')
+    if interactive:
+        # The pinned launcher forces both defaults even after /model saves a
+        # new choice. Remove only that exact block, keeping provider, catalog,
+        # resume arguments and explicit exec command lines intact.
+        default_effort = launcher.thinking.encode(*launcher.thinking.effective(chosen))
+        expected = ['-c', 'model=' + json.dumps(chosen['id']), '-m', chosen['id'],
+                    '-c', 'model_reasoning_effort=' + json.dumps(default_effort)]
+        start = argv.index('-m') - 2 if '-m' in argv else -1
+        if start < 0 or argv[start:start+len(expected)] != expected:
+            sys.exit('Unexpected qcodex launcher settings. Reopen the terminal.')
+        del argv[start:start+len(expected)]
     # A fresh, unnamed session emits its thread ID only after configuration.
     # warm.mjs consumes this terminal title before forwarding screen output.
     if not sys.argv[1:] and os.environ.get('WEBOS_QCODEX_WARM') == '1':

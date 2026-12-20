@@ -167,3 +167,20 @@ test('only the warm process receives the marker option and startup signal',async
   assert.notEqual(shell.signal,startup);
   assert.deepEqual(shell.env,{PATH:'/bin'});
 });
+
+test('a separate interactive session retires an unused root PTY before a new default can be saved',async()=>{
+  const t=setup(),boot=t.term.start();
+  assert.equal(await t.launch('separate'),75);
+  t.input(start+title+idle);
+  await tick();
+  assert.equal(await t.launch('normal'),76);
+  assert.equal(t.events.at(-1),'ready');
+  assert.equal(t.closed(),0);
+  assert.equal(await t.launch('separate'),76);
+  await boot;
+  assert.equal(t.closed(),1);
+  assert.equal(t.events.at(-1),'loaded');
+  assert.equal(await t.launch(),76);
+  assert.equal(t.events.includes('failed'),false);
+  assert.deepEqual(t.output,[]);
+});

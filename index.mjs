@@ -419,10 +419,10 @@ export function mount(host) {
       });
       if (!valid() || closing) { vm.stop(); return; }
       await installProfile(vm,selected,signal);
-      shell=pty=await vm.spawn('/bin/bash',desktopShell(exitId),options());
+      shell=pty=await vm.spawn('/bin/bash',desktopShell(exitId,selected),options());
       guard();
       pty.resize(session.cols,session.rows);
-      state('ready','Bash is ready. WebOS Files are in /workspace.');
+      state('ready','Terminal ready. WebOS Files are in /workspace.');
       screen.dataset.qcodexReady = 'true';
       screen.terminal.focus();
       const output=terminalOutput(()=>valid()&&!closing&&renderer,turns.signal);

@@ -16,7 +16,12 @@ parser.add_argument('--disk', type=Path, required=True, help='qcodex EROFS disk 
 parser.add_argument('--resume', type=Path, help='Override resume.mjs for an isolated test')
 parser.add_argument('--composer', action='store_true', help='Type into the interactive CLI with the WebOS xterm')
 parser.add_argument('--startup', choices=['68x36', '38x24', '20x4'], help='Check first launch and immediate /model')
+parser.add_argument('--defaults', choices=['root', 'folder', 'resume'], help='Check /model across interactive launches')
 options = parser.parse_args()
+if options.defaults:
+    if options.startup:
+        parser.error('Choose a startup or model defaults check')
+    options.startup = '105x38'
 if options.composer and options.startup:
     parser.error('Choose one interactive check')
 here = Path(__file__).resolve().parent
@@ -49,6 +54,8 @@ if options.composer or options.startup:
                    '/xterm.mjs': xterm / 'lib/xterm.mjs', '/xterm.css': xterm / 'css/xterm.css'})
     if options.startup:
         assets.update({'/': here / 'startup-browser.html', '/models.mjs': app / 'models.mjs', '/warm.mjs': app / 'warm.mjs'})
+    if options.defaults:
+        assets['/tests/defaults-browser.mjs'] = here / 'defaults-browser.mjs'
 errors = []
 
 
@@ -87,11 +94,16 @@ with sync_playwright() as playwright:
     page.add_init_script('window.guestDisk = ' + json.dumps(disk))
     if options.startup:
         page.add_init_script('window.startupSize = ' + json.dumps(options.startup))
+    if options.defaults:
+        page.add_init_script('window.defaults = ' + json.dumps(options.defaults))
     page.on('pageerror', lambda err: (print('page error', str(err.stack)), errors.append(str(err))))
     page.on('console', lambda msg: print(msg.type, msg.text.strip()))
     try:
         page.goto(origin)
-        page.wait_for_function('window.result?.done', timeout=420000 if options.startup else 300000 if options.composer else 180000)
+        timeout = 300000 if options.composer else 180000
+        if options.startup:
+            timeout = 720000 if options.defaults else 420000
+        page.wait_for_function('window.result?.done', timeout=timeout)
         outcome = page.evaluate('result')
         print(outcome, errors)
         assert outcome['ok'] and not errors

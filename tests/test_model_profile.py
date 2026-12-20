@@ -1,0 +1,114 @@
+"""Exercise the generated profile and exact guest argument builder without a VM or a model call."""
+import json
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import tempfile
+import tomllib
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parent.parent
+QWEN = 'qwen4-llm-49-gpu'
+NEMO = 'nemochonk-llm-60-gpu'
+R730 = 'qwen4-r730-gpu'
+THREAD = '01234567-89ab-4cde-8123-456789abcdef'
+
+
+def profile(model):
+    source = """
+    import {installProfile} from './models.mjs';
+    import {desktopShell} from './desktop.mjs';
+    const model = process.argv[1];
+    await installProfile({exec:async (shell, args) => {
+      console.log(JSON.stringify([args.at(-1), desktopShell(undefined,model).at(-1)]));
+      return {exitCode:0};
+    }},model);
+    """
+    return json.loads(subprocess.check_output(['node', '--input-type=module', '-e', source, model], cwd=ROOT))
+
+
+class ModelProfile(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.initial = {m: profile(m) for m in (QWEN, NEMO, R730)}
+
+    def launch(self, model, settings=None, args=(), *, changed_launcher=False):
+        script, config = self.initial[model]
+        guest = runpy.run_path(str(ROOT / 'guest/qcodex'))['main'].__globals__
+        sent = []
+        # The signed launcher prepends provider settings and the model pair.
+        # All forwarded flags come from the actual guest native_command.
+        def command(binary, port, catalog, chosen, flags, timeout):
+            prefix = [binary, '-c', 'model_provider=webos', '-c', 'model_catalog_json=' + str(catalog)]
+            pair = ['-c', 'model=' + json.dumps(chosen), '-m', chosen]
+            return prefix + (pair if not changed_launcher else []) + flags
+
+        base = dict(id=QWEN, thinking_mode='none', thinking={'modes': dict(none={}, low={}, high={}, xhigh={})})
+        thinking = SimpleNamespace(
+            effective=lambda m: (m['thinking_mode'], None),
+            encode=lambda mode, budget: mode,
+            selectors=lambda m: [{'effort': e} for e in ['provider', *m['thinking']['modes']]],
+        )
+        launcher = SimpleNamespace(load_registry=lambda: {}, resolved_models=lambda *a, **k: [base],
+                                   catalog_payload=lambda entries: entries, codex_command=command,
+                                   thinking=thinking, TIMEOUT=900)
+        with tempfile.TemporaryDirectory() as root:
+            home = Path(root)
+            (home / 'config.toml').write_text(config if settings is None else settings)
+
+            def capture(native_command, forwarded):
+                sent.append(native_command(launcher, 1, home, forwarded))
+                return 0
+
+            guest['capture'] = capture
+            exec('def entry(args): return capture(native_command, args)', guest)
+            with patch.object(runpy, 'run_path', return_value={'main': guest['entry']}), \
+                    patch.object(sys, 'argv', ['qcodex', *args]), patch.dict(os.environ, WEBOS_QCODEX_WARM=''):
+                with self.assertRaises(SystemExit) as result:
+                    exec(script, {})
+        if result.exception.code != 0:
+            self.assertEqual(sent, [])
+            raise ValueError(result.exception.code)
+        argv, = sent
+        return argv, guest['MODEL']
+
+    def test_starting_model_is_local_and_picker_writes_win(self):
+        for model, (_, seed) in self.initial.items():
+            self.assertEqual(tomllib.loads(seed)['model'], model)
+            argv, active = self.launch(model)
+            self.assertEqual(active, model)
+            self.assertIn('model_provider=webos', argv)
+            self.assertIn('--no-daemon', argv)
+            self.assertIn('--yolo', argv)
+            self.assertNotIn('-m', argv)
+            self.assertFalse(any(arg.startswith(('model=', 'model_reasoning_effort=')) for arg in argv[1:]))
+        saved = f'model = "{NEMO}"\nmodel_reasoning_effort = "high"'
+        argv, active = self.launch(QWEN, saved, ('resume', THREAD))
+        self.assertEqual(active, NEMO)
+        self.assertEqual(argv[-2:], ['resume', THREAD])
+        self.assertNotIn('-m', argv)
+        self.assertEqual(self.launch(QWEN)[1], QWEN)
+
+    def test_invalid_settings_and_unexpected_launcher_stop_before_execution(self):
+        for bad in ('model = !!', 'model = "unknown"', '', f'model = "{NEMO}"\nmodel_reasoning_effort = "none"'):
+            for args in ((), ('resume', THREAD), ('exec', 'hello')):
+                with self.assertRaisesRegex(ValueError, 'config.toml'):
+                    self.launch(QWEN, bad, args)
+        with self.assertRaisesRegex(ValueError, 'Unexpected qcodex launcher'):
+            self.launch(R730, changed_launcher=True)
+
+    def test_exec_keeps_explicit_flags_and_literal_prompt(self):
+        prompt = '-m "literal" -c model_reasoning_effort="high"'
+        argv, model = self.launch(QWEN, f'model = "{NEMO}"', ('exec', prompt))
+        self.assertEqual(model, QWEN)
+        self.assertEqual(argv[argv.index('-m') + 1], QWEN)
+        self.assertIn('model_reasoning_effort="none"', argv)
+        self.assertEqual(argv[-5:], ['exec', '--skip-git-repo-check', '--ephemeral', '--', prompt])
+
+
+if __name__ == '__main__':
+    unittest.main()

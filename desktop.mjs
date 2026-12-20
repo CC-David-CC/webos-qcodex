@@ -19,12 +19,16 @@ const instructions = [
   'Report actual results. A draft is not a saved file. On Stop, cancellation, losing a link or an unconfirmed action stop and let the user decide. Closing the link leaves Bash and Files connected.',
 ].join(' ');
 
-export function desktopShell(exitId) {
+export function desktopShell(exitId, initialModel) {
   // Observe the foreground CLI returning to Bash. Never parse typed input.
   if (exitId !== undefined && !/^[0-9a-f-]{36}$/.test(exitId)) throw Error('Invalid shell marker');
   const rc='/opt/webos-qcodex-home/editor.bashrc';
   const gate='qcodex_gate_'+exitId?.replaceAll('-','');
-  const hook='qcodex() { local mode=normal rc; if (( $# == 0 )) && [[ $PWD == /workspace && -t 0 && -t 1 ]]; then mode=interactive; fi; '+
+  // An interactive launch elsewhere can change the VM defaults before
+  // the first root prompt. Do not return to a stale prepared session.
+  const hook='qcodex() { local mode=normal rc; '+
+    'if [[ -t 0 && -t 1 ]]; then if (( $# == 0 )) && [[ $PWD == /workspace ]]; then mode=interactive; '+
+    'elif (( $# == 0 )) || [[ $1 == resume ]]; then mode=separate; fi; fi; '+
     '/run/kw/bin/'+gate+' "$mode"; rc=$?; '+
     'if (( rc == 0 )); then /run/kw/bin/webos '+exitId+' >/dev/null; return; fi; '+
     'if (( rc != 76 )); then echo "qcodex is not ready. Check the loading bar and try again. Bash is available." >&2; return 75; fi; '+
@@ -40,6 +44,8 @@ export function desktopShell(exitId) {
     ] : ['exec /bin/bash --noprofile --norc -i']),
   ].join('\n'),'webos-start',[
     'developer_instructions = '+JSON.stringify(instructions),
+    // Seed only the disposable Bash home. The CLI owns future changes.
+    ...(initialModel===undefined?[]:['model = '+JSON.stringify(initialModel)]),
     // xterm explicitly marks pasted text. Treat fast individual keys as
     // typing so the CLI does not wait for a possible unmarked paste.
     '[tui]',
