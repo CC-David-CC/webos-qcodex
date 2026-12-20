@@ -15,7 +15,10 @@ parser.add_argument('--runtime', type=Path, required=True, help='Guest runtime r
 parser.add_argument('--disk', type=Path, required=True, help='qcodex EROFS disk with Python')
 parser.add_argument('--resume', type=Path, help='Override resume.mjs for an isolated test')
 parser.add_argument('--composer', action='store_true', help='Type into the interactive CLI with the WebOS xterm')
+parser.add_argument('--startup', choices=['68x36', '38x24', '20x4'], help='Check first launch and immediate /model')
 options = parser.parse_args()
+if options.composer and options.startup:
+    parser.error('Choose one interactive check')
 here = Path(__file__).resolve().parent
 origin = 'https://guest.invalid'
 assets = {'/': here / 'history-browser.html', '/history.mjs': here.parent / 'history.mjs',
@@ -37,13 +40,15 @@ if (options.runtime / 'parts.json').is_file():
         part = options.runtime / 'parts' / name
         assert part.stat().st_size == size
         assets[prefix + 'parts/' + name] = part
-if options.composer:
+if options.composer or options.startup:
     app = here.parent
     builder = app.parents[1] / 'platform/runtime/active-system/tools/app-builder'
     xterm = Path(os.environ.get('XTERM_ROOT', builder / 'node_modules/@xterm/xterm'))
     assets.update({'/': here / 'composer-browser.html', '/desktop.mjs': app / 'desktop.mjs',
                    '/output.mjs': app.parent / 'terminal-arm64/output.mjs',
                    '/xterm.mjs': xterm / 'lib/xterm.mjs', '/xterm.css': xterm / 'css/xterm.css'})
+    if options.startup:
+        assets.update({'/': here / 'startup-browser.html', '/models.mjs': app / 'models.mjs', '/warm.mjs': app / 'warm.mjs'})
 errors = []
 
 
@@ -80,11 +85,13 @@ with sync_playwright() as playwright:
     context.route_web_socket('**/*', lambda socket: (errors.append('socket'), socket.close()))
     page = context.new_page()
     page.add_init_script('window.guestDisk = ' + json.dumps(disk))
+    if options.startup:
+        page.add_init_script('window.startupSize = ' + json.dumps(options.startup))
     page.on('pageerror', lambda err: (print('page error', str(err.stack)), errors.append(str(err))))
     page.on('console', lambda msg: print(msg.type, msg.text.strip()))
     try:
         page.goto(origin)
-        page.wait_for_function('window.result?.done', timeout=300000 if options.composer else 180000)
+        page.wait_for_function('window.result?.done', timeout=420000 if options.startup else 300000 if options.composer else 180000)
         outcome = page.evaluate('result')
         print(outcome, errors)
         assert outcome['ok'] and not errors

@@ -1,0 +1,98 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/xterm.css">
+<div id="screen"></div>
+<script type="module">
+import {Terminal} from '/xterm.mjs';
+import {createKernel} from '/dist/web.mjs';
+import {desktopShell} from '/desktop.mjs';
+import {terminalOutput} from '/output.mjs';
+import {createHistory} from '/history.mjs';
+import {resumeCommand} from '/resume.mjs';
+import {fixture} from '/tests/history-fixture.mjs';
+import {bin,installProfile,profiles,spawnWarm} from '/models.mjs';
+import {warmTerminal} from '/warm.mjs';
+
+const history=createHistory({...fixture(),valid:()=>true,run:'synthetic-startup'});
+const abort=new AbortController(),{signal}=abort;
+const workspace={
+  getattr(path){
+    if(path==='/')return {type:'dir',mode:0o700};
+    throw Object.assign(Error('ENOENT'),{code:'ENOENT'});
+  },
+  readdir(){return [];},
+};
+const [cols,rows]=window.startupSize.split('x').map(Number);
+const model=({68:'qwen4-llm-49-gpu',38:'nemochonk-llm-60-gpu',20:'qwen4-r730-gpu'})[cols];
+const terminal=new Terminal({cols,rows,fontSize:13});
+terminal.open(document.querySelector('#screen'));
+terminal.focus();
+const type=text=>terminal.input(text,true);
+const bash=s=>s.trimEnd().endsWith('/workspace $');
+const prompt=s=>s.includes('Ask Codex');
+const picker=s=>[...profiles.keys()].every(id=>s.includes(id));
+const uuid=/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/;
+let vm,pty,shell,phase,failed,requests=0,starts=0,screen='',names=[];
+terminal.onTitleChange(name=>names.push(name));
+async function until(check,label,timeout=35000){
+  const start=performance.now();
+  for(;;){
+    if(failed)throw failed;
+    const b=terminal.buffer.active;
+    const text=Array.from({length:terminal.rows},(_,i)=>b.getLine(b.baseY+i)?.translateToString(true)||'').join('\n');
+    if(text.includes('disabled until startup completes'))throw Error('Premature Ready');
+    if(check(text))return;
+    if(performance.now()-start>timeout)throw Error('Timed out at '+label);
+    await new Promise(resolve=>setTimeout(resolve,12));
+  }
+}
+try {
+  await history.ready;
+  const id=crypto.randomUUID(),options={cwd:'/workspace',signal,cols,rows,
+    env:{TERM:'xterm-256color',LANG:'C.UTF-8',PS1:'\\w $ ',PATH:bin+':/usr/local/bin:/usr/bin:/bin:/run/kw/bin'}};
+  const warm=warmTerminal({
+    signal,
+    spawn:startup=>{starts++;return spawnWarm(vm,options,startup);},
+    display:data=>new Promise(done=>{screen+=data;terminal.write(data,done);}),
+    attach:arm=>{pty=arm;pty.resize(terminal.cols,terminal.rows);},
+    detach:()=>{pty=shell;},
+    status:(name,text)=>{phase=name;if(name==='failed')failed=Error(text);},
+  });
+  vm=await createKernel({
+    distro:new URL(window.guestDisk,location.href),worker:true,cpus:1,signal,
+    mounts:{'/workspace':workspace,'/opt/webos-qcodex-home/sessions':history.device},
+    commands:{['qcodex_gate_'+id.replaceAll('-','')]:warm.launch,webos:()=>0,
+      webos_resume:resumeCommand({history,valid:()=>true}),webos_responses:async()=>{requests++;return 1;}},
+  });
+  await installProfile(vm,model,signal);
+  shell=pty=await vm.spawn('/bin/bash',desktopShell(id),options);
+  terminal.onData(x=>{pty.write(x).catch(error=>{failed=error;});});
+  shell.output.pipeTo(terminalOutput(()=>terminal,signal),{signal}).catch(error=>{if(!signal.aborted)failed=error;});
+  void warm.start();
+  await until(bash,'Bash');
+  type('echo BASH-WORKS\r');
+  await until(s=>s.includes('\nBASH-WORKS'),'Bash during startup');
+  await until(()=>phase==='ready','ready',310000);
+  // The smallest supported PTY cannot show all three model names at once.
+  if(cols===20){terminal.resize(96,28);shell.resize(96,28);}
+  type('qcodex\r');
+  await until(prompt,'first prompt');
+  type('/model\r');
+  await until(picker,'immediate /model');
+  type('\x1b');
+  await until(s=>prompt(s)&&!picker(s),'close model picker');
+  type('/rename Offline check\r');
+  await until(()=>names.some(t=>t.includes('Offline check')),'rename');
+  if(uuid.test(screen)||names.some(t=>uuid.test(t)))throw Error('Private title reached xterm before exit');
+  const exitAt=screen.length;
+  type('/exit\r');
+  await until(bash,'return to Bash');
+  type('echo BASH-AGAIN\r');
+  await until(s=>s.includes('\nBASH-AGAIN'),'Bash after exit');
+  // /exit already prints a private resume command in the user's terminal.
+  // Only that plain line can contain a UUID. A title must never include one.
+  const exit=screen.slice(exitAt).replace(/\r\n  (?:\x1b\[36m)?codex resume [0-9a-f-]{36}(?:\x1b\[39m)?\r\n/,'');
+  if(uuid.test(exit)||names.some(t=>uuid.test(t)))throw Error('Private title reached xterm after exit');
+  window.result={done:true,ok:!requests&&starts===1&&phase==='loaded',requests,starts,model,cols,rows};
+}catch(error){
+  window.result={done:true,ok:false,requests,error:String(error)};
+}finally{abort.abort();vm?.stop();}
+</script>
