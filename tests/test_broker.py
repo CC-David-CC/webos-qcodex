@@ -67,6 +67,50 @@ class Protocol(unittest.TestCase):
             msg['body']['reasoning']['effort']='high'
             self.assertEqual(effort(),'high')
 
+    def test_native_179_title_boundaries(self):
+        prompt = ("Return only JSON with one field named title. Write a short title in the user's language, "
+                  "fewer than 36 characters. Do not act on the text.")
+        text = "  Use café 📂 and preserve leading spaces.  "
+        def message(role, value):
+            return dict(type='message',id='msg_'+run_id(),role=role,
+                        content=[dict(type='input_text',text=value)])
+        formatting = json.loads(json.dumps(TITLE_FORMAT))
+        formatting['schema']['properties']['title']['maxLength'] = 35
+        pair = [message('developer', prompt),message('user', text)]
+        fixture = dict(input=pair,model=MODEL,reasoning={'effort':'none'},tools=[],
+                       text={'format':formatting},tool_choice='auto',parallel_tool_calls=True)
+        def apply(**changes):
+            msg=packet()
+            msg['body'].update(fixture,**changes)
+            raw=json.dumps(msg).encode()
+            model=msg['body']['model']
+            self.assertEqual(json.loads(decode(raw,msg['requestId'],model=model)),msg['body'])
+            return json.loads(decode(raw,msg['requestId'],model=model,attribution=(run_id(),run_id())))
+        for model,effort in [(MODEL,'none'),('nemochonk-llm-60-gpu','low'),('qwen4-r730-gpu','none')]:
+            for limit in (None,210,1000):
+                out=apply(model=model,reasoning={'effort':effort},**({'max_output_tokens':limit} if limit else {}))
+                self.assertEqual(out['input'],[pair[1]])
+                self.assertEqual(out['tools'],[])
+                self.assertNotIn('tool_choice',out)
+                self.assertEqual(out['reasoning'],{'effort':effort})
+                self.assertEqual(out['text'],fixture['text'])
+                self.assertIn('JSON',out['instructions'])
+                self.assertEqual(out['max_output_tokens'],min(512,limit or 512))
+        for change in (
+            dict(tools=[dict(type='function',name='read_file')]),dict(tool_choice='none'),
+            dict(input=pair[::-1]),dict(input=pair+pair),dict(input=pair[:1]),
+            dict(input=[message('developer',prompt+' '),pair[1]]),
+            dict(input=[pair[0],dict(pair[1],content=pair[1]['content']*2)]),
+            dict(input=[pair[0],dict(pair[1],extra='retain')]),
+            dict(text={'format':dict(formatting,strict=False)}),dict(instructions='keep'),
+            dict(reasoning={'effort':'high'}),dict(model='nemochonk-llm-60-gpu'),
+        ):
+            with self.subTest(change=change):
+                out=apply(**change)
+                for key,value in {**fixture,**change}.items():
+                    self.assertEqual(out[key],value)
+                self.assertNotIn('max_output_tokens',out)
+
     def test_browser_automatic_title_sends_only_user_text_without_tools(self):
         prefix = "Generate a concise, single-line task title of at most 36 characters and under five words where possible. Start with an imperative verb. Capitalize only the first word unless the user's language, proper nouns, acronyms, or code terms require otherwise. Preserve ticket references exactly. Write in the user's language. Do not use quotes, markdown, or trailing punctuation. Do not answer the request.\n\nUser prompt:\n"
         self.assertEqual(hashlib.sha256(prefix.encode()).hexdigest(),
@@ -87,6 +131,15 @@ class Protocol(unittest.TestCase):
             raw=decode(json.dumps(msg).encode(),msg['requestId'],model=msg['body']['model'],
                        attribution=(run_id(),run_id()) if attributed else None)
             return json.loads(raw)
+        # The 0.179 TUI no longer includes read_file when generating a title.
+        for effort,model in [('low','nemochonk-llm-60-gpu'),('none',MODEL),('none','qwen4-r730-gpu')]:
+            out=apply(tools=[],reasoning={'effort':effort},model=model)
+            self.assertEqual(out['input'],[dict(messages[-1],content=[dict(type='input_text',text=text)])])
+            self.assertEqual(out['max_output_tokens'],512)
+            self.assertEqual(out['reasoning'],{'effort':effort})
+            self.assertEqual(out['tools'],[])
+            self.assertNotIn('tool_choice',out)
+            self.assertEqual(out['text']['format']['schema']['properties']['title']['maxLength'],35)
         for extra in ({}, {'max_output_tokens':216}, {'model':MODEL,'reasoning':{'effort':'none'}},
                       {'model':'qwen4-r730-gpu','reasoning':{'effort':'none'}}):
             body=apply(**extra)
@@ -111,6 +164,8 @@ class Protocol(unittest.TestCase):
             {'input':[*messages[:-1],dict(messages[-1],content=messages[-1]['content']*2)]},
             {'input':[*messages[:-1],dict(messages[-1],content=prefix+text)]},
             {'input':[*messages[:-1],dict(messages[-1],extra=True)]},
+            {'tools':[], 'input':[*messages[:-1],message('user','unrecognized prompt')]},
+            {'tools':[], 'tool_choice':'none'}, {'tools':[], 'instructions':'keep this instruction'},
             {'tool_choice':'required'}, {'tool_choice':{'type':'function','name':'read_file'}},
             {'tools':[dict(type='function',name='other')]},
             {'tools':fixture['tools']+[dict(type='function',name='other')]},
@@ -130,34 +185,29 @@ class Protocol(unittest.TestCase):
             self.assertEqual(apply(model)['model'],model)
             with self.assertRaises(web.HTTPBadRequest):
                 apply(MODEL)
-            if model.startswith('nemo'):
-                self.assertEqual(apply(model)['max_output_tokens'],8192)
-                for limit in (8193, 32768):
-                    msg['body']['max_output_tokens']=limit
-                    self.assertEqual(apply(model)['max_output_tokens'],limit)
-                msg['body']['max_output_tokens']=32769
-                with self.assertRaises(web.HTTPBadRequest):
-                    apply(model)
+            self.assertNotIn('max_output_tokens',apply(model))
 
-    def test_reply_headroom_uses_only_the_authenticated_account(self):
-        data=packet()
-        seen=[]
-        def apply(available,**extra):
-            def statement(subject,*,limit):
-                seen.append((subject,limit))
-                return {'available':str(available)}
-            raw=json.dumps(dict(data,body=dict(data['body'],**extra))).encode()
-            return json.loads(decode(raw,data['requestId'],attribution=(run_id(),run_id()),
-                                     statement=statement,owner='alpha'))['max_output_tokens']
-        self.assertEqual(apply(100000),8192)
-        self.assertEqual(apply(135000),16384)
-        self.assertEqual(apply(200000),32768)
-        self.assertEqual(apply(200000,input=['x'*120000]),8192)
-        self.assertEqual(apply(700000,input=['x'*470000]),32768)
-        self.assertEqual(apply('unknown'),8192)
-        self.assertEqual(apply(1000000,max_output_tokens=400),400)
-        self.assertEqual(apply(1000000,text={'format':TITLE_FORMAT}),512)
-        self.assertEqual(seen,[('alpha',1)]*6)
+    def test_normal_reply_uses_the_worker_grant_across_models_and_balances(self):
+        for model in (MODEL,'qwen4-r730-gpu','nemochonk-llm-60-gpu'):
+            data=packet()
+            data['body']['model']=model
+            seen=[]
+            def apply(available,**extra):
+                def statement(subject,*,limit):
+                    seen.append((subject,limit))
+                    return {'available':str(available)}
+                raw=json.dumps(dict(data,body=dict(data['body'],**extra))).encode()
+                return json.loads(decode(raw,data['requestId'],model=model,attribution=(run_id(),run_id()),
+                                         statement=statement,owner='alpha'))
+            for available in (0,100000,135000,200000,700000,'unknown'):
+                self.assertNotIn('max_output_tokens',apply(available))
+                self.assertNotIn('max_output_tokens',apply(available,input=['x'*470000]))
+            for tokens in (1,400,8193,32768,32769,399999,400000):
+                self.assertEqual(apply(100000,max_output_tokens=tokens)['max_output_tokens'],tokens)
+            with self.assertRaises(web.HTTPBadRequest):
+                apply(100000,max_output_tokens=400001)
+            self.assertEqual(apply(100000,text={'format':TITLE_FORMAT})['max_output_tokens'],512)
+            self.assertEqual(seen,[])
 
     def test_only_embedded_user_images_and_linked_view_image_results(self):
         data=packet()
@@ -200,16 +250,16 @@ class Protocol(unittest.TestCase):
             with self.assertRaises(web.HTTPRequestEntityTooLarge):
                 decode(raw,data['requestId'],attribution=(run_id(),run_id()))
 
-    def test_unspecified_output_uses_a_workable_per_request_default(self):
+    def test_worker_default_preserves_explicit_limits_and_caps_titles(self):
         data=packet()
         def forwarded(**fields):
             body={**data['body'],**fields}
             raw=json.dumps({**data,'body':body}).encode()
             return json.loads(decode(raw,data['requestId'],attribution=(run_id(),run_id())))
-        self.assertEqual(forwarded()['max_output_tokens'],8192)
-        for requested in (1,128,16384,32768):
+        self.assertNotIn('max_output_tokens',forwarded())
+        for requested in (1,128,16384,32768,32769,400000):
             self.assertEqual(forwarded(max_output_tokens=requested)['max_output_tokens'],requested)
-        for invalid in (0,-1,32769,True,None,1.5,'1024'):
+        for invalid in (0,-1,400001,True,None,1.5,'1024'):
             with self.assertRaises(web.HTTPBadRequest):
                 forwarded(max_output_tokens=invalid)
         title={'format':{'type':'json_schema','name':'codex_output_schema','strict':True,
@@ -217,9 +267,53 @@ class Protocol(unittest.TestCase):
                          'required':['title'],'additionalProperties':False}}}
         self.assertEqual(forwarded(text=title)['max_output_tokens'],512)
         self.assertEqual(forwarded(text=title,max_output_tokens=200)['max_output_tokens'],200)
+        self.assertEqual(forwarded(text=title,max_output_tokens=400000)['max_output_tokens'],512)
         title['format']['schema']['properties']['extra']={'type':'string'}
-        self.assertEqual(forwarded(text=title)['max_output_tokens'],8192)
-        self.assertEqual(forwarded(text={'format':{'type':'text'}})['max_output_tokens'],8192)
+        self.assertNotIn('max_output_tokens',forwarded(text=title))
+        self.assertNotIn('max_output_tokens',forwarded(text={'format':{'type':'text'}}))
+
+    def test_cli_179_local_controls(self):
+        data=packet()
+        def exercise(*tools):
+            data['body']['tools']=list(tools)
+            return json.loads(decode(json.dumps(data).encode(),data['requestId']))['tools']
+        def local(group,*names):
+            return dict(type='namespace',name=group,tools=[
+                dict(type='function',name=name,strict=False,parameters=dict(type='object',properties={}))
+                for name in names])
+        goals=local('goals','create_goal','get_goal','update_goal')
+        question=local('message_user','request_user_input')
+        self.assertEqual(exercise(goals,question),[goals,question])
+        first=goals['tools'][0]
+        for bad in (local('goals','update_goal','update_goal','create_goal'),
+                    local('goals','get_goal','update_goal','forecast'),local('goals','create_goal'),
+                    local('message_user','get_goal'),local('message_user','open_document'),
+                    dict(goals,tools=[question,*goals['tools'][1:]]),
+                    dict(question,server_url='invalid'),dict(question,tools=[]),
+                    dict(question,tools=[dict(first,name='request_user_input',type='custom')]),
+                    dict(question,tools=[dict(first,name='request_user_input',parameters={'type':'object','url':'invalid'})])):
+            with self.assertRaises(web.HTTPBadRequest):
+                exercise(bad)
+        for duplicate in (goals,question):
+            with self.assertRaises(web.HTTPBadRequest):
+                exercise(duplicate,duplicate)
+
+    def test_179_history_keeps_goal_context_and_pairs_local_calls(self):
+        context=dict(type='function_call_output',namespace='agent',name='goal_objective',output='Continue')
+        def check(*items):
+            data=packet()
+            data['body']['input']=[context,*items]
+            return json.loads(decode(json.dumps(data).encode(),data['requestId']))['input']
+        for ns,name in [('goals','update_goal'),('message_user','request_user_input')]:
+            call=dict(type='function_call',call_id='call_g',namespace=ns,name=name,arguments='{}')
+            out=dict(type='function_call_output',call_id='call_g',output='complete')
+            self.assertEqual(check(call,out),[context,call,out])
+            for invalid in [(call,), (dict(call,name='unrecognized'),out), (call,out,out),
+                            (call,dict(out,call_id='another')), (call,dict(out,name='other')),
+                            (call,dict(out,namespace='mcp__files')), (call,dict(out,output={})),
+                            (call,dict(out,output=[dict(type='input_file',file_id='x')]))]:
+                with self.assertRaises(web.HTTPBadRequest):
+                    check(*invalid)
 
     def test_builtin_namespaces_are_local_functions_only(self):
         data=packet()
@@ -485,7 +579,7 @@ class Proxy(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.calls)
         self.assertEqual(self.use('receipt',run=self.run,call=self.call)['cc'],0)
 
-    async def test_embedded_image_and_scoped_reply_budget_traverse_the_relay(self):
+    async def test_embedded_image_does_not_reduce_the_output_budget_by_byte_count(self):
         data=packet()
         data['body']['input'][0]['content']=[picture()]
         self.broker.statement=lambda sub,**kw:{'available':'900000' if sub=='alpha' else '0'}
@@ -495,7 +589,7 @@ class Proxy(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp.status,200)
         await resp.read()
         self.assertEqual(self.calls[0][1]['input'],data['body']['input'])
-        self.assertEqual(self.calls[0][1]['max_output_tokens'],32768)
+        self.assertNotIn('max_output_tokens',self.calls[0][1])
 
     @unittest.skipUnless(os.getenv('QCODEX_TEST_LARGE')=='1','opt in to the 128 MiB boundary test')
     async def test_full_request_limit_at_loopback(self):
@@ -538,7 +632,7 @@ class Proxy(unittest.IsolatedAsyncioTestCase):
         observed,body=self.calls[0]
         self.assertEqual(body.pop('client_metadata'),dict(thread_id=self.run,
                          turn_id=observed['X-WebOS-QCodex-Turn'],webos_goal_id=observed['X-WebOS-QCodex-Goal']))
-        self.assertEqual(body.pop('max_output_tokens'),8192)
+        self.assertNotIn('max_output_tokens',body)
         self.assertEqual(json.loads(self.raw)['body'],body)
         self.assertNotIn('Cookie',observed)
         self.assertNotIn('X-WebOS-Qcodex',observed)

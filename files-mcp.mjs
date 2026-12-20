@@ -1,17 +1,30 @@
 import {appServer,refused,result} from './app-mcp.mjs';
 
+// The client checks this out-of-band signal on a live Files result. Never
+// use document contents or the assistant's words to decide goal progress.
+function awaitingChoice(api,outcome) {
+  const rows=outcome?.choices;
+  if(outcome?.status!=='Choose a document location'||!Array.isArray(rows)||rows.length<2||rows.length>8)return false;
+  const options=api.state?.()?.documents?.options;
+  return Array.isArray(options)&&options.length===rows.length&&rows.every(({path,folder},i)=>
+    typeof path==='string'&&path.startsWith('/workspace/')&&typeof folder==='string'&&
+    path===options[i]?.path&&folder===options[i]?.folder)&&new Set(rows.map(r=>r.path)).size===rows.length;
+}
+
 // The Files app owns the descriptor and search. Desktop owns the user choice,
 // exact account file and editor. No app token or raw inventory enters the VM.
-export function filesMcp(api,descriptor) {
+export function filesMcp(api,descriptor,answers) {
   if(!api?.openDocument||!api.catalog().some(entry=>entry.id==='files'))return [];
   if(descriptor.id!=='open_document')throw Error('Unexpected Files command');
   const tools=[{name:descriptor.id,description:descriptor.description,inputSchema:descriptor.parameters}];
   const server=appServer(tools,async(name,{file},link,signal)=>{
     if(link!=null||name!==descriptor.id)return {result:refused('Choose a saved document.')};
     try {
-      const outcome=await api.openDocument(file,signal);
+      const outcome=await (answers?.take(file,signal)??api.openDocument(file,signal));
       signal.throwIfAborted();
-      return {result:result(outcome)};
+      const reply=result(outcome);
+      if(awaitingChoice(api,outcome))reply._meta={'ksu.codes/awaitUserInput':'document-location-v1'};
+      return {result:reply};
     } catch(error) {
       signal.throwIfAborted();
       const known=[
@@ -37,4 +50,54 @@ export function documentReply(offer,last) {
   if(part?.type!=='input_text'||typeof part.text!=='string')return;
   const matches=offer.options.filter(option=>part.text===option.path||part.text===option.folder);
   if(matches.length===1)return {offer,index:offer.options.indexOf(matches[0])};
+}
+
+// Enter in this terminal is the only way to arm a reply. A title, a prior
+// message echoed by the CLI or a new model turn cannot choose a duplicate.
+// Recheck the fresh rollout append at dispatch, after the stream confirms
+// this specific Files call. Never pass a selection to other tools or Bash.
+export function fileAnswers(api,history,signal) {
+  let mark,claim,timer;
+  function reset() {
+    clearTimeout(timer);
+    mark=claim=undefined;
+  }
+  signal.addEventListener('abort',reset,{once:true});
+  function submitted() {
+    reset();
+    if(signal.aborted)return;
+    const ticket=api?.beginFileInput?.();
+    if(!ticket)return;
+    mark={ticket,after:history.submittedInput()};
+    timer=setTimeout(reset,120000);
+  }
+  function begin(last,thread,turn) {
+    const fresh=mark;
+    mark=claim=undefined;
+    const waiting=api?.state?.().documents;
+    if(!fresh)return waiting?{waiting}:undefined;
+    if(!thread||!turn||signal.aborted)return;
+    const {ticket,after}=fresh;
+    if(ticket.offer!==waiting||last?.type!=='message'||last.role!=='user'||
+       !Array.isArray(last.content)||last.content.length!==1)return;
+    const {type,text}=last.content[0]??{};
+    const id=last.id;
+    if(type!=='input_text'||typeof text!=='string'||!text||text.length>2059)return;
+    const pick=documentReply(waiting,last);
+    if(waiting?!pick:!text.startsWith('/workspace/'))return;
+    claim=(file,cancel)=>{
+      if(!after(thread,turn,text,id))return;
+      if(!pick&&text!==file)return;
+      return ticket.open(file,cancel,thread,turn,pick?.index);
+    };
+    if(waiting)return {waiting};
+  }
+  function take(file,cancel) {
+    const current=claim;
+    if(!current||signal.aborted)return;
+    reset();
+    cancel.throwIfAborted();
+    return current(file,cancel);
+  }
+  return {submitted,begin,take,reset};
 }

@@ -431,6 +431,58 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
     });
   }
 
+  // Record byte positions only. Hydrating an old chat, submitting a TUI
+  // command or receiving another model turn must never select a file.
+  function submittedInput() {
+    const epoch=generation, prior=new Map();
+    for(const r of records.values())if(visible(r.path))prior.set(r,r.size);
+    let used=false;
+    return (thread,turn,text,id)=>{
+      if(used||!active()||closing||epoch!==generation||!thread||!turn||!text||typeof id!=='string'||!id)return false;
+      used=true;
+      const matches=Array.from(records.values()).filter(r=>r.thread===thread&&visible(r.path));
+      if(matches.length!==1)return false;
+      const [r]=matches, from=prior.get(r)??(r.own?0:null);
+      if(!r.data||r.blocked||from==null||from>=r.complete||r.complete-from>1024*1024||
+         from>0&&r.data[from-1]!==10)return false;
+      let started=false,context=false,matched=false,confirmed=false;
+      try{
+        for(let at=from;at<r.complete;){
+          const lf=r.data.indexOf(10,at);
+          if(lf<0||lf>=r.complete)return false;
+          const {type,payload:item}=JSON.parse(decoder.decode(r.data.subarray(at,lf)));
+          at=lf+1;
+          if(type==='event_msg'&&item.type==='task_started'){
+            const attribution=item.turn_attribution;
+            if(started||item.turn_id!==turn||attribution?.turn_id!==turn||attribution.turn_trigger!=='user')return false;
+            started=true;
+          }else if(type==='turn_context'){
+            if(!started||context||item.turn_id!==turn)return false;
+            context=true;
+          }else if(type==='event_msg'&&['turn_aborted','task_complete'].includes(item.type))return false;
+          else if(context&&type==='response_item'&&item.type==='message'&&item.role==='user'){
+            const meta=item.internal_chat_message_metadata_passthrough;
+            if(matched||item.id!==id||meta?.turn_id!==turn||
+               meta.content_item_kinds?.length!==1||meta.content_item_kinds[0]!=='user.text'||
+               meta.content_item_metadata?.length!==1||meta.content_item_metadata[0]?.provenance?.type!=='user'||
+               !Array.isArray(item.content)||item.content.length!==1||
+               item.content[0]?.type!=='input_text'||item.content[0].text!==text)return false;
+            matched=true;
+          }else if(type==='event_msg'&&item.type==='item_completed'&&item.item?.type==='UserMessage'){
+            // The native event has its own ID. Match the completed user
+            // message by thread, turn and literal content instead.
+            const parts=item.item.content;
+            if(!matched||confirmed||item.thread_id!==thread||item.turn_id!==turn||
+               typeof item.item.id!=='string'||!item.item.id||item.item.id===id||
+               !Array.isArray(parts)||parts.length!==1||parts[0]?.type!=='text'||parts[0].text!==text)return false;
+            confirmed=true;
+          }
+        }
+      }catch {return false;}
+      return confirmed;
+    };
+  }
+
   function append(r, data) {
     if (r.blocked) throw r.blocked;
     if (!data.byteLength) return 0;
@@ -602,5 +654,5 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
     rename:denied, remove:denied,
     close:() => close().catch(() => {}),
   };
-  return {device, ready, list, select, prepare, resume, setName, unselect:() => select(null), flush, close};
+  return {device, ready, submittedInput, list, select, prepare, resume, setName, unselect:() => select(null), flush, close};
 }

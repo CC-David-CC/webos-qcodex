@@ -1,7 +1,8 @@
 import {descriptor as documentTool,documentQuery,findDocuments} from '../files/src/open-document.mjs';
-import {documentReply,filesMcp} from './files-mcp.mjs';
+import {fileAnswers,filesMcp} from './files-mcp.mjs';
 import {descriptor as forecast} from '../pohoda/lib/client/forecast-command.ts';
 import {appMcp} from './app-mcp.mjs';
+import {desktopMcp} from './desktop-mcp.mjs';
 import {weatherMcp} from './weather-mcp.mjs';
 import {warmTerminal} from './warm.mjs';
 import {mount as mountTerminal} from '../terminal/index.mjs';
@@ -410,8 +411,11 @@ export function mount(host) {
       if (!initial) await connect();
       guard();
       attach();
-      const submitted=initial ? resumeInput(screen.terminal.textarea,turns.signal,terminal.element) : ()=>true;
       if (!initial) history = createHistory({files:ctx.files,valid:owner,run,status:historyState});
+      const answers=fileAnswers(desktop,history,turns.signal);
+      const submitted=resumeInput(screen.terminal.textarea,turns.signal,terminal.element,()=>{
+        if (valid() && !closing && pty && input.state==='ready') answers.submitted();
+      });
       const base = new URL('assets/qcodex/' + disk.disk.sha256 + '/',document.baseURI);
       const [{createKernel},{createAccountHome}] = await Promise.all([
         import(new URL('dist/web.mjs',base).href),
@@ -424,9 +428,9 @@ export function mount(host) {
       const device = projectFs(home,{valid,signal,notifyError:() => {
         if (valid()) host.ui.feedback('Could not save a file. Check for changes in Files.');
       }});
-      const guest=appMcp([...weatherMcp(desktop,forecast),...filesMcp(desktop,documentTool)],()=>valid()&&!closing,turns.signal);
-      const command = webosCommand({selected,route,appCalls:guest.calls,files:ctx.files,run,valid:()=>submitted()&&valid()&&!closing,lifetime:turns.signal,model:desktop?.model,
-        choice:last=>documentReply(desktop?.state().documents,last),
+      const guest=appMcp([...weatherMcp(desktop,forecast),...filesMcp(desktop,documentTool,answers),...desktopMcp(desktop)],()=>valid()&&!closing,turns.signal);
+      const command = webosCommand({selected,route,appCalls:guest.calls,files:ctx.files,run,valid:()=>(!initial||submitted())&&valid()&&!closing,lifetime:turns.signal,model:desktop?.model,
+        choice:answers.begin,
         progress:message=>{ if (valid() && !closing) state('ready',message); },mark,bill:receipt});
       const exitId=crypto.randomUUID();
       const options=()=>({cols:session.cols,rows:session.rows,cwd:'/workspace',signal,
@@ -461,7 +465,7 @@ export function mount(host) {
         mounts:{'/workspace':device,'/opt/webos-qcodex-home/sessions':history.device},
         commands:{['qcodex_gate_'+exitId.replaceAll('-','')]:warm.launch,webos_responses:command,webos_resume:request=>picker(request),
           ...guest.commands,
-          ...(desktop?{webos:desktopCommand(desktop,valid,turns.signal,exitId,()=>{guest.calls.reset();desktop.leaveModel?.();})}:{})},
+          ...(desktop?{webos:desktopCommand(desktop,valid,turns.signal,exitId,()=>{guest.calls.reset();answers.reset();desktop.leaveModel?.();})}:{})},
       });
       if (!valid() || closing) { vm.stop(); return; }
       await installProfile(vm,selected,signal);

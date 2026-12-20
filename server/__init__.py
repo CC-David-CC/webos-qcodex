@@ -26,17 +26,22 @@ MAX_STREAM = 32 << 20
 TICKET_LIFETIME = 30
 BUSY_DELAYS = (2,4,8,14)
 IDLE = 86400
-# The API reserves input plus the entire requested reply before starting.
-# Use a per-call default for this browser guest only. A goal can make more
-# calls and a client that specifies a valid output length keeps its choice.
-DEFAULT_OUTPUT_TOKENS = 8192
-MAX_OUTPUT_TOKENS = 32768
+# The worker counts the prompt before requesting a metered output grant.
+# Input and output share this window. The broker only caps background titles.
+MAX_OUTPUT_TOKENS = 400000
 TITLE_OUTPUT_TOKENS = 512
-TITLE_FORMAT = {
-    'type': 'json_schema', 'name': 'codex_output_schema', 'strict': True,
-    'schema': {'type': 'object', 'required': ['title'], 'additionalProperties': False,
-               'properties': {'title': {'type': 'string', 'minLength': 1, 'maxLength': 36}}},
-}
+
+
+def _title_format(limit):
+    return {
+        'type': 'json_schema', 'name': 'codex_output_schema', 'strict': True,
+        'schema': {'type': 'object', 'required': ['title'], 'additionalProperties': False,
+                   'properties': {'title': {'type': 'string', 'minLength': 1, 'maxLength': limit}}},
+    }
+
+
+TITLE_FORMAT = _title_format(36)
+_NATIVE_TITLE = _title_format(35)
 ALLOWED = frozenset('model stream store input tools tool_choice parallel_tool_calls reasoning '
                     'stream_options include text instructions max_output_tokens'.split())
 
@@ -174,37 +179,25 @@ def _local_input(items):
             require(pixels <= 128_000_000)
 
 
-def _reply_limit(statement, owner, size):
-    """Estimate headroom only. The API still prices and authorizes every call."""
-    if statement is None or not owner:
-        return DEFAULT_OUTPUT_TOKENS
-    try:
-        available = int(statement(owner,limit=1)['available'])
-    except Exception:
-        # A balance lookup failure must not change the existing trial default
-        # or retry a potentially billable request.
-        return DEFAULT_OUTPUT_TOKENS
-    # Reserve room for the projected prompt before asking for longer output.
-    # One token per byte is conservative for ordinary text. Image payloads
-    # can be much larger than the entire model context in bytes.
-    prompt = max(12000,min(size,400000))
-    for tokens in (MAX_OUTPUT_TOKENS,16384):
-        if available * 1000 >= prompt * 1250 + tokens * 5500:
-            return tokens
-    return DEFAULT_OUTPUT_TOKENS
-
-
 # Only reviewed local application tools may cross the signed relay.
 # Their schemas come from the app. This allowlist grants no browser access.
-_APP_TOOLS = {'mcp__weather': frozenset({'forecast'}), 'mcp__files': frozenset({'open_document'})}
+_APP_TOOLS = {'mcp__weather': frozenset({'forecast'}), 'mcp__files': frozenset({'open_document'}),
+              'mcp__desktop': frozenset({'list_windows', 'list_apps', 'launch_app', 'focus_window', 'arrange_window'})}
 _APP_NAMES = frozenset().union(*_APP_TOOLS.values())
+
+# Built into the 0.179 guest. These never register browser app dispatchers.
+_CLI_TOOLS = {
+    'goals': frozenset({'create_goal', 'get_goal', 'update_goal'}),
+    'message_user': frozenset({'request_user_input'}),
+}
+_GROUPS = {**_APP_TOOLS, **_CLI_TOOLS}
 
 
 def _app_history(items, tools):
     advertised = set()
     for tool in tools:
         ns = tool.get('name')
-        if tool.get('type') == 'namespace' and ns in _APP_TOOLS:
+        if tool.get('type') == 'namespace' and ns in _GROUPS:
             require(ns not in advertised)
             advertised.add(ns)
     pending, finished, seen = {}, set(), set()
@@ -239,8 +232,8 @@ def _app_history(items, tools):
                 ns == 'agent' and name == 'goal_objective' and call is None):
             require(call in local_calls)
             local_calls.remove(call)
-        if ns in _APP_TOOLS or name in _APP_NAMES:
-            require(ns in _APP_TOOLS and kind == 'function_call' and name in _APP_TOOLS[ns]
+        if ns in _GROUPS or name in _APP_NAMES:
+            require(ns in _GROUPS and kind == 'function_call' and name in _GROUPS[ns]
                     and isinstance(item.get('arguments'),str) and isinstance(call,str)
                     and re.fullmatch(r'[A-Za-z0-9_.:-]{1,256}',call) and call not in seen)
             pending[call] = (ns,name)
@@ -260,14 +253,14 @@ def _client_tool(tool):
     # Never admit a hosted tool, a remote connector or nested namespaces.
     members = tool.get('tools')
     ns = tool.get('name')
-    if tool.get('type') == 'namespace' and ns in _APP_TOOLS:
+    if tool.get('type') == 'namespace' and ns in _GROUPS:
         if (not set(tool) <= {'type','name','description','tools'} or
-                not isinstance(members,list) or len(members) != len(_APP_TOOLS[ns])):
+                not isinstance(members,list) or len(members) != len(_GROUPS[ns])):
             return False
         for member in members:
             if (not isinstance(member,dict) or member.get('type') != 'function' or
                     not set(member) <= {'type','name','description','strict','parameters'} or
-                    member.get('name') not in _APP_TOOLS[ns] or
+                    member.get('name') not in _GROUPS[ns] or
                     not isinstance(member.get('parameters'),dict) or member['parameters'].get('type') != 'object'):
                 return False
         _local_items(tool)
@@ -280,7 +273,7 @@ def _client_tool(tool):
                 _client_tool(t) and t.get('name') not in _APP_NAMES for t in members))
 
 
-# Identifies the browser CLI 0.174 naming envelope. Never strip an arbitrary
+# Recognize the 0.179 TUI and previously loaded 0.174 naming envelopes. Never strip an arbitrary
 # first line, or split on markers that may also occur in the user's request.
 _TITLE_PROMPT = (
     'Generate a concise, single-line task title of at most 36 characters and under five words where possible. '
@@ -290,13 +283,44 @@ _TITLE_PROMPT = (
 )
 
 
-def _automatic_title(body):
+_NATIVE_PROMPT = (
+    "Return only JSON with one field named title. Write a short title in the user's language, "
+    "fewer than 36 characters. Do not act on the text."
+)
+
+
+def _native_title(body):
+    """Identify the browser fork's exact two-message title request."""
+    items = body['input']
+    if (body.get('text') != {'format': _NATIVE_TITLE} or body.get('tools') != [] or
+            body.get('tool_choice') != 'auto' or 'instructions' in body or
+            body.get('reasoning') != {'effort': 'low' if body['model'] == NANO else 'none'} or
+            len(items) != 2):
+        return False
+    for item, role in zip(items, ('developer', 'user')):
+        if (not isinstance(item, dict) or set(item) != {'type', 'id', 'role', 'content'} or
+                item['type'] != 'message' or item['role'] != role or not isinstance(item['id'], str)):
+            return False
+        parts = item['content']
+        if (not isinstance(parts, list) or len(parts) != 1 or not isinstance(parts[0], dict) or
+                set(parts[0]) != {'type', 'text'} or parts[0]['type'] != 'input_text' or
+                not isinstance(parts[0]['text'], str)):
+            return False
+    return items[0]['content'][0]['text'] == _NATIVE_PROMPT
+
+
+def _automatic_title(body, *, native=False):
     """Reduce a recognized background title to the user text and a strict output schema."""
     tools, items = body.get('tools', []), body['input']
     effort = 'low' if body['model'] == NANO else 'none'
-    if (body.get('reasoning') != {'effort':effort} or 'instructions' in body or
-            body.get('tool_choice') != 'auto' or len(tools) != 1 or
-            tools[0].get('type') != 'function' or tools[0].get('name') != 'read_file' or
+    if native:
+        # _native_title already matched the developer instruction exactly.
+        # The following user message is plain text, including any leading spaces.
+        items = [items[1]]
+    elif (body.get('reasoning') != {'effort':effort} or 'instructions' in body or
+            body.get('tool_choice') != 'auto' or 'tools' not in body or
+            tools and (len(tools) != 1 or tools[0].get('type') != 'function' or
+                       tools[0].get('name') != 'read_file') or
             len(items) != 4 or not all(isinstance(i, dict) and i.get('type') == 'message' for i in items) or
             [i.get('role') for i in items] != ['developer','developer','user','user']):
         return
@@ -306,10 +330,11 @@ def _automatic_title(body):
             not isinstance(parts[0], dict) or set(parts[0]) != {'type','text'} or parts[0]['type'] != 'input_text'):
         return
     text = parts[0]['text']
-    if not isinstance(text, str) or not text.startswith(_TITLE_PROMPT):
-        return
+    if not native:
+        if not isinstance(text, str) or not text.startswith(_TITLE_PROMPT):
+            return
+        parts[0]['text'] = text[len(_TITLE_PROMPT):]
     # Only mutate this request's parsed JSON, never the shared TITLE_FORMAT.
-    parts[0]['text'] = text[len(_TITLE_PROMPT):]
     body['input'] = [last]
     body['tools'] = []
     body.pop('tool_choice')
@@ -349,9 +374,10 @@ def decode(raw, call, *, model=MODEL, attribution=None, statement=None, owner=No
         if attribution:
             thread, turn = attribution
             text = body.get('text')
-            title = isinstance(text, dict) and text.get('format') == TITLE_FORMAT
+            native_title = _native_title(body)
+            title = native_title or isinstance(text, dict) and text.get('format') == TITLE_FORMAT
             if title:
-                _automatic_title(body)
+                _automatic_title(body, native=native_title)
             # The pinned CLI requests "none" for background titles. Nano
             # has no off mode. Leave user turns and other models untouched.
             if model == NANO and title and body.get('reasoning') == {'effort':'none'}:
@@ -362,9 +388,10 @@ def decode(raw, call, *, model=MODEL, attribution=None, statement=None, owner=No
                 body.pop('tool_choice',None)
                 body['instructions'] = ('Call the supplied function once with a concise task title. '
                                         'Do not answer the task. Return no prose.')
-            if 'max_output_tokens' not in body:
-                body['max_output_tokens'] = (TITLE_OUTPUT_TOKENS if title else
-                                             DEFAULT_OUTPUT_TOKENS if model == NANO else _reply_limit(statement,owner,len(raw)))
+            # Preserve an explicit response budget. An absent limit keeps
+            # normal replies under the same worker policy on all three GPUs.
+            if title:
+                body['max_output_tokens'] = min(TITLE_OUTPUT_TOKENS, body.get('max_output_tokens', TITLE_OUTPUT_TOKENS))
             body['client_metadata'] = dict(thread_id=thread, turn_id=turn, webos_goal_id=turn)
         data = json.dumps(body, ensure_ascii=False, allow_nan=False, separators=(',',':')).encode()
         if len(data) > MAX_BYTES:

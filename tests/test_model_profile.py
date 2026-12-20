@@ -44,6 +44,14 @@ class ModelProfile(unittest.TestCase):
         # The signed launcher prepends provider settings and the model pair.
         # All forwarded flags come from the actual guest native_command.
         def command(binary, port, catalog, chosen, flags, timeout):
+            entries=json.loads(Path(catalog).read_text())
+            self.assertEqual({entry['id'] for entry in entries},{QWEN,NEMO,R730})
+            for entry in entries:
+                self.assertEqual(entry['context_window'],400000)
+                self.assertEqual(entry['max_context_window'],400000)
+                self.assertEqual(entry['auto_compact_token_limit'],320000)
+                self.assertEqual(entry['max_output_tokens'],400000)
+            self.assertFalse(any('max_output_tokens=' in flag for flag in flags))
             prefix = [binary, '-c', 'model_provider=webos', '-c', 'model_catalog_json=' + str(catalog)]
             pair = ['-c', 'model=' + json.dumps(chosen), '-m', chosen]
             return prefix + (pair if not changed_launcher else []) + flags

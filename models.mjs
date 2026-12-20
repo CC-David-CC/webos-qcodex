@@ -92,12 +92,13 @@ def launch(launcher, port, home, args):
         base, = (m for m in resolve(registry, selected=default) if m['id'] == default)
         entries = []
         for key in allowed:
-            model = dict(base, id=key, label=key, input_modalities=['text','image'] if key==default else ['text'])
+            model = dict(base, id=key, label=key, input_modalities=['text','image'] if key==default else ['text'],
+                         context_window=400000, max_context_window=400000, auto_compact_token_limit=320000,
+                         max_output_tokens=400000)
             if key == 'qwen4-r730-gpu':
                 model['description'] = 'Tesla P4 · 3 slots · text only'
             if key == 'nemochonk-llm-60-gpu':
-                model.update(description='RTX PRO 6000 · 1 slot · text only', context_window=400000, max_context_window=400000,
-                             auto_compact_token_limit=320000, max_output_tokens=32768,
+                model.update(description='RTX PRO 6000 · 1 slot · text only',
                              thinking_mode='low', reasoning_budget=None,
                              thinking=dict(budget_range=None, modes={v:dict(parameters=dict(reasoning_effort=v),
                                  description='Max (NemoChonk)' if v=='xhigh' else 'Reasoning effort '+v)

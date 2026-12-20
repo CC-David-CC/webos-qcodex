@@ -55,3 +55,32 @@ test('window enumeration and service errors never reveal an unshared file or its
   assert.ok(reply.result.isError);
   assert.doesNotMatch(JSON.stringify(reply),/Office|Report|Private/);
 });
+
+test('only a live, distinct Files choice stops automatic goal continuation',async()=>{
+  const choices=offer.options.map(row=>({...row}));
+  const status='Choose a document location';
+  let shown=offer, answer={status,choices};
+  const api={catalog:()=>[{id:'files'}],state:()=>({documents:shown}),openDocument:async()=>answer};
+  const [{server}]=filesMcp(api,descriptor);
+  const signal=new AbortController().signal;
+  const invoke=async()=> (await server({method:'tools/call',params:{
+    name:'open_document',arguments:{file:'Report.docx'}}},signal)).result;
+  const yes=await invoke();
+  assert.deepEqual(yes._meta,{'ksu.codes/awaitUserInput':'document-location-v1'});
+  assert.equal(yes.isError,false);
+  assert.deepEqual(yes.content,[{type:'text',text:JSON.stringify(answer)}]);
+  for(const invalid of [null,{options:[]},{options:choices.toReversed()},{options:[choices[0],choices[0]]}]){
+    shown=invalid;
+    assert.equal((await invoke())._meta,undefined);
+  }
+  for(const rows of [[],[row],[row,row],Array.from({length:9},(_,i)=>({path:row.path+i,folder:'folder'+i})),
+                     [{path:'Report.docx',folder:'A'},row]]){
+    shown={options:rows};answer={status,choices:rows};
+    assert.equal((await invoke())._meta,undefined);
+  }
+  shown=offer;
+  for(const v of [{status:'Ready',choices},{status},{linked:true,app:'wordcraft'}, {status:'document-location-v1'}]){
+    answer=v;
+    assert.equal((await invoke())._meta,undefined);
+  }
+});

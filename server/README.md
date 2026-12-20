@@ -2,9 +2,9 @@
 
 ## Request size and available credit
 
-For omitted `max_output_tokens`, the signing service passes a read-only statement callback scoped to the signed-in subject. The qcodex relay selects 32,768 or 16,384 tokens with sufficient headroom. It falls back to 8,192 on smaller accounts and when no estimate is available. It uses 512 for the native 36-character title schema. An explicit valid length is preserved. Every call still goes through the normal API authorization, reservation and settlement checks.
+Ordinary model requests leave an omitted `max_output_tokens` unset on all three GPU routes. The worker fits the reply to the remaining shared 400,000-token context after tokenizing input. The service accepts explicit integer output ceilings from 1 through 400,000. The signed relay limits recognized automatic titles to 512 tokens, preserving any smaller explicit limit.
 
-The headroom estimate uses a conservative prompt allowance between 12,000 and 400,000 tokens, based on packet bytes. It currently allows 1,250 milliCC per input token and 5,500 per output token. Review the estimate when the tariff changes. Only the API sets prices and bills the user.
+The meter checks the actual input and current available credits before authorizing generation. It can reduce the output grant to what the account can fund. A reservation can temporarily affect concurrent requests. Settlement posts completed usage and releases unused credit. No gateway estimate from request bytes or balance is needed.
 
 For a busy GPU the signed-in relay can wait 2, 4, 8 and 14 seconds before additional admission attempts within a 40-second budget. It requires a 429 with the expected retry delay, a `tier_busy` code and a settled, zero-cost row matching the dedicated account key, request ID and retry key. It reuses the same body, identity and idempotency key. The CC panel shows the final result of this model request. Refused attempts remain separate zero-cost rows in the API ledger. Connection errors, interrupted streams and other failures are final. Public API admission is unchanged.
 
@@ -14,7 +14,7 @@ The header carries only the protocol, an index from 0 through 4095, a known item
 
 The guest, browser and server accept up to 128 MiB per encoded request. Validate both the incoming envelope and the attributed API body. The viewer and server limit streamed replies to 32 MiB each. Embedded PNG, JPEG, WebP and GIF images are allowed in user content and paired native `view_image` results. The gateway uses the shared image validator before requesting a key. The relay never downloads image URLs or accepts file IDs. The history limit remains 64 MiB per chat.
 
-Verify the deployed Responses adapter maps this field to `max_tokens`. A 32,768-token fallback can require a larger reserve than an entire new account grant before the model starts. Test an actual goal and title with a new signed-in account. Compare the request limits with the meter orders and the settled charges with the CC panel. A credit refusal must leave no hold, automatic retry or posted charge for that request. Keep the inference rates and worker configuration unchanged.
+Check both an omitted limit and an explicit limit through the deployed Responses adapter. Test an actual goal and title with a new signed-in account. Compare the request limits with the meter orders and the settled charges with the CC panel. A credit refusal must leave no hold, automatic retry or posted charge for that request. Keep the inference rates and worker configuration unchanged.
 
 WebOS owns login, request authorization, the user's Files and billing. Use this package with the matching WebOS parent and Desktop pins. The app has no public login form and no public command executor. Guest commands run in the browser.
 

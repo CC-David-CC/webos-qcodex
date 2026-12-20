@@ -43,20 +43,21 @@ export async function resumeDirectory({cwd},device) {
 
 // xterm answers terminal queries on its own. Only a real submission in this
 // terminal can authorize a restored conversation to start model traffic.
-export function resumeInput(textarea, signal, terminal) {
+export function resumeInput(textarea, signal, terminal, onSubmit) {
   let submitted=false;
+  function mark(){submitted=true;onSubmit?.();}
   function submit(event) {
     if (!event.isTrusted || event.isComposing || event.repeat || textarea.readOnly ||
         textarea.ownerDocument.activeElement!==textarea) return;
     if (event.type==='keydown' ? event.key==='Enter' || (event.ctrlKey && ['j','m'].includes(event.key))
-        : ['insertLineBreak','insertParagraph'].includes(event.inputType)) submitted=true;
+        : ['insertLineBreak','insertParagraph'].includes(event.inputType)) mark();
   }
   for (const name of ['keydown','beforeinput','input'])
     textarea.addEventListener(name,submit,{signal,capture:true});
   const enter=Array.from(terminal?.querySelectorAll('.terminal-touchkeys button')||[])
     .find(button=>button.textContent==='Enter');
   enter?.addEventListener('click',event=>{
-    if (event.isTrusted && !enter.disabled && !textarea.readOnly) submitted=true;
+    if (event.isTrusted && !enter.disabled && !textarea.readOnly) mark();
   },{signal,capture:true});
   return ()=>submitted;
 }

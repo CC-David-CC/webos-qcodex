@@ -44,7 +44,7 @@ You can type the next shell command while a listing scrolls. The shell runs it w
 
 The assistant can run programs, read terminal output and use files. It can also find WebOS apps and link and edit a document automatically. It cannot see your screen. To copy a few words, drag across the terminal text, right-click the highlight and choose **Copy**. Ctrl+C still interrupts a terminal program.
 
-The model can use a 400,000-token context. The client starts shortening older context around 320,000 tokens. Each reply has a separate limit. The service normally asks for room for 32,768 output tokens when your balance can cover it. Smaller budgets use 16,384 or 8,192. A chat title normally gets 512. A rejected request can cost 0 CC even if earlier steps used credits. Check the **CC** panel before trying again.
+On all three GPUs, the model normally decides when to finish. Your prompt, conversation history, tool results, reasoning and reply share a 400,000-token window. The client starts shortening older context around 320,000 tokens. Available credits can shorten a reply. While a request runs, the service may temporarily reserve most of your available CC. You pay for work completed, including work done before an interruption. Unused credit is released at settlement. A goal can make several requests. Automatic chat titles get at most 512 output tokens. Open **CC** to check the charges before retrying.
 
 ## Work beside a document
 

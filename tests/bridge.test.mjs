@@ -28,12 +28,12 @@ function pipes(raw, args=[]) {
 const stream = (data,id=randomUUID()) => new Response(data,{
   headers:{'Content-Type':'text/event-stream; charset=UTF-8','X-Request-ID':id},
 });
-function host({grant, reply, route}={}) {
+function host({grant, reply, route, model, choice}={}) {
   const controller = new AbortController();
   const run = randomUUID();
   const sent = [], permitted = [], messages = [], receipts = [], labels = [];
   let alive = true;
-  const invoke = webosCommand({run,route,lifetime:controller.signal,valid:()=>alive,
+  const invoke = webosCommand({run,route,model,choice,lifetime:controller.signal,valid:()=>alive,
     files:{request(op,data){
       permitted.push({op,...data});
       return grant ? grant() : {ticket:'a'.repeat(43)};
@@ -227,4 +227,33 @@ test('model picker uses the matching gateway session for each request',async()=>
   }
   assert.equal(h.sent.length,4);
   assert.equal(h.permitted.length,4);
+});
+
+test('0.179 title is charged separately without consuming a pending human Files reply',async()=>{
+  const prompt="Return only JSON with one field named title. Write a short title in the user's language, fewer than 36 characters. Do not act on the text.";
+  const message=(role,text)=>({type:'message',role,id:'msg_'+randomUUID(),content:[{type:'input_text',text}]});
+  for(const [model,effort] of [[MODEL,'none'],['nemochonk-llm-60-gpu','low'],['qwen4-r730-gpu','none']]){
+    const calls=[],choices=[];
+    const h=host({route:async()=>randomUUID(),model:(...args)=>calls.push(args),choice:(...args)=>choices.push(args)});
+    const title=packet({turn:randomUUID()});
+    Object.assign(title.body,{tools:[],tool_choice:'auto',model,reasoning:{effort},
+      input:[message('developer',prompt),message('user','/workspace/Report.docx')],
+      text:{format:{type:'json_schema',name:'codex_output_schema',strict:true,
+        schema:{type:'object',additionalProperties:false,required:['title'],
+          properties:{title:{type:'string',minLength:1,maxLength:35}}}}}});
+    assert.equal(await h.invoke(pipes(line(title))),0);
+    assert.deepEqual(h.labels,[[title.requestId,'Chat title']]);
+    assert.deepEqual(choices,[]);
+    assert.deepEqual(calls,[]);
+    for(const changes of [{input:[message('developer',prompt+'!'),title.body.input[1]]},
+      {tools:[{type:'function',name:'read_file'}]},{instructions:'keep'},{reasoning:{effort:'high'}}]){
+      const p=packet({body:{...title.body,...changes},turn:randomUUID()});
+      assert.equal(await h.invoke(pipes(line(p))),0);
+      assert.deepEqual(h.labels.at(-1),[p.requestId,'Model']);
+      assert.deepEqual(choices.at(-1),[p.body.input.at(-1),p.thread,p.turn]);
+      assert.equal(calls.at(-1)[1],p.turn);
+    }
+    assert.equal(h.receipts.length,5);
+    assert.equal(choices.length,4);
+  }
 });
