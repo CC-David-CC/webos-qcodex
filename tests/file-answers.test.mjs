@@ -176,6 +176,29 @@ test('direct target comparisons retain the entire place, filename and directory'
   }
 });
 
+test('PhotoCraft as editor does not replace an explicit project directory',()=>{
+  const name='Lake.pcraft';
+  assert.deepEqual(replyTarget('Open Lake.pcraft in PhotoCraft'),{name});
+  assert.deepEqual(replyTarget('Show me "Morning Light.PCRAFT" in PhotoCraft.'),{name:'Morning Light.PCRAFT'});
+  assert.deepEqual(replyTarget('Open Lake.pcraft from PhotoCraft'),{name,directory:'PhotoCraft'});
+  assert.deepEqual(replyTarget('Open Lake.pcraft in "PhotoCraft"'),{name,directory:'PhotoCraft'});
+  assert.deepEqual(replyTarget('Open Lake.pcraft in Pictures/PhotoCraft'),{name,directory:'Pictures/PhotoCraft'});
+  assert.deepEqual(replyTarget('Open Lake.docx in PhotoCraft'),{name:'Lake.docx',directory:'PhotoCraft'});
+  assert.deepEqual(replyTarget('Open Lake.pcraft or Copy.pcraft in PhotoCraft'),{});
+});
+
+test('a folder named PhotoCraft keeps its own one-use exact path among identical project names',async t=>{
+  const documents={options:['Pictures','PhotoCraft'].map(folder=>({folder,path:'/workspace/'+folder+'/Lake.pcraft'}))};
+  const {thread,turn,log,append,answers,invoke}=await fixture(t,documents);
+  const path=documents.options[1].path;
+  answers.submitted();
+  await append(start(turn),context(turn),message(path,turn),complete(path,turn,thread));
+  assert.equal(answers.begin(user(path),thread,turn).waiting,documents);
+  await invoke(path);
+  await invoke(path);
+  assert.deepEqual(log,[{path,id:thread,next:turn,index:1}]);
+});
+
 test('an expired reply, a different app or a retry cannot reuse a fresh literal', t=>{
   t.mock.timers.enable({apis:['setTimeout']});
   const controller=new AbortController(),calls=[];

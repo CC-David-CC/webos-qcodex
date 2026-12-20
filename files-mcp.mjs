@@ -131,6 +131,7 @@ export function replyTarget(text) {
     }
     if(end&&line===ask)return {};
     const clause=end.split(/, | and /iu)[0];
+    if(/\.pcraft$/iu.test(name)&&/^ in PhotoCraft$/iu.test(clause))return {name};
     if(!clause||/^ in (?:WordCraft|GridCraft|DeckCraft|PDFCraft|SolidCraft|CADCraft)$/iu.test(clause))return {name};
     const directory=/^ (?:in|from) (.+)$/iu.exec(clause)?.[1];
     return directory?{name,directory:quoted(directory)}:{};
