@@ -1,7 +1,7 @@
 import {warmTerminal} from './warm.mjs';
 import {mount as mountTerminal} from '../terminal/index.mjs';
 import {projectFs} from './project.mjs';
-import {MODEL, profiles, bin, installProfile} from './models.mjs';
+import {MODEL, profiles, bin, installProfile, spawnWarm} from './models.mjs';
 import {webosCommand} from './bridge.mjs';
 import {resumeCommand} from './resume.mjs';
 import {createHistory} from './history.mjs';
@@ -398,7 +398,7 @@ export function mount(host) {
         env:{TERM:'xterm-256color',LANG:'C.UTF-8',PS1:'\\w $ ',PATH:bin+':'+'/usr/local/bin:/usr/bin:/bin:/run/kw/bin'}});
       warm=warmTerminal({
         signal:turns.signal,
-        spawn:()=>vm.spawn(bin+'/qcodex',[],options()),
+        spawn:startup=>spawnWarm(vm,options(),startup),
         display:data=>new Promise(resolve=>renderer.write(data,resolve)),
         attach:arm=>{pty=arm;arm.resize(session.cols,session.rows);},
         detach:()=>{pty=shell;shell.resize(session.cols,session.rows);},

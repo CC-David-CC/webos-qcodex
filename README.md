@@ -6,7 +6,7 @@ Use the interactive qcodex CLI in a separate ARM64 Linux terminal in your browse
 
 1. Sign in to WebOS. Open **Apps**, then **Programming**, then **qcodex**.
 2. Read the access and cost notice. Choose **Open terminal** to open Bash. Starting qcodex can take a minute or more. WebOS downloads the Linux disk in compressed pieces as they are needed. The browser can keep them between visits and discard them to free space. For a small Linux shell without the assistant, use the original **Terminal (ARM64)**.
-3. Python and qcodex start in the background. You can use Bash immediately. Try `ls` or change folders. Run the last line when the qcodex indicator says **Ready**. An early command returns to Bash without queuing a launch. The first plain `qcodex` in `/workspace` uses the prepared terminal. Other folders and saved chats start in their own context and can take extra time.
+3. Python and qcodex start in the background. You can use Bash immediately. Try `ls` or change folders. Run the last line when the qcodex indicator says **Ready**. An early command returns to Bash without queuing a launch. The first plain `qcodex` in `/workspace` uses the prepared terminal. You can open the model picker with `/model` as soon as its prompt appears. If setup times out after five minutes, Bash stays open. Choose **Retry** to start again. Other folders and saved chats start in their own context and can take extra time.
 
 ```sh
 mkdir -p Documents/project1

@@ -9,10 +9,14 @@ export const profiles = new Map([
 // profile in private temporary storage before Bash and the warm PTY start.
 // The browser and gateway independently bind every request to the selection.
 export const bin = '/opt/webos-qcodex-home/bin';
+export function spawnWarm(vm, options, signal) {
+  return vm.spawn(bin+'/qcodex',[],{...options,signal,env:{...options.env,WEBOS_QCODEX_WARM:'1'}});
+}
+
 export async function installProfile(vm, id, signal) {
   if (!profiles.has(id)) throw Error('Unknown model');
   const script = `#!/usr/bin/python3 -I
-import runpy, sys, types
+import os, runpy, sys, types
 main = runpy.run_path('/usr/local/bin/qcodex')['main']
 guest = main.__globals__
 default = guest['MODEL']
@@ -52,7 +56,12 @@ def launch(launcher, *args):
         launcher.catalog_payload = lambda _: catalog(entries)
         return entries
     launcher.resolved_models = models
-    return original(launcher, *args)
+    argv = original(launcher, *args)
+    # A fresh, unnamed session emits its thread ID only after configuration.
+    # warm.mjs consumes this terminal title before forwarding screen output.
+    if not sys.argv[1:] and os.environ.get('WEBOS_QCODEX_WARM') == '1':
+        argv.extend(['-c', 'tui.terminal_title=["activity","thread-title","project-name"]'])
+    return argv
 guest['native_command'] = launch
 try:
     sys.exit(main(sys.argv[1:]))

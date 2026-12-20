@@ -1,5 +1,34 @@
 // Boot the actual interactive guest once, independently of the Bash PTY.
 // No prompts, commands, or model requests are sent to the warming guest.
+const idle='\x1b]7501;state=idle:app=codex\x1b\\';
+const threadId=/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/;
+
+// Only the hidden CLI uses the thread-title fallback. Its unconfigured title
+// is "workspace". A fresh thread adds its UUID when the same thread_id that
+// enables /model becomes available. Keep the ID out of xterm, including later
+// activity titles and new chats. Let named titles and other OSCs pass through.
+function startupOutput(configured) {
+  const decoder=new TextDecoder();
+  let pending='';
+  return bytes=>{
+    const data=pending+decoder.decode(bytes,{stream:true});
+    // OSC 0 can split anywhere, including the terminating ESC backslash.
+    // The CLI bounds each title part (48 for a thread, 32 for a project).
+    const end=data.search(/\x1b(?:\](?:0(?:;[^\x1b\x07]{0,256}\x1b?)?)?)?$/);
+    pending=end<0?'':data.slice(end);
+    return (end<0?data:data.slice(0,end)).replace(/\x1b\]0;([^\x1b\x07]*)(?:\x07|\x1b\\)/g,(raw,title)=>{
+      const id=threadId.exec(title);
+      if(!id)return raw;
+      if(id.index===0&&title.slice(id[0].length).startsWith(' | '))configured();
+      return '';
+    });
+  };
+}
+
+async function close(arm) {
+  try { await arm?.close?.(); } catch {}
+}
+
 export function warmTerminal({signal,spawn,display,status,attach,detach}) {
   let phase='loading',current;
   function show(next,text){
@@ -7,46 +36,62 @@ export function warmTerminal({signal,spawn,display,status,attach,detach}) {
     if(!signal.aborted)status(next,text);
   }
   async function start(){
-    if(current||signal.aborted)return;
+    if(current||signal.aborted||phase==='loaded')return;
     const instance=current={};
     show('loading','Loading qcodex · Bash is available');
-    let text='',head='',decoder=new TextDecoder();
-    const ready=new Promise(resolve=>instance.done=resolve);
-    instance.wait=ready;
+    let text='',head='',configured=false;
+    const decode=startupOutput(()=>{configured=true;});
+    const deadline=new AbortController();
+    const active=AbortSignal.any([signal,deadline.signal]);
+    // A missing startup signal must fail with a retry, never assume success.
+    const timer=setTimeout(()=>deadline.abort(),5*60_000);
+    instance.wait=new Promise(resolve=>instance.done=resolve);
     try {
-      const arm=instance.arm=await spawn();
-      if(signal.aborted)return;
-      for await(const bytes of arm.output){
-        if(signal.aborted)break;
-        if(phase==='attached'){
-          await display(new Uint8Array(bytes));
-          continue;
-        }
-        text+=decoder.decode(bytes,{stream:true});
+      const pending=spawn(active);
+      const cancelled=new Promise(resolve=>active.addEventListener('abort',()=>resolve(null),{once:true}));
+      const arm=instance.arm=await Promise.race([pending,cancelled]);
+      if(!arm){
+        // If the VM was slow to open, retire the old PTY even after a retry.
+        void pending.then(close,()=>{});
+        return;
+      }
+      active.throwIfAborted();
+      await arm.output.pipeTo(new WritableStream({write(bytes){
+        const data=decode(bytes);
+        if(phase==='attached')return data && display(data);
+        text+=data;
         if(text.length>256*1024)throw Error('Startup screen overflow');
-        if(phase==='ready')continue;
+        if(phase==='ready')return;
         if(!head&&text.includes('Loading native')){
           head='native';
           show('loading','Starting qcodex · Bash is available');
         }
-        // The pinned CLI emits this OSC on its first idle transition.
-        if(text.includes('\x1b]7501;state=idle:app=codex\x1b\\')){
-          instance.connect=()=>{
-            show('attached','');
-            attach(arm);
-            // The hidden PTY already timed out its initial terminal queries.
-            // Never replay queries into a live command line.
-            const begin=text.indexOf('\x1b[?2004h');
-            const frame=text.slice(Math.max(0,begin)).replace(/\x1b\[(?:6n|c|\?u|\??\d+\$p)|\x1b\]1[01];\?\x1b\\/g,'');
-            text='';
-            return display('\x1b[2J\x1b[H'+frame);
-          };
-          show('ready','Ready · Type qcodex or qcodex resume');
+        // The first idle transition can precede session configuration.
+        if(!text.includes(idle)||!text.includes('\x1b[?2004h'))return;
+        if(!configured){
+          if(head!=='configuring'){
+            head='configuring';
+            show('loading','Configuring qcodex · Bash is available');
+          }
+          return;
         }
-      }
+        clearTimeout(timer);
+        instance.connect=()=>{
+          show('attached','');
+          attach(arm);
+          // The hidden PTY already timed out its initial terminal queries.
+          // Never replay queries into a live command line.
+          const begin=text.indexOf('\x1b[?2004h');
+          const frame=text.slice(begin).replace(/\x1b\[(?:6n|c|\?u|\??\d+\$p)|\x1b\]1[01];\?\x1b\\/g,'');
+          text='';
+          return display('\x1b[2J\x1b[H'+frame);
+        };
+        show('ready','Ready · Type qcodex or qcodex resume');
+      }}),{signal:active});
     } catch {
-      if(!signal.aborted)instance.arm?.close?.();
+      void close(instance.arm);
     } finally {
+      clearTimeout(timer);
       const used=phase==='attached';
       current=null;
       if(used&&!signal.aborted)detach();
