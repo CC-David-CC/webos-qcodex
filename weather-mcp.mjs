@@ -49,7 +49,15 @@ export function weatherMcp(api,descriptor) {
       signal.throwIfAborted();
       if (value?.app!=='weather'||window!==undefined&&value.window!==String(window))
         throw Error('Wrong target');
-      return {result:result(placeClock(value))};
+      const reply=result(placeClock(value));
+      // Signal only a pending choice in this terminal. Identical labels
+      // from a later lookup, a dismissed offer or a forecast do not count.
+      const labels=value.choices;
+      if(!value.current&&Array.isArray(labels)&&labels.length>=2&&labels.length<=15&&
+         Object.isFrozen(labels)&&labels===api.state?.()?.choices?.labels&&
+         labels.every(label=>typeof label==='string'&&label.trim())&&new Set(labels).size===labels.length)
+        reply._meta={'ksu.codes/awaitUserInput':'weather-place-v1'};
+      return {result:reply};
     } catch (error) {
       // Surface only known Desktop messages. Never forward an internal error,
       // arbitrary text from a service, or a user's saved location list.

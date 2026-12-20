@@ -429,3 +429,25 @@ test('the signed bridge settles early dispatch only after a matching final event
     assert.equal(await h.invoke(h.packet()),null);
   }
 });
+
+test('only the current visible forecast choices signal a wait to a goal',async()=>{
+  const pair=['Portland, Maine, US','Portland, Oregon, US'];
+  async function run(labels,mode){
+    const choices=Object.freeze(labels);
+    const current={labels:mode==='replaced'?Object.freeze([...choices]):choices};
+    const api={catalog:()=>[{id:'weather'}],state:()=>({choices:mode==='dismissed'?null:current}),
+      weather:async()=>({app:'weather',window:'17',choices,...(mode==='forecast'?{current:{}}:{})})};
+    const [provider]=weatherMcp(api,weather);
+    const {result}=await provider.server({method:'tools/call',params:{name:'forecast',
+      arguments:{city:'Portland'}}},new AbortController().signal);
+    assert.equal(result.isError,false);
+    assert.ok(!result.content[0].text.includes('awaitUserInput'));
+    return result._meta;
+  }
+  const marker={'ksu.codes/awaitUserInput':'weather-place-v1'};
+  assert.deepEqual(await run(pair),marker);
+  assert.deepEqual(await run(Array.from({length:15},(_,i)=>'Place '+i)),marker);
+  for(const mode of ['replaced','dismissed','forecast'])assert.equal(await run(pair,mode),undefined);
+  for(const invalid of [[],['One'],['Same','Same'],['One',null],['One',''],Array.from({length:16},(_,i)=>'Town '+i)])
+    assert.equal(await run(invalid),undefined);
+});

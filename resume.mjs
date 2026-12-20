@@ -45,7 +45,9 @@ export async function resumeDirectory({cwd},device) {
 // terminal can authorize a restored conversation to start model traffic.
 export function resumeInput(textarea, signal, terminal, onSubmit) {
   let submitted=false;
-  function mark(){submitted=true;onSubmit?.();}
+  function mark(){
+    if(onSubmit?.()!==false)submitted=true;
+  }
   function submit(event) {
     if (!event.isTrusted || event.isComposing || event.repeat || textarea.readOnly ||
         textarea.ownerDocument.activeElement!==textarea) return;

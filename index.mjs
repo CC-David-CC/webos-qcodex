@@ -333,8 +333,11 @@ export function mount(host) {
     state('closed', (lost ? 'Some chat history could not be saved. ' : '')+message+' Reopen qcodex to start again.');
   }
   host.onDispose(stop);
+  function canSend(bytes) {
+    return valid() && !closing && !!pty && input.state==='ready' && warm.accepts(bytes);
+  }
   function send(bytes) {
-    if (!valid() || closing || !pty || input.state !== 'ready' || !warm.accepts(bytes)) return;
+    if (!canSend(bytes)) return;
     // Terminal shortcuts belong to the foreground program. They never disconnect the editor.
     void pty.write(bytes).catch(() => { if (valid()) state('ready','Input could not be sent. Check the terminal.'); });
   }
@@ -414,7 +417,8 @@ export function mount(host) {
       if (!initial) history = createHistory({files:ctx.files,valid:owner,run,status:historyState});
       const answers=fileAnswers(desktop,history,turns.signal);
       const submitted=resumeInput(screen.terminal.textarea,turns.signal,terminal.element,()=>{
-        if (valid() && !closing && pty && input.state==='ready') answers.submitted();
+        if (!canSend('\r')) return false;
+        answers.submitted();
       });
       const base = new URL('assets/qcodex/' + disk.disk.sha256 + '/',document.baseURI);
       const [{createKernel},{createAccountHome}] = await Promise.all([

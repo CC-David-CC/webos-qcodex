@@ -28,6 +28,7 @@ export function filesMcp(api,descriptor,answers) {
     } catch(error) {
       signal.throwIfAborted();
       const known=[
+        'The requested file does not match your selection. Reply with its full path.',
         'Specify the exact DOCX, XLSX, PDF or DXF filename or /workspace/ path.',
         'Choose the saved document in Files, then use Apps to connect its editor.',
         'No saved file matches that exact name or path.',
@@ -75,22 +76,31 @@ export function fileAnswers(api,history,signal) {
     const fresh=mark;
     mark=claim=undefined;
     const waiting=api?.state?.().documents;
-    if(!fresh)return waiting?{waiting}:undefined;
-    if(!thread||!turn||signal.aborted)return;
-    const {ticket,after}=fresh;
-    if(ticket.offer!==waiting||last?.type!=='message'||last.role!=='user'||
-       !Array.isArray(last.content)||last.content.length!==1)return;
-    const {type,text}=last.content[0]??{};
-    const id=last.id;
-    if(type!=='input_text'||typeof text!=='string'||!text||text.length>2059)return;
+    const part=last?.type==='message'&&last.role==='user'&&Array.isArray(last.content)&&
+      last.content.length===1?last.content[0]:null;
+    const text=part?.type==='input_text'&&typeof part.text==='string'?part.text:'';
     const pick=documentReply(waiting,last);
-    if(waiting?!pick:!text.startsWith('/workspace/'))return;
+    const explicit=!!pick||text.startsWith('/workspace/');
+    // Even an unverified literal can prevent a wrong open. Only verified
+    // input below may consume a selection or start a new search.
+    if(!fresh)return waiting||explicit?{waiting,selectionOnly:explicit}:undefined;
+    const {ticket,after}=fresh;
+    if(!thread||!turn||signal.aborted||ticket.offer!==waiting||!text||text.length>2059){
+      if(explicit||documentReply(ticket.offer,last))return {selectionOnly:true};
+      return;
+    }
+    if(!explicit&&!ticket.search)return;
+    const id=last.id;
     claim=(file,cancel)=>{
-      if(!after(thread,turn,text,id))return;
-      if(!pick&&text!==file)return;
+      // A declined reply must never fall back to a different unique file.
+      if(!after(thread,turn,text,id))
+        throw Error('The document or folder changed. Check the file in Files before continuing.');
+      if(!explicit)return ticket.search(file,cancel,thread,turn);
+      if(!pick&&text!==file)
+        throw Error('The requested file does not match your selection. Reply with its full path.');
       return ticket.open(file,cancel,thread,turn,pick?.index);
     };
-    if(waiting)return {waiting};
+    return {waiting,selectionOnly:explicit};
   }
   function take(file,cancel) {
     const current=claim;

@@ -115,3 +115,41 @@ for(const reason of ['no submit','old tail','wrong thread','wrong task','wrong c
     assert.deepEqual(log,[]);
   });
 }
+
+test('a standalone path cannot silently open a different unique file',async t=>{
+  const {thread,turn,log,append,answers,invoke}=await fixture(t);
+  answers.submitted();
+  await append(start(turn),context(turn),message(exact,turn),complete(exact,turn,thread));
+  const choice=answers.begin(user(exact),thread,turn);
+  const reply=await invoke('/workspace/One/Other.docx');
+  assert.equal(reply.isError,true);
+  assert.match(reply.content[0].text,/selection/);
+  assert.equal(choice.selectionOnly,true);
+  assert.deepEqual(log,[]);
+});
+
+test('a stale rollout cannot fall through to ordinary open',async t=>{
+  const {thread,turn,log,answers,invoke}=await fixture(t);
+  answers.submitted();
+  answers.begin(user(exact),thread,turn);
+  assert.equal((await invoke()).isError,true);
+  assert.deepEqual(log,[]);
+});
+
+test('a stale or dismissed choice can only narrow an open, never authorize another file',async t=>{
+  const {thread,turn,log,answers,invoke}=await fixture(t,offer);
+  assert.equal(answers.begin(user(exact),thread,turn).selectionOnly,true);
+  await invoke();
+  assert.deepEqual(log,[]);
+  const life=new AbortController();
+  t.after(()=>life.abort());
+  let documents=offer;
+  const control=fileAnswers({
+    beginFileInput:()=>({offer:documents}),
+    state:()=>({documents}),
+  },{submittedInput:()=>()=>assert.fail('stale ticket used')},life.signal);
+  control.submitted();
+  documents=undefined;
+  assert.equal(control.begin(user('Two'),thread,turn).selectionOnly,true);
+  assert.equal(control.take('Other.docx',life.signal),undefined);
+});
