@@ -286,3 +286,39 @@ test('a provisional match to another enabled tool cannot authorize either operat
   second.request.tool='mcp__weather__lookup';
   assert.equal(await h.invoke(second),null);
 });
+
+test('the model gets the selected place clock for readings and issues, not the browser clock', async () => {
+  async function forecast(timezone,time,issuedAt) {
+    const value={app:'weather',window:'7',place:'Test',timezone,
+      current:{time,temperatureC:-1},issuedAt,daily:[{date:'2026-12-21',minF:28}],stale:false};
+    const copy=structuredClone(value);
+    const api={catalog:()=>[{id:'weather'}],weather:async()=>value};
+    const [provider]=weatherMcp(api,weather);
+    const {result}=await provider.server({method:'tools/call',params:{name:'forecast',arguments:{city:'Test'}}},new AbortController().signal);
+    assert.equal(result.isError,false);
+    const out=JSON.parse(result.content[0].text);
+    assert.deepEqual(copy,value);
+    assert.equal(Date.parse(out.current.time),Date.parse(time));
+    if (issuedAt) assert.equal(Date.parse(out.issuedAt),Date.parse(issuedAt));
+    assert.deepEqual(out.daily,copy.daily);
+    assert.equal(out.current.temperatureC,-1);
+    return out;
+  }
+  const me=await forecast('America/New_York','2026-12-20T05:45:00+00:00','2026-12-20T04:34:00Z');
+  assert.equal(me.current.time,'2026-12-20T00:45:00-05:00');
+  assert.equal(me.issuedAt,'2026-12-19T23:34:00-05:00');
+  assert.match(me.current.localTime,/2026-12-20 00:45/);
+  const fall=await forecast('America/New_York','2026-11-01T06:30:00Z','2026-11-01T05:30:00Z');
+  assert.equal(fall.current.time,'2026-11-01T01:30:00-05:00');
+  assert.equal(fall.issuedAt,'2026-11-01T01:30:00-04:00');
+  const asia=await forecast('Asia/Kathmandu','2026-12-20T19:13:14.607Z');
+  assert.equal(asia.current.time,'2026-12-21T00:58:14.607+05:45');
+  assert.equal(asia.issuedAt,undefined);
+  const gmt=await forecast('UTC','2026-12-20T00:00:00Z');
+  assert.equal(gmt.current.time,'2026-12-20T00:00:00+00:00');
+  for(const zone of [undefined,'Wrong/Zone']){
+    const fallback=await forecast(zone,'2026-12-20T05:45:00Z');
+    assert.equal(fallback.current.time,'2026-12-20T05:45:00Z');
+    assert.equal(fallback.current.localTime,undefined);
+  }
+});

@@ -1,6 +1,35 @@
 import {desktopRequest} from './desktop.mjs';
 import {appServer,refused,result} from './app-mcp.mjs';
 
+// Express each instant using the selected place's offset at that instant.
+// The observation and the forecast issue can cross a date or a DST boundary.
+function placeClock(value) {
+  if (!value.current?.time||!value.timezone) return value;
+  try {
+    const clock=new Intl.DateTimeFormat('en-US',{
+      timeZone:value.timezone,timeZoneName:'longOffset',hourCycle:'h23',
+      year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',
+    });
+    const zoned=raw=>{
+      const instant=new Date(raw);
+      const fields=Object.fromEntries(clock.formatToParts(instant).map(({type,value})=>[type,value]));
+      const {year,month,day,hour,minute,second,timeZoneName}=fields;
+      const offset=timeZoneName==='GMT'?'+00:00':timeZoneName.slice(3);
+      const fraction=instant.getUTCMilliseconds()?instant.toISOString().slice(19,23):'';
+      const local=year+'-'+month+'-'+day+'T'+hour+':'+minute+':'+second+fraction+offset;
+      if (Date.parse(local)!==instant.getTime()) throw Error('Unknown local time');
+      return local;
+    };
+    const time=zoned(value.current.time);
+    const localTime=time.slice(0,16).replace('T',' ')+' '+value.timezone;
+    return {...value,current:{...value.current,time,localTime},
+      ...(value.issuedAt?{issuedAt:zoned(value.issuedAt)}:{})};
+  } catch {
+    // Keep the provider offset intact if time zone data is unavailable.
+    return value;
+  }
+}
+
 // Use the same registered forecast schema and signed Desktop dispatcher as
 // Weather. Only the Desktop window selector is outside the app's arguments.
 export function weatherMcp(api,descriptor) {
@@ -20,7 +49,7 @@ export function weatherMcp(api,descriptor) {
       signal.throwIfAborted();
       if (value?.app!=='weather'||window!==undefined&&value.window!==String(window))
         throw Error('Wrong target');
-      return {result:result(value)};
+      return {result:result(placeClock(value))};
     } catch (error) {
       // Surface only known Desktop messages. Never forward an internal error,
       // arbitrary text from a service, or a user's saved location list.
