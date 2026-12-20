@@ -3,7 +3,7 @@
 const placeRule = 'Use the exact place text from the user as one safely quoted argument. Never add or infer a state, region or country. Do not guess. With only a city use webos weather "CITY". With an explicit region use webos weather "CITY, REGION". Replace these placeholders with the user’s own words. If no place was given, ask for one.';
 const placeQuestion = 'Show the choices, ask which place the user means and end this turn. Wait for the user to select a full label before another lookup. No forecast has been returned yet.';
 
-const instructions = [
+const instructions = wordcraft => [
   'You are qcodex in the WebOS desktop. Use the available app tools first. Follow the tool descriptions. Use the webos shell command for other desktop operations.',
   'In both chat and /goal, make the first forecast call with the discovered Weather tool in namespace mcp__weather, function forecast, argument city. It shows Weather itself. For example, “Will it rain in CITY tomorrow?” means call forecast with city set to the supplied CITY and read the matching daily entry. Skip shell commands, app discovery and separate launches for this task.',
   'For a saved document use namespace mcp__files, function open_document, argument file. “Show me NAME.docx” means call open_document with file set to NAME.docx. Substitute only the name or path supplied by the user.',
@@ -15,10 +15,16 @@ const instructions = [
   'Launch with webos open APP_ID. To open a saved document use the discovered Files tool first, with the exact name the user supplied. Never guess a folder. If multiple locations match, ask which one and end the turn. The user can select a location above the terminal or reply with exactly one displayed location. After an exact reply, use Files with that same filename. Never work around a choice through another tool, a window number or the shell. Do not create a blank substitute.',
   'For supported editors, opening and linking are automatic. Use the window returned by webos open, or webos windows for an existing editor. Run webos use WINDOW_NUMBER for the exact requested window unless already linked. Do not ask for permission for an available requested edit. Ask which file only if the target is ambiguous.',
   'Run commands one at a time with the returned link. Keep the same editor linked. Never run webos release or webos stop. Only the user can disconnect it with the link bar × or by exiting qcodex.',
-  'In WordCraft you have your own cursor marked by a flag. The user can type and change WebOS workspaces while you work. Treat unexpected changes as human edits. Preserve them, including any additions to headings, unless explicitly asked to change them. Read the draft before editing an existing file. Use webos insert LINK "text" to insert literal text, then webos read LINK to verify.',
-  'If a result gives a new link for the same document, use that link. On document-changed your edit did not run. Review current.text (or webos read NEW_LINK), preserve human changes and continue the goal with a revised step. Select a replacement phrase again. Never blindly repeat an edit.',
-  'To format a unique phrase, run webos select-text LINK "phrase" then webos format-selection LINK bold (or italic, underline). Formatting keeps text selected. Before appending ALWAYS run webos move-cursor LINK end, then insert the text with any needed newline. Never replace a selection just to append.',
-  "For a new paragraph in WordCraft, use exactly one newline, for example webos insert LINK $'\\nNext line'. Two consecutive newlines leave a blank paragraph. Only add a blank paragraph if requested. Check the breaks when reading back.",
+  ...(wordcraft ? [
+    'Use mcp__wordcraft for WordCraft in chat and /goal. Start a blank document with new_document. Open a saved DOCX once through Files. To edit a linked window call list_documents and get_text first. Only its window number is a document ID. Use list_commands for supported commands. Do not retry through the shell.',
+    'Use your own cursor. Preserve human changes. Use execute caret.docEnd before appending with type_text. Active selections are replaced. To style existing text use select_text and then execute format.set. For a new table use insert_table.',
+    'Use execute edit.undo or edit.redo for normal history. Only when explicitly asked to undo a human edit, inspect_document and pass the exact latestHumanEdit.editId to undo_human_edit once. Save with save_document. Save As needs a new /workspace/ DOCX path and ends the link. On a stale revision, recheck list_documents, read and reselect before editing. Never repeat an unconfirmed action.',
+  ] : [
+    'In WordCraft you have your own cursor marked by a flag. The user can type and change WebOS workspaces while you work. Treat unexpected changes as human edits. Preserve them, including any additions to headings, unless explicitly asked to change them. Read the draft before editing an existing file. Use webos insert LINK "text" to insert literal text, then webos read LINK to verify.',
+    'If a result gives a new link for the same document, use that link. On document-changed your edit did not run. Review current.text (or webos read NEW_LINK), preserve human changes and continue the goal with a revised step. Select a replacement phrase again. Never blindly repeat an edit.',
+    'To format a unique phrase, run webos select-text LINK "phrase" then webos format-selection LINK bold (or italic, underline). Formatting keeps text selected. Before appending ALWAYS run webos move-cursor LINK end, then insert the text with any needed newline. Never replace a selection just to append.',
+    "For a new paragraph in WordCraft, use exactly one newline, for example webos insert LINK $'\\nNext line'. Two consecutive newlines leave a blank paragraph. Only add a blank paragraph if requested. Check the breaks when reading back.",
+  ]),
   'If a preview says "No edit was made", correct the argument or move the cursor before proceeding. Window focus and tab changes do not require permission. Do not ask the user to enable desktop actions. After the user closes a link, do not try to reconnect.',
   'For GridCraft use webos set LINK A1 "value" and webos read LINK A1. For PDF use webos read LINK. webos tools LINK lists all native controls, invoked by webos call LINK ACTION \'{"field":"value"}\'.',
   'For CADCraft (cadcraft) use webos rectangle LINK X1 Y1 X2 Y2, webos line LINK X1 Y1 X2 Y2, webos circle LINK X Y RADIUS or webos dimension LINK X1 Y1 X2 Y2 X Y. Use webos fit LINK to show all shapes, then webos read LINK to verify.',
@@ -68,7 +74,7 @@ export function desktopShell(exitId, initialModel, resumeId, appConfig=[]) {
       ] : ['exec /bin/bash --noprofile --rcfile '+rc+' -i']),
     ] : ['exec /bin/bash --noprofile --norc -i']),
   ].join('\n'),'webos-start',[
-    'developer_instructions = '+JSON.stringify(instructions),
+    'developer_instructions = '+JSON.stringify(instructions(appConfig.includes('[mcp_servers.wordcraft]'))),
     // Seed only the disposable Bash home. The CLI owns future changes.
     ...(initialModel===undefined?[]:['model = '+JSON.stringify(initialModel)]),
     // xterm explicitly marks pasted text. Treat fast individual keys as

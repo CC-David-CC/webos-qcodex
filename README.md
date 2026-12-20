@@ -93,6 +93,27 @@ The terminal imports the Weather command descriptor from `apps/pohoda/lib/client
 
 Ask qcodex to open a DOCX, XLSX, PDF or DXF by its exact filename. If that name appears in multiple folders, select a location above the terminal or reply with exactly one displayed folder or path. Selecting a button sends no chat message. Check the editor link above the terminal before continuing. If a file changes or Files cannot check all locations, open it in **Files** and use **Apps** to connect the intended window.
 
+### Create and check a DOCX with WordCraft
+
+This review adds 20 WordCraft tools to the browser terminal when the matching
+WordCraft build, Desktop, signed service and guest are installed. A review
+branch alone does not change a live session. The tools run in the browser.
+Chat requests still use your account credits. Page renders, screenshots and
+text requested from the linked document can become part of your chat.
+
+Try this with a disposable filename.
+
+```text
+/goal Create Documents/Team Update.docx with a bold “Team Update” heading, a paragraph saying 12 orders shipped on Monday, and a second paragraph saying 3 orders remain. Show it in WordCraft. Save it, reopen it and tell me what actually persisted. If that name already exists, leave it untouched and ask me which copy to use.
+```
+
+Check the linked window above the terminal. Open the saved file from
+**Files** and check the bold heading and both paragraphs. If the file
+already exists, choose a different name to keep both copies. Saving a new
+file or using **Save As** ends the link to the old draft. The agent must
+open and read the intended file again before editing. A missing save
+confirmation means you should check Files before trying another save.
+
 ### Edit a saved WordCraft file with a goal
 
 Save a document in **Documents** as `PicnicPlan.docx` and close its editor. Open qcodex, start the terminal and run `qcodex`. Then try this at its prompt.
@@ -103,7 +124,7 @@ Save a document in **Documents** as `PicnicPlan.docx` and close its editor. Open
 
 You can click into WordCraft and type while qcodex works. A small flag marks its cursor. It starts at the end of the document. Your selection stays yours. **View** brings WordCraft forward. Switching WebOS workspaces leaves the pair working together on the original workspace.
 
-If you type before a planned edit lands, WordCraft rejects the out-of-date edit. qcodex gets the current draft, including unsaved typing, and can decide what to do next. A long document comes back in sections. Review the result before saving. **Undo** and **Redo** follow the order of changes, whoever made them.
+If you type before a planned edit lands, WordCraft can refuse the stale action. QCodex should reread the draft and preserve your typing before continuing. In **Separate** mode, your Undo and the agent's Undo each cover that participant's changes. Choose **Shared** for joint history. Undoing a specific human edit requires a fresh inspection of that edit.
 
 Press **Ctrl+S** in WordCraft. Wait for the saved message before closing. You can open the file from **Files** to check it again. A completed goal can still leave edits in an unsaved draft. Saving a new document under a name or using **Save As** changes the target. Link the saved document again to keep editing.
 

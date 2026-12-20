@@ -11,6 +11,41 @@ function awaitingChoice(api,outcome) {
     new Set(rows.map(r=>r.path)).size===rows.length;
 }
 
+// Both namespaces must use the same one-use literal reply, live chooser
+// and checked Files opener. Only the final linked receipt differs.
+export async function openSavedDocument(api,answers,file,signal,opened) {
+  try {
+    const outcome=await (answers?.take(file,signal)??api.openDocument(file,signal));
+    const offer=outcome?.choices&&api.state?.()?.documents;
+    const discard=offer&&offer.options===outcome.choices?()=>{
+      if(api.state()?.documents===offer)api.dismissDocuments();
+    }:undefined;
+    if(!discard)signal.throwIfAborted();
+    const pending=awaitingChoice(api,outcome);
+    if(opened&&!pending){
+      discard?.();
+      signal.throwIfAborted();
+      return opened(outcome);
+    }
+    const reply=result(outcome);
+    if(pending)reply._meta={'ksu.codes/awaitUserInput':'document-location-v1'};
+    return discard?{result:reply,discard}:{result:reply};
+  } catch(error) {
+    signal.throwIfAborted();
+    const known=[
+      'The requested file does not match your selection. Reply with its full path.',
+      'Specify the exact DOCX, XLSX, PDF or DXF filename or /workspace/ path.',
+      'Choose the saved document in Files, then use Apps to connect its editor.',
+      'No saved file matches that exact name or path.',
+      'Another editor is linked. Keep that document connected.',
+      'The document or folder changed. Check the file in Files before continuing.',
+      'This file already has a different or unavailable window. Check the editor first.',
+    ];
+    return {result:refused(known.includes(error?.message)?error.message:
+      'Opening the document was not confirmed. Check Files and the editor. Do not retry automatically.')};
+  }
+}
+
 // The Files app owns the descriptor and search. Desktop owns the user choice,
 // exact account file and editor. No app token or raw inventory enters the VM.
 export function filesMcp(api,descriptor,answers) {
@@ -19,30 +54,7 @@ export function filesMcp(api,descriptor,answers) {
   const tools=[{name:descriptor.id,description:descriptor.description,inputSchema:descriptor.parameters}];
   const server=appServer(tools,async(name,{file},link,signal)=>{
     if(link!=null||name!==descriptor.id)return {result:refused('Choose a saved document.')};
-    try {
-      const outcome=await (answers?.take(file,signal)??api.openDocument(file,signal));
-      const offer=outcome?.choices&&api.state?.()?.documents;
-      const discard=offer&&offer.options===outcome.choices?()=>{
-        if(api.state()?.documents===offer)api.dismissDocuments();
-      }:undefined;
-      if(!discard)signal.throwIfAborted();
-      const reply=result(outcome);
-      if(awaitingChoice(api,outcome))reply._meta={'ksu.codes/awaitUserInput':'document-location-v1'};
-      return discard?{result:reply,discard}:{result:reply};
-    } catch(error) {
-      signal.throwIfAborted();
-      const known=[
-        'The requested file does not match your selection. Reply with its full path.',
-        'Specify the exact DOCX, XLSX, PDF or DXF filename or /workspace/ path.',
-        'Choose the saved document in Files, then use Apps to connect its editor.',
-        'No saved file matches that exact name or path.',
-        'Another editor is linked. Keep that document connected.',
-        'The document or folder changed. Check the file in Files before continuing.',
-        'This file already has a different or unavailable window. Check the editor first.',
-      ];
-      return {result:refused(known.includes(error?.message)?error.message:
-        'Opening the document was not confirmed. Check Files and the editor. Do not retry automatically.')};
-    }
+    return openSavedDocument(api,answers,file,signal);
   });
   return [{app:'files',tools,server}];
 }

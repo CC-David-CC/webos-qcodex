@@ -157,7 +157,7 @@ function savedQuestion(thread) {
       } else if (next === 'call' && p.type === 'function_call' && p.status === 'completed' &&
           typeof p.call_id === 'string' && p.call_id) {
         if (p.namespace === 'mcp__weather' && p.name === 'forecast') turn.kind = 'weather-place-v1';
-        else if (p.namespace === 'mcp__files' && p.name === 'open_document') turn.kind = 'document-location-v1';
+        else if ((p.namespace === 'mcp__files' || p.namespace === 'mcp__wordcraft') && p.name === 'open_document') turn.kind = 'document-location-v1';
         else return false;
         turn.call = p.call_id;
         turn.server = p.namespace.slice(5);

@@ -118,9 +118,17 @@ function valid(rule,value) {
     case 'object':return object(value)&&(rule.required??[]).every(key=>Object.hasOwn(value,key))&&
       Object.entries(value).every(([k,v])=>rule.properties&&Object.hasOwn(rule.properties,k)?
         valid(rule.properties[k],v):rule.additionalProperties!==false);
-    default:return false;
+    // The WordCraft registry permits primitive values in table cells.
+    // No other union or untyped schema is accepted.
+    default:return Array.isArray(rule.type)&&Object.keys(rule).length===1&&
+      JSON.stringify(rule.type)==='["string","number","boolean","null"]'&&
+      (value===null||typeof value==='string'||typeof value==='boolean'||Number.isFinite(value));
   }
 }
+
+// Only mcpCommand can provide the operation matched by calls.take. Passing a
+// request-shaped object directly to a server cannot stand in for that match.
+const completedRequest=Symbol();
 
 // Tools are supplied by the app build, never by a list maintained here.
 export function appServer(tools,dispatch) {
@@ -136,7 +144,7 @@ export function appServer(tools,dispatch) {
     // Pending choices belong to this browser dispatch until the reply
     // is handed off. No callback or choice token enters the guest packet.
     try {
-      const reply=await dispatch(name,args,packet.link,signal,packet.request);
+      const reply=await dispatch(name,args,packet.link,signal,packet[completedRequest]);
       if(typeof reply?.discard!=='function')return reply;
       const {discard,...data}=reply;
       if(signal.aborted||data.result?.isError)discard();
@@ -199,7 +207,7 @@ function mcpCommand(app,server,calls,alive,lifetime) {
         active=await calls.take(app,packet,active);
         if (!active||active.aborted||!alive()) return 1;
         const request=Object.freeze({operation:packet.request.operation,tool:packet.request.tool});
-        const answer=await server({method:packet.method,params:packet.params,link:packet.link,request},active,hold);
+        const answer=await server({method:packet.method,params:packet.params,link:packet.link,[completedRequest]:request},active,hold);
         reply={...answer,request};
       }
       const out=encoder.encode(JSON.stringify(reply)+'\n');

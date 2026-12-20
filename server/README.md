@@ -62,3 +62,28 @@ rmdir "$sandbox"
 ```
 
 Use `tests/history-browser.py` with Playwright, Chromium, an unpacked runtime and the pinned guest image for the separate browser history test. The production acceptance check additionally needs the interactive native CLI, a synthetic account and a metered model call. Keep any resulting private test documents, transcripts and receipts outside the source tree.
+
+## WordCraft compatibility
+
+The browser and signed service use the same WordCraft catalog. From the
+qcodex repository, set `WORDCRAFT_MCP_CATALOG` to the generated
+`wordcraft/mcp-tools.json` from the reviewed web build. Check the registry
+before pairing a viewer and gateway.
+
+```sh
+export WORDCRAFT_MCP_CATALOG
+python3 tools/wordcraft_catalog.py "$(dirname "$WORDCRAFT_MCP_CATALOG")" /dev/stdout | cmp - server/wordcraft_catalog.py
+node --test tests/*.test.mjs tests/wordcraft-mcp.integration.mjs
+```
+
+Package `server/wordcraft_catalog.py` and `server/__init__.py` together.
+Keep the catalog hash in `wordcraft-mcp.mjs` aligned with the exact
+served bytes. A missing or different catalog suppresses WordCraft
+discovery. The other browser tools stay available.
+
+The signed relay accepts the complete `mcp__wordcraft` namespace.
+Only paired `render_page` and `screenshot` calls can return inline images
+in this group. Keep `mcp__files__open_document` distinct from
+`mcp__wordcraft__open_document` even though both use the same picker.
+A tool declaration does not establish a link. The browser matches a
+completed call to its live request and checks the current writer.

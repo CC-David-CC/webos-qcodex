@@ -288,3 +288,18 @@ test('a newly entered /goal releases an old veto but never chooses a document',a
     await h.close();
   }
 });
+
+test('WordCraft waits use the same inert location hint with exact server and tool pairing',async()=>{
+  for(const mode of ['wait','other','swap','save','failed']){
+    const sample=fixture('wordcraft');
+    const call=sample.rows[4].payload, item=sample.rows[5].payload.item;
+    if(mode==='other')call.namespace='mcp__files';
+    if(mode==='swap')item.server='files';
+    if(mode==='save')call.name=item.tool='save_document';
+    if(mode==='failed')item.result.isError=true;
+    const {h,choices:[choice]}=await mount([sample]);
+    await h.resume(choice.path);
+    assert.deepEqual(h.pendingQuestion(),mode==='wait'?{kind:'document-location-v1'}:null,mode);
+    await h.close();
+  }
+});

@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 from aiohttp import ClientError, ClientSession, ClientTimeout, DummyCookieJar, web
 
 from .identity import Billing
+from .wordcraft_catalog import WORDCRAFT
 from .history_store import HistoryStore, HistoryError
 
 MODEL = 'qwen4-llm-49-gpu'
@@ -134,8 +135,13 @@ def _local_items(value, depth=0):
             _local_items(item, depth+1)
 
 
+def _wordcraft_image(namespace, name):
+    return (namespace == 'mcp__wordcraft' and name in ('render_page', 'screenshot')
+            and name in WORDCRAFT)
+
+
 def _local_input(items):
-    """Only direct user attachments and the native local image tool can carry images."""
+    """Validate direct user attachments and images paired with a local image call."""
     pending = set()
     count = pixels = 0
     for item in items:
@@ -147,7 +153,7 @@ def _local_input(items):
         if kind in (None,'message') and item.get('role') == 'user':
             field = 'content'
         elif kind == 'function_call' and isinstance(call,str) and call:
-            if item.get('name') == 'view_image':
+            if item.get('name') == 'view_image' or _wordcraft_image(item.get('namespace'), item.get('name')):
                 pending.add(call)
             else:
                 pending.discard(call)
@@ -181,7 +187,8 @@ def _local_input(items):
 
 # Only reviewed local application tools may cross the signed relay.
 # Their schemas come from the app. This allowlist grants no browser access.
-_APP_TOOLS = {'mcp__weather': frozenset({'forecast'}), 'mcp__files': frozenset({'open_document'}),
+_APP_TOOLS = {'mcp__wordcraft': WORDCRAFT,
+              'mcp__weather': frozenset({'forecast'}), 'mcp__files': frozenset({'open_document'}),
               'mcp__desktop': frozenset({'list_windows', 'list_apps', 'launch_app', 'focus_window', 'arrange_window'})}
 _APP_NAMES = frozenset().union(*_APP_TOOLS.values())
 
@@ -218,11 +225,13 @@ def _app_history(items, tools):
             if call in pending:
                 expected, function = pending.pop(call)
                 require(kind == 'function_call_output' and ns in (None,expected) and name in (None,function))
-                # The CLI sends a list of text parts, or a string on interruption.
+                # Validate paired image bytes in _local_input. Preserve text and interruptions.
                 output = item.get('output')
                 require(isinstance(output,str) or isinstance(output,list) and bool(output) and
-                        all(isinstance(p,dict) and p.get('type') == 'input_text' and
-                            isinstance(p.get('text'),str) for p in output))
+                        all(isinstance(p, dict) and (
+                            (p.get('type') == 'input_text' and isinstance(p.get('text'), str)) or
+                            (p.get('type') == 'input_image' and _wordcraft_image(expected, function))
+                        ) for p in output))
                 finished.add(call)
                 continue
         # An unnamed result in a mixed tool transcript can belong to an
