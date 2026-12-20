@@ -71,7 +71,7 @@ class SignedWaiting(unittest.IsolatedAsyncioTestCase):
         await result.write(b"data: [DONE]\n\n")
         return result
 
-    async def post(self):
+    async def post(self, invalid=False):
         msg = packet()
         msg["body"]["input"].append(
             {
@@ -81,13 +81,26 @@ class SignedWaiting(unittest.IsolatedAsyncioTestCase):
                 "output": "Read OLIVE41",
             }
         )
+        if invalid:
+            del msg["body"]["input"][-1]["namespace"]
         raw = json.dumps(msg).encode()
         token = self.use(
             "authorize", run=self.run, call=msg["requestId"], digest=hashlib.sha256(raw).hexdigest()
         )
         headers = {"Origin": ORIGIN, "Content-Type": "application/json", "X-WebOS-Qcodex": token["ticket"]}
         async with self.client.post(PATH, data=raw, headers=headers) as reply:
+            if invalid:
+                self.assertEqual(reply.status, 400)
+                self.assertEqual(reply.headers.get("X-WebOS-Qcodex-Error"), "input.1.function_call_output.call_id")
             return reply.status, await reply.read()
+
+    async def test_invalid_result_never_waits_and_keeps_only_its_location(self):
+        async with self.pool.slot(MODEL, 1, 0, 1, lambda: True):
+            status, body = await asyncio.wait_for(self.post(invalid=True), 12)
+        self.assertEqual(status, 400)
+        self.assertNotIn(b"OLIVE41", body)
+        self.assertEqual(self.pool.queued, 0)
+        self.assertEqual(self.admitted, [])
 
     async def queued(self, count):
         async with asyncio.timeout(15):

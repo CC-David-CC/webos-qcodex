@@ -60,6 +60,62 @@ def _unique(pairs):
     return result
 
 
+# Only known validator locations cross the browser boundary. Never forward
+# upstream text, a tool name, an argument, or a provider's suggested fix.
+_INDEX = r'(0|[1-9][0-9]{0,3})'
+_INPUT_ERROR = re.compile(
+    r'Responses input\[' + _INDEX + r'\]\.'
+    r'(message|reasoning|(?:function|custom_tool)_call(?:_output)?)'
+    r'(?:\.(call_id|status|name|role|arguments|input|output|encrypted_content|summary|content)'
+    r'(?:\[(?:0|[1-9][0-9]{0,3})\](?:\.(?:text|image_url))?)?)? '
+    r'([a-zA-Z -]+)\. Correct the item before retrying\.'
+)
+_CHAT_ERROR = re.compile(
+    r'Chat Completions messages\[' + _INDEX + r'\]\.assistant has no text, reasoning or tool calls\.'
+)
+_CALL_PROBLEMS = frozenset({'requires a valid call ID', 'duplicates a pending call',
+                           'does not match a pending call', 'is missing its tool result'})
+_ITEM_PROBLEMS = frozenset({
+    'is unfinished', 'requires a text string', 'requires a typed content part',
+    'contains a zero byte', 'contains invalid Unicode', 'requires an embedded image',
+    'has an unsupported content part', 'has no reasoning text', 'precedes an outstanding tool result',
+    'is unsupported', 'is an empty assistant message', 'requires a valid agent context name',
+    'requires non-empty agent context', 'cannot be serialized to Chat Completions',
+    'requires a valid function name',
+})
+
+
+async def _validation_location(response):
+    length = response.content_length or 0
+    if (response.status != 400 or response.content_type != 'application/json'
+            or 'Content-Encoding' in response.headers or not 0 < length <= 4096):
+        return None
+    try:
+        async with asyncio.timeout(2):
+            raw = await response.content.readexactly(length)
+        detail = json.loads(raw.decode('utf-8'), object_pairs_hook=_unique)['error']
+        if (detail['code'] != 'webos_invalid_request' or
+                detail['type'] != 'invalid_request_error' or not isinstance(detail['message'], str)):
+            return None
+    except (TimeoutError, ClientError, asyncio.IncompleteReadError, ValueError, RecursionError,
+            TypeError, KeyError, web.HTTPBadRequest):
+        return None
+    message = detail['message']
+    match = _CHAT_ERROR.fullmatch(message)
+    if match and int(match[1]) < 4096:
+        return f'chat.{match[1]}.assistant'
+    match = _INPUT_ERROR.fullmatch(message)
+    if not match or int(match[1]) >= 4096:
+        return None
+    index, kind, field, problem = match.groups()
+    if field == 'call_id':
+        if kind not in ('reasoning','message') and problem in _CALL_PROBLEMS:
+            return f'input.{index}.{kind}.call_id'
+    elif problem in _ITEM_PROBLEMS:
+        return f'input.{index}.{kind}'
+    return None
+
+
 def _local_items(value, depth=0):
     """Reject remote content, including references hidden in extra fields."""
     require(depth < 40)
@@ -517,8 +573,11 @@ class Qcodex:
                     status = upstream.status if upstream.status in (400,401,402,403,409,413,429) else 503
                     if status in (400,401,402,403,409,413,429) and not item.request_id:
                         item.no_charge = True
+                    safe_headers = {'Cache-Control':'no-store'}
+                    if location := await _validation_location(upstream):
+                        safe_headers['X-WebOS-Qcodex-Error'] = location
                     return web.json_response({'error':'The request could not be completed.'},
-                                             status=status,headers={'Cache-Control':'no-store'})
+                                             status=status,headers=safe_headers)
                 if not await self._current(request,session):
                     raise web.HTTPForbidden()
                 headers = {'Cache-Control':'no-store','Content-Type':'text/event-stream','X-Accel-Buffering':'no'}
