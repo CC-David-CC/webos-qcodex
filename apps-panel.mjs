@@ -260,18 +260,19 @@ export function appsPanel(host,signal,{focus,hideCosts,documents}) {
     if(selected)places.textContent=selected;
     location.textContent=linked?linked.name+' · '+linked.path:paths?'Files':forecast||choices||selected?'Weather':'Checking desktop…';
     location.title=linked?'Window '+linked.window+' · '+linked.path:'';
-    const deck=linked?.app==='deckcraft',pdf=linked?.app==='pdfcraft',solid=linked?.app==='solidcraft',cad=linked?.app==='cadcraft',ocs=linked?.app==='opencadstudio';
+    const deck=linked?.app==='deckcraft',pdf=linked?.app==='pdfcraft',solid=linked?.app==='solidcraft',photo=linked?.app==='photocraft',cad=linked?.app==='cadcraft',ocs=linked?.app==='opencadstudio';
     const editorName={wordcraft:'WordCraft',gridcraft:'GridCraft',deckcraft:'DeckCraft'}[linked?.app];
-    view.title=ocs?'Show the linked OpenCADStudio drawing':cad?'Show the linked CADCraft drawing':solid?'Show the linked SolidCraft design':pdf?'Show the linked PDF':linked?.separateCursor&&editorName?'Show '+editorName+' and keep editing together':'Show the linked editor';
+    view.title=ocs?'Show the linked OpenCADStudio drawing':cad?'Show the linked CADCraft drawing':photo?'Show the linked PhotoCraft canvas':solid?'Show the linked SolidCraft design':pdf?'Show the linked PDF':linked?.separateCursor&&editorName?'Show '+editorName+' and keep editing together':'Show the linked editor';
     activity.textContent=forecast?'Getting the forecast…':!linked&&choices?'':notice;
     view.hidden=!linked;
-    undo.hidden=redo.hidden=!linked||deck||solid||ocs;
-    undo.disabled=redo.disabled=busy||deck||solid||ocs;
+    undo.hidden=redo.hidden=!linked||deck||solid||photo||ocs;
+    undo.disabled=redo.disabled=busy||deck||solid||photo||ocs;
     undo.title=cad?'Undo a recent qcodex edit in this drawing':pdf?'Undo a qcodex edit in Separate mode or the latest PDF edit in Shared mode':'Undo the last change by you or qcodex';
     redo.title=cad?'Redo a recent qcodex edit in this drawing':pdf?'Redo a qcodex edit in Separate mode or the latest PDF edit in Shared mode':'Redo the last change';
     if(panel.hidden)return;
     guidance.hidden=!linked;
     const tip=ocs?'You share the drawing. Use Undo and Redo in OpenCADStudio. A confirmed qcodex save ends this link. ':cad?'You share the drawing. Undo your own edits in CADCraft. After saving through qcodex, reopen the drawing to continue. ':
+      photo?'You share the canvas and undo history. Previews can go to the model and saved chat. Saving a project through qcodex ends the link. ':
       solid?'You share the view and history. Use Undo and Redo in SolidCraft. Saving through qcodex ends the link. ':
       pdf?'You share the page view. PDF text and previews can go to the model and saved chat. Check Undo in PdfCraft for the history setting. ':
       deck?'You and qcodex have separate cursors. Use Undo in DeckCraft to check the history setting. ':

@@ -1,14 +1,7 @@
 import {appServer,refused,result} from './app-mcp.mjs';
 import {photoFailure,vectorFailure} from '../files/src/photo-copy.mjs';
 
-const tool = {
-  name:'flip_copy',
-  description:'Flip a PNG horizontally in a new PhotoCraft project and save a new PNG in the same folder. Name both files explicitly. Use the original /workspace/ path and a separate filename. No overwrites. Only still 8-bit RGB/RGBA, up to 16 MiB and 4 megapixels. Do not retry automatically.',
-  inputSchema:{type:'object',properties:{
-    file:{type:'string',minLength:1,maxLength:2059,description:'Full /workspace/ path to the original PNG.'},
-    output:{type:'string',minLength:5,maxLength:255,description:'New PNG filename, no folder.'}
-  },required:['file','output'],additionalProperties:false}
-};
+import {copyTool as tool} from './photocraft-catalog.mjs';
 
 const vectorTool={
   name:'flip_copy',
@@ -27,7 +20,13 @@ function artworkMcp(api,app,descriptor,run,failure) {
   const apps=new Set(api.catalog().map(entry=>entry.id));
   if(!apps.has(app)||!apps.has('files'))return [];
   const tools=[descriptor];
-  const server=appServer(tools,async(name,args,link,signal,request)=>{
+  const server=appServer(tools,copyDispatch(api,app,descriptor,run,failure));
+  return [{app,tools,server}];
+}
+
+export const photoCopyDispatch=api=>copyDispatch(api,'photocraft',tool,api.flipPhoto,photoFailure);
+function copyDispatch(api,app,descriptor,run,failure){
+  return async(name,args,link,signal,request)=>{
     if(link!=null||request?.tool!=='mcp__'+app+'__flip_copy'||name!==descriptor.name)
       return {result:refused('Use a new request for a separate artwork copy.')};
     try {
@@ -38,8 +37,7 @@ function artworkMcp(api,app,descriptor,run,failure) {
       signal.throwIfAborted();
       return {result:refused(failure(error))};
     }
-  });
-  return [{app,tools,server}];
+  };
 }
 
 // Narrow an authenticated request. This never creates a command or fills

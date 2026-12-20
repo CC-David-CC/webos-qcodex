@@ -1,7 +1,8 @@
 import {descriptor as documentTool,documentQuery,findDocuments} from '../files/src/open-document.mjs';
 import {descriptor as audioTool,convertRecording,audioFailure} from '../files/src/convert-audio.mjs';
 import {flipPhotoCopy,flipVectorCopy} from '../files/src/photo-copy.mjs';
-import {photoMcp,vectorMcp} from './photocraft-mcp.mjs';
+import {vectorMcp} from './photocraft-mcp.mjs';
+import {linkedPhotoMcp} from './photo-editor-mcp.mjs';
 import {fileAnswers,filesMcp} from './files-mcp.mjs';
 import {descriptor as forecast} from '../pohoda/lib/client/forecast-command.ts';
 import {appMcp} from './app-mcp.mjs';
@@ -436,7 +437,7 @@ export function mount(host) {
         answers.submitted();
       });
       const base = new URL('assets/qcodex/' + disk.disk.sha256 + '/',document.baseURI);
-      const [{createKernel},{createAccountHome},wordcraft,gridcraft,deckcraft,pdfcraft,solidcraft] = await Promise.all([
+      const [{createKernel},{createAccountHome},wordcraft,gridcraft,deckcraft,pdfcraft,solidcraft,photocraft] = await Promise.all([
         import(new URL('dist/web.mjs',base).href),
         import(new URL('storage/browser/account-home.mjs',document.baseURI).href),
         wordcraftMcp(desktop,answers,turns.signal),
@@ -444,6 +445,7 @@ export function mount(host) {
         deckcraftMcp(desktop,answers,turns.signal),
         pdfcraftMcp(desktop,answers,turns.signal),
         solidcraftMcp(desktop,answers,turns.signal),
+        linkedPhotoMcp(desktop,answers,turns.signal),
         history.ready,
       ]);
       guard();
@@ -452,7 +454,7 @@ export function mount(host) {
       const device = projectFs(home,{valid,signal,notifyError:() => {
         if (valid()) host.ui.feedback('Could not save a file. Check for changes in Files.');
       }});
-      const guest=appMcp([...weatherMcp(desktop,forecast),...filesMcp(desktop,documentTool,answers,{audioTool,audioFailure}),...photoMcp(desktop),...vectorMcp(desktop),...desktopMcp(desktop),...wordcraft,...gridcraft,...deckcraft,...pdfcraft,...solidcraft,...cadcraftMcp(desktop,answers),...opencadstudioMcp(desktop,answers)],()=>valid()&&!closing,turns.signal);
+      const guest=appMcp([...weatherMcp(desktop,forecast),...filesMcp(desktop,documentTool,answers,{audioTool,audioFailure}),...photocraft,...vectorMcp(desktop),...desktopMcp(desktop),...wordcraft,...gridcraft,...deckcraft,...pdfcraft,...solidcraft,...cadcraftMcp(desktop,answers),...opencadstudioMcp(desktop,answers)],()=>valid()&&!closing,turns.signal);
       const command = webosCommand({selected,route,appCalls:guest.calls,files:ctx.files,run,valid:()=>(!initial||submitted())&&valid()&&!closing,lifetime:turns.signal,model:desktop?.model,
         choice:answers.begin,
         progress:message=>{ if (valid() && !closing) state('ready',message); },mark,bill:receipt});
