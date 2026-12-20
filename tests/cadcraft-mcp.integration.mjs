@@ -190,7 +190,9 @@ test('an interrupted selection cannot launch and a wrong receipt cannot report a
     h.state.linked=null;
     return {...result({path:source}),status:'saved',savedPath:'Documents/Other.dxf'};
   };
-  assert.ok((await h.call('save',{path:source})).isError);
+  const uncertain=await h.call('save',{path:source});
+  assert.equal(uncertain.isError,true);
+  assert.equal(uncertain.content[0].text,'Check the linked drawing and Files. Inspect the drawing again. Never repeat an uncertain edit or save automatically.');
 });
 
 test('OpenCADStudio and CADCraft keep separate requests, windows and save receipts for the same DXF',async t=>{
@@ -232,3 +234,39 @@ test('OpenCADStudio and CADCraft keep separate requests, windows and save receip
   assert.equal(data(await h.call('inspect_drawing',{})).entityCount,2);
   assert.equal(h.writes.at(-1).request.tool,'mcp__cadcraft__inspect_drawing');
 });
+
+for(const [app,label] of [['cadcraft','CADCraft'],['opencadstudio','OpenCADStudio']]){
+  for(const [name,args] of [['new_drawing',{metric:true}],['open',{path:source}]]){
+    test(label+' '+name+' after closing the editor requires a fresh request',async t=>{
+      const h=await fixture(t);
+      await h.call('new_drawing',{metric:true},{app});
+      const prior=h.state.linked;
+      const linked=await h.call(name,args,{app});
+      assert.equal(linked.isError,true);
+      assert.equal(linked.content[0].text,'An editor is already linked. Keep it connected.');
+      assert.equal(h.state.linked,prior);
+
+      // Closing the editor after a manual save leaves the client with its old link.
+      h.state.linked=null;
+      const stale=await h.select(name,args,{app});
+      assert.equal(stale.link,prior.link);
+      const reply=await h.invoke(stale,h.signal,app);
+      assert.equal(reply.link,null);
+      assert.equal(reply.result.isError,true);
+      assert.equal(reply.result.content[0].text,'The previous '+label+' link ended. No drawing was opened or created. Wait for a new request from the user.');
+      assert.equal(await h.invoke(stale,h.signal,app),null);
+      assert.equal(h.state.linked,null);
+      assert.equal(h.opens.length,1);
+      assert.equal(h.writes.length,0);
+
+      // As in the stdio client, carry only the cleared link into the new call.
+      const fresh=await h.select(name,args,{app,text:'Please try again.'});
+      fresh.link=reply.link;
+      const opened=await h.invoke(fresh,h.signal,app);
+      assert.equal(data(opened.result).status,'Ready');
+      assert.equal(h.state.linked.app,app);
+      assert.equal(h.opens.length,2);
+      assert.equal(h.writes.length,0);
+    });
+  }
+}

@@ -52,9 +52,9 @@ function drawingMcp(api,answers,app,tools) {
        g.path!=='Untitled'&&!pathOK(g.path))return null;
     return {window:g.window,link:g.link,path:g.path==='Untitled'?null:g.path};
   }
-  function changed(){
+  function changed(message='Check the linked drawing and Files. Inspect the drawing again. Never repeat an uncertain edit or save automatically.'){
     issued=undefined;
-    return {link:null,result:refused('Check the linked drawing and Files. Inspect the drawing again. Never repeat an uncertain edit or save automatically.')};
+    return {link:null,result:refused(message)};
   }
   const server=appServer(tools,async(name,args,link,signal,request)=>{
     const reject=text=>({result:refused(text)});
@@ -66,7 +66,7 @@ function drawingMcp(api,answers,app,tools) {
     try {
       if(blank||name==='open'){
         if(api.state().linked)return reject('An editor is already linked. Keep it connected.');
-        if(link!=null)return changed();
+        if(link!=null)return changed('The previous '+label+' link ended. No drawing was opened or created. Wait for a new request from the user.');
         const path=blank?null:args.path,metric=args.metric??studio;
         if(blank&&(api.state().documents||api.state().choices))return reject('Resolve the pending location choice first.');
         if(!blank&&!pathOK(path))return reject('Give an exact relative DXF account path. Use Files to resolve a filename.');
