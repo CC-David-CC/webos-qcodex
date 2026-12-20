@@ -114,15 +114,21 @@ function valid(rule,value) {
     case 'number':return Number.isFinite(value);
     case 'boolean':return typeof value==='boolean';
     case 'string':return typeof value==='string'&&value.length>=(rule.minLength??0)&&value.length<=(rule.maxLength??Infinity);
-    case 'array':return Array.isArray(value)&&(!rule.items||value.every(item=>valid(rule.items,item)));
+    case 'array':return Array.isArray(value)&&value.length>=(rule.minItems??0)&&
+      (!rule.items||value.every(item=>valid(rule.items,item)));
     case 'object':return object(value)&&(rule.required??[]).every(key=>Object.hasOwn(value,key))&&
       Object.entries(value).every(([k,v])=>rule.properties&&Object.hasOwn(rule.properties,k)?
         valid(rule.properties[k],v):rule.additionalProperties!==false);
-    // The WordCraft registry permits primitive values in table cells.
-    // No other union or untyped schema is accepted.
-    default:return Array.isArray(rule.type)&&Object.keys(rule).length===1&&
-      JSON.stringify(rule.type)==='["string","number","boolean","null"]'&&
-      (value===null||typeof value==='string'||typeof value==='boolean'||Number.isFinite(value));
+    // WordCraft tables and GridCraft ranges can contain empty cells.
+    // GridCraft single inputs and filter values cannot be null.
+    default:{
+      if(!Array.isArray(rule.type))return false;
+      const types=JSON.stringify(rule.type);
+      const nullable=types==='["string","number","boolean","null"]';
+      if(!nullable&&types!=='["string","number","boolean"]')return false;
+      if(!Object.keys(rule).every(k=>k==='type'||!nullable&&k==='description'&&typeof rule[k]==='string'))return false;
+      return value===null?nullable:typeof value==='string'||typeof value==='boolean'||Number.isFinite(value);
+    }
   }
 }
 

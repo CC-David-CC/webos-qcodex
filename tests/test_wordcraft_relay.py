@@ -1,4 +1,4 @@
-"""Test the WordCraft-only rollout with the other existing groups intact."""
+"""Test the WordCraft group independently from the other application namespaces."""
 from unittest import TestCase
 import json
 from aiohttp import web
@@ -43,7 +43,7 @@ class WordCraft(TestCase):
         duplicate['tools'][0] = duplicate['tools'][1]
         self.refused([duplicate])
 
-    def test_only_wordcraft_has_been_added(self):
+    def test_wordcraft_descriptors_require_the_wordcraft_namespace(self):
         for ns in ('mcp__deckcraft', 'mcp__pdfcraft', 'mcp__solidcraft', 'mcp__gridcraft'):
             self.refused([group(ns)])
             self.refused([], pair('execute', 'ok', ns))

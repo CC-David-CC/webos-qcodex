@@ -87,3 +87,27 @@ in this group. Keep `mcp__files__open_document` distinct from
 `mcp__wordcraft__open_document` even though both use the same picker.
 A tool declaration does not establish a link. The browser matches a
 completed call to its live request and checks the current writer.
+
+## Check GridCraft against the native registry
+
+Package `server/gridcraft_catalog.py` alongside the WordCraft catalog and
+the signed relay. In a checkout with sibling GridCraft and WordCraft
+sources, point both catalog variables at the packaged JSON files.
+Use a Node version with built-in fetch and Web Crypto.
+
+```sh
+export GRIDCRAFT_MCP_CATALOG WORDCRAFT_MCP_CATALOG
+python3 tools/craft_catalog.py gridcraft "$(dirname "$GRIDCRAFT_MCP_CATALOG")" /dev/stdout | cmp - server/gridcraft_catalog.py
+node --test tests/*.test.mjs tests/*.integration.mjs
+```
+
+For a captured guest declaration set `GRIDCRAFT_MCP_NAMESPACE` to the
+namespace JSON as well. Run the signed Python tests including
+`test_gridcraft_relay` in the service test environment.
+
+The signed declaration has all 23 names in `mcp__gridcraft`.
+Keep namespaces on every call. GridCraft writes a PNG for
+`mcp__gridcraft__screenshot` and returns text. A WordCraft screenshot
+can return an inline image. The six older GridCraft shortcuts remain
+available from Bash, outside the model catalog. The browser checks
+the selected window, linked file and current revision before editing.

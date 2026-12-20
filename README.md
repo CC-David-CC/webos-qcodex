@@ -136,6 +136,26 @@ Try asking “Make the heading bold, put the second paragraph in italics, then a
 
 If WebOS cannot confirm a change, it stops live editing. Check the document before continuing. Save any work you want to keep before reloading the desktop. After an update, reopen qcodex in the new desktop and use `qcodex resume` to continue a saved chat. Link the current document again. A chat can remember an old window number.
 
+### Check an invoice with GridCraft
+
+The review build adds 23 GridCraft tools to browser qcodex. It needs the
+matching editor, Desktop, signed service and guest. Try the following in
+a fresh workspace.
+
+> /goal Create Documents/Invoice.xlsx for four items at $12.50 each and 10% tax. Use separate formulas for subtotal, tax and total. Format money in dollars and tax rate as a percentage. Reopen the file and check the values. Save a separate copy as Documents/Five.xlsx before changing quantity to five. Reopen both. Leave existing files untouched if either name is taken.
+
+Check the two workbooks in Files. The first should show $50.00, $5.00
+and $55.00. The second should show $62.50, $6.25 and $68.75. Select a
+calculated cell to inspect its formula.
+
+**Save a copy before editing** if you want to keep the original.
+GridCraft can AutoSave changes to a named workbook. Check the linked
+window and path after saving to a new name. When another edit changes
+the sheet, ask qcodex to read the affected cells again before continuing.
+If a save cannot be confirmed, inspect Files before attempting another
+write. A screenshot creates a PNG in Files. The model receives a text
+result with the path.
+
 ### Try a drawing or spreadsheet
 
 Start with one of these requests. Leave qcodex in front while it works.

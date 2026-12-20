@@ -303,3 +303,19 @@ test('WordCraft waits use the same inert location hint with exact server and too
     await h.close();
   }
 });
+
+test('only the matching GridCraft open_workbook can restore a location question',async()=>{
+  for(const mode of ['wait','wrong-tool','files','new','failed','mismatch']){
+    const sample=fixture('gridcraft');
+    const call=sample.rows[4].payload, item=sample.rows[5].payload.item;
+    if(mode!=='wrong-tool')call.name=item.tool='open_workbook';
+    if(mode==='files')call.namespace='mcp__files';
+    if(mode==='new')call.name=item.tool='new_workbook';
+    if(mode==='failed')item.result.isError=true;
+    if(mode==='mismatch')item.id=randomUUID();
+    const {h,choices:[choice]}=await mount([sample]);
+    await h.resume(choice.path);
+    assert.deepEqual(h.pendingQuestion(),mode==='wait'?{kind:'document-location-v1'}:null,mode);
+    await h.close();
+  }
+});
