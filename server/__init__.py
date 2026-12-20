@@ -215,7 +215,10 @@ def _app_history(items, tools):
         ns, call = item.get('namespace'), item.get('call_id')
         require(not isinstance(name, str) or not name.startswith('mcp__'))
         if isinstance(ns, str) and ns.startswith('mcp__') and ns != 'mcp__codex_tui':
-            require(ns in advertised)
+            # An older launcher or background title may replay a completed
+            # pair with no live tools. History cannot advertise a tool or
+            # grant execution. The browser binds only this stream's output.
+            require(ns in _APP_TOOLS)
         if isinstance(call, str):
             require(call not in finished)
             if call in pending:
@@ -236,7 +239,7 @@ def _app_history(items, tools):
             require(call in local_calls)
             local_calls.remove(call)
         if ns in _APP_TOOLS or name == 'forecast':
-            require(ns in advertised and kind == 'function_call' and name in _APP_TOOLS[ns]
+            require(ns in _APP_TOOLS and kind == 'function_call' and name in _APP_TOOLS[ns]
                     and isinstance(item.get('arguments'),str) and isinstance(call,str)
                     and re.fullmatch(r'[A-Za-z0-9_.:-]{1,256}',call) and call not in seen)
             pending[call] = (ns,name)

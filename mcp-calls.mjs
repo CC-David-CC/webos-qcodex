@@ -17,30 +17,82 @@ function same(a,b,depth=0) {
   return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&same(a[k],b[k],depth+1));
 }
 
-// Inspect only complete SSE records. Partial argument deltas, prose, a final
-// text message, unknown formats and oversized records cannot create a call.
+// An added item can still be provisional. Index the streamed records without
+// granting access. Require the same complete call at item.done and completed,
+// including any fragments that were visible to the native client.
 function events(onItem,cancel) {
   const decoder=new TextDecoder('utf-8',{fatal:true});
-  let buffer='',skip=false,closed=false;
-  return chunk=>{
-    if (closed) return;
-    try { buffer+=decoder.decode(chunk,{stream:true}); }
-    catch { closed=true;cancel();return; }
-    const records=buffer.split(/\r?\n\r?\n/);
-    buffer=records.pop();
-    for (const raw of records) {
-      if (skip||raw.length>65536) { skip=false;continue; }
-      if (!raw.includes('response.')) continue;
-      const data=raw.split(/\r?\n/).filter(s=>s.startsWith('data:')).map(s=>s.slice(5)).join('\n');
-      let event;
-      try { event=JSON.parse(data); } catch { continue; }
-      if (event?.type==='response.output_item.done') onItem(event.item);
-      else if (event?.type==='response.completed') { closed=true;return; }
-      else if (['response.failed','response.incomplete','error'].includes(event?.type)) {
-        closed=true;cancel();return;
+  const slots=new Map();
+  let buffer='',closed=false,responseId;
+  const check=ok=>{if (!ok) throw Error('Inconsistent app call');};
+  const identity=(a,b,provisional=false)=>['type','id','call_id','name','namespace']
+    .every(k=>a[k]===b[k]||provisional&&a[k]===undefined);
+  function record(event) {
+    const {type,item,output_index:index,response}=event;
+    if (type==='response.created') {
+      check(!responseId&&typeof response?.id==='string'&&response.id.length);
+      responseId=response.id;
+    } else if (type==='response.completed') {
+      check(response?.status==='completed'&&(!responseId||response.id===responseId)&&Array.isArray(response.output));
+      const ids=new Set(),calls=new Set(),accepted=[];
+      for (const [i,final] of response.output.entries()) {
+        const prior=slots.get(i)?.done;
+        if (!prior&&final?.type!=='function_call') continue;
+        check(prior&&identity(prior,final)&&prior.arguments===final.arguments&&
+          (final.status===undefined||final.status==='completed')&&!ids.has(final.id)&&!calls.has(final.call_id));
+        ids.add(final.id);
+        calls.add(final.call_id);
+        accepted.push(final);
+      }
+      check(accepted.length===slots.size);
+      closed=true;
+      for (const call of accepted) onItem(call);
+    } else if (['response.failed','response.incomplete','response.cancelled','error'].includes(type)) {
+      closed=true;cancel();
+    } else if (type==='response.function_call_arguments.delta'||type==='response.function_call_arguments.done') {
+      const slot=slots.get(index);
+      check(slot&&!slot.done&&!slot.sealed&&event.item_id===slot.added?.id);
+      if (type.endsWith('.delta')) {
+        check(typeof event.delta==='string'&&slot.args.length+event.delta.length<=65536);
+        slot.args+=event.delta;
+      } else {
+        check(typeof event.arguments==='string'&&(!slot.args||slot.args===event.arguments));
+        slot.args=event.arguments;
+        slot.sealed=true;
+      }
+    } else if (type==='response.output_item.added'||type==='response.output_item.done') {
+      if (item?.type!=='function_call') return;
+      check(Number.isSafeInteger(index)&&index>=0&&typeof item.id==='string'&&item.id.length);
+      const slot=slots.get(index);
+      if (type.endsWith('.added')) {
+        check(!slot&&(item.arguments===undefined||typeof item.arguments==='string'));
+        slots.set(index,{added:item,args:item.arguments??''});
+      } else {
+        check(typeof item.call_id==='string'&&callPattern.test(item.call_id)&&typeof item.name==='string'&&item.name.length&&
+          typeof item.arguments==='string'&&(item.status===undefined||item.status==='completed')&&
+          (!slot||!slot.done&&identity(slot.added,item,true)&&(!slot.args&&!slot.sealed||slot.args===item.arguments)));
+        slots.set(index,{done:item});
       }
     }
-    if (buffer.length>65536) { skip=true;buffer=buffer.slice(-3); }
+  }
+  return chunk=>{
+    if (closed) return;
+    try {
+      buffer+=decoder.decode(chunk,{stream:true});
+      const records=buffer.split(/\r?\n\r?\n/);
+      buffer=records.pop();
+      for (const raw of records) {
+        if (closed) return;
+        check(raw.length<=65536);
+        const lines=raw.split(/\r?\n/);
+        const data=lines.filter(s=>s.startsWith('data:')).map(s=>s.slice(5)).join('\n');
+        if (!data) continue;
+        const event=JSON.parse(data);
+        check(lines.every(s=>!s.startsWith('event:')||s.slice(6).trim()===event.type));
+        record(event);
+      }
+      check(buffer.length<=65536);
+    } catch { closed=true;cancel(); }
   };
 }
 
@@ -72,7 +124,7 @@ export function appCalls(registrations,lifetime) {
   function start(tools) {
     stop();
     const controller=new AbortController(),pending=new Map(),offered=new Map();
-    run={controller,pending};
+    run={controller,pending,offered};
     for (const group of tools??[]) {
       if (group?.type!=='namespace'||!Array.isArray(group.tools)) continue;
       for (const [app,provider] of providers) {
@@ -106,7 +158,10 @@ export function appCalls(registrations,lifetime) {
   // frame. Retire any unclaimed calls on this one stdio connection.
   function interrupt(app) {
     const listed=providers.get(app)?.listing;
-    if (run) for (const [id,slot] of run.pending)
+    if (!run) return;
+    for (const [key,slot] of run.offered)
+      if (slot.listing===listed) run.offered.delete(key);
+    for (const [id,slot] of run.pending)
       if (slot.listing===listed) run.pending.delete(id);
   }
   function take(app,packet,signal) {

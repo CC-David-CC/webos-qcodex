@@ -221,8 +221,15 @@ class Protocol(unittest.TestCase):
                          [call,dict(reply,type='custom_tool_call_output')],[dict(local,call_id='c1'),call,reply]]:
             with self.subTest(items=sequence), self.assertRaises(web.HTTPBadRequest):
                 check([group],sequence)
-        with self.assertRaises(web.HTTPBadRequest):
-            check([],[call,reply])
+        for tools in ([],[dict(type='function',name='exec_command')]):
+            check(tools,[call,reply])
+            check(tools,[call,reply],text={'format':TITLE_FORMAT})
+            check(tools,[local,dict(reply,call_id='local',output='OK'),call,reply,context])
+            for items in [[call],[call,reply,reply],[call,dict(reply,call_id='wrong')],
+                          [dict(call,name='other'),reply],[dict(call,namespace='mcp__other'),reply],
+                          [call,dict(reply,output=[picture()])],[dict(reply,namespace='mcp__weather')]]:
+                with self.subTest(items=items), self.assertRaises(web.HTTPBadRequest):
+                    check(tools,items)
         for choice in [dict(type='mcp',name='forecast'),dict(type='function',name='mcp__weather__forecast')]:
             with self.assertRaises(web.HTTPBadRequest):
                 check([group],tool_choice=choice)

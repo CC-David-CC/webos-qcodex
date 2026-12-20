@@ -9,14 +9,16 @@ import {weatherMcp} from '../weather-mcp.mjs';
 
 const bytes=s=>new TextEncoder().encode(s);
 const operation=()=> 'op_'+randomUUID().replaceAll('-','');
-const stream=(type,item)=>'event: '+type+'\r\ndata: '+JSON.stringify({type,item})+'\r\n\r\n';
-const done=item=>stream('response.output_item.done',item);
+const stream=(type,item,extra={})=>'event: '+type+'\r\ndata: '+JSON.stringify({type,output_index:0,item,...extra})+'\r\n\r\n';
+const done=(item,i=0)=>stream('response.output_item.done',item,{output_index:i});
+const completed=(...output)=>stream('response.completed',null,{response:{status:'completed',output}});
+const full=(...output)=>output.map(done).join('')+completed(...output);
 const weather={id:'forecast',description:'Fixture forecast',parameters:{type:'object',required:['city'],
   properties:{city:{type:'string',minLength:2,maxLength:120}},additionalProperties:false}};
 const group={type:'namespace',name:'mcp__weather',tools:[{type:'function',name:'forecast'}]};
 const sample={city:'São Paulo, 27, BR',window:7};
 function call(id='first',args=sample) {
-  return {type:'function_call',namespace:'mcp__weather',name:'forecast',call_id:id,arguments:JSON.stringify(args)};
+  return {type:'function_call',id:'fc_'+id,namespace:'mcp__weather',name:'forecast',call_id:id,arguments:JSON.stringify(args)};
 }
 function pipes(body,signal=new AbortController().signal) {
   const writes=[];
@@ -51,7 +53,7 @@ async function fixture(custom) {
     params:{name:'forecast',arguments:args},link:null,request:{operation:operation(),tool:'mcp__weather__forecast'}});
   function select(item=call(),groups=[group]){
     const response=guest.calls.start(groups);
-    const chunk=bytes(done(item));
+    const chunk=bytes(full(...(Array.isArray(item)?item:[item])));
     for(const byte of chunk)response.push(Uint8Array.of(byte));
     return response;
   }
@@ -134,8 +136,7 @@ test('unadvertised, partial, mixed and last-window calls are rejected, including
 test('provider calls and arguments cannot be exchanged across tabs or matched to a neighboring call',async()=>{
   const left=await fixture(),right=await fixture();
   const body={city:'Salem'};
-  const r=left.select();
-  r.push(bytes(done(call('second',body))));
+  left.select([call(),call('second',body)]);
   assert.equal(await right.invoke(left.packet()),null);
   right.select(call('second',body));
   assert.equal(await left.invoke(right.packet(body,'second')),null);
@@ -214,7 +215,7 @@ test('only a successful signed stream offers tools, with no synthetic receipts o
       send:async()=>{
         sent++;
         const payload=mode==='text'?stream('response.output_text.delta',call()):done(call());
-        return new Response(payload+(mode==='failed'?stream('response.failed',{}):stream('response.completed',{})),{
+        return new Response(payload+(mode==='failed'?stream('response.failed',{}):completed(call())),{
           status:mode==='denied'?403:200,
           headers:{'content-type':mode==='bad-type'?'text/plain':'text/event-stream'}
         });
@@ -228,4 +229,55 @@ test('only a successful signed stream offers tools, with no synthetic receipts o
     assert.equal(charged,1);
     assert.equal(sent,1);
   }
+});
+
+test('only the matching final output can confirm streamed identity, arguments and status',async()=>{
+  const item=call(),other=call('other');
+  const added=(change={})=>stream('response.output_item.added',{...item,arguments:'',status:'in_progress',...change});
+  const delta=text=>stream('response.function_call_arguments.delta',null,{item_id:item.id,delta:text});
+  const end=(args=item.arguments)=>stream('response.function_call_arguments.done',null,{item_id:item.id,arguments:args});
+  const body=done(item)+completed(item),parts=delta(item.arguments.slice(0,8))+delta(item.arguments.slice(8));
+  for (const change of [{},{name:undefined},{name:undefined,namespace:undefined}]) {
+    const h=await fixture();
+    const response=h.guest.calls.start([group]);
+    response.push(bytes(added(change)+parts+end()+done(item)));
+    assert.equal(await h.invoke(h.packet()),null);
+    response.push(bytes(completed(item)));
+    assert.ok(await h.invoke(h.packet()));
+    assert.equal(h.calls.length,1);
+  }
+  const contradicted=[{id:other.id},{name:'lookup'},{namespace:'mcp__other'},{call_id:other.call_id},{arguments:'{}'}];
+  for (const streamBody of [done(item),completed(item),done(item)+completed(),done(item)+completed(item,item),
+    done(item)+body,added()+delta('{}')+body,added()+parts+end('{}')+body,
+    added()+delta('{"city":')+body,added({name:'fore'})+body,added({call_id:'f'})+body,
+    ...contradicted.map(change=>added(change)+body),
+    ...contradicted.map(change=>done(item)+completed({...item,...change})),
+    done(item)+completed({...item,status:'failed'}),
+    done(item)+stream('response.completed',null,{response:{status:'failed',output:[item]}}),
+    done(item)+completed(item).replace('event: response.completed','event: response.failed')]) {
+    const h=await fixture();
+    h.guest.calls.start([group]).push(bytes(streamBody));
+    assert.equal(await h.invoke(h.packet()),null);
+    assert.equal(h.calls.length,0);
+  }
+  const h=await fixture();
+  const response=h.guest.calls.start([group]);
+  response.push(bytes(done(item)));
+  h.guest.calls.interrupt('weather');
+  response.push(bytes(completed(item)));
+  assert.equal(await h.invoke(h.packet()),null);
+});
+
+test('a provisional match to another enabled tool cannot authorize either operation',async()=>{
+  const tools=['forecast','lookup'].map(name=>({name,inputSchema:weather.parameters,description:'fixture'}));
+  const server=appServer(tools,async()=>assert.fail('inconsistent selection dispatched'));
+  const h=await fixture([{app:'weather',tools,server}]);
+  const selection=h.guest.calls.start([{...group,tools:tools.map(t=>({type:'function',name:t.name}))}]);
+  const earlier={...call(),name:'lookup',arguments:''};
+  selection.push(bytes(stream('response.output_item.added',earlier)+full(call())));
+  assert.equal(await h.invoke(h.packet()),null);
+  const second=h.packet();
+  second.params.name='lookup';
+  second.request.tool='mcp__weather__lookup';
+  assert.equal(await h.invoke(second),null);
 });
