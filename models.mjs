@@ -13,6 +13,45 @@ export function spawnWarm(vm, options, signal) {
   return vm.spawn(bin+'/qcodex',[],{...options,signal,env:{...options.env,WEBOS_QCODEX_WARM:'1'}});
 }
 
+// Codex can close its local HTTP socket as soon as it sees a terminal SSE
+// record. Let the disk helper check its done frame and exit before Codex
+// sees the final blank line. A genuine disconnect still cancels the helper.
+const finishResponse = String.raw`
+import base64, contextlib, re
+terminal = re.compile(rb'\nevent: ?(?:response\.(?:completed|incomplete|failed|cancelled)|error)(?=\r?\n)')
+read_frames = guest['frames']
+def frames(client, line):
+    with contextlib.closing(read_frames(client, line)) as source:
+        first = next(source, None)
+        if first is None:
+            return
+        yield first
+        if first.get('status') != 200:
+            yield from source
+            return
+        tail, final = b'\n', False
+        held = bytearray()
+        left = guest['MAX_RESPONSE']
+        for frame in source:
+            guest['require'](frame.keys() == {'data'} and isinstance(frame['data'], str))
+            chunk = base64.b64decode(frame['data'], validate=True)
+            left -= len(chunk)
+            guest['require'](0 < len(chunk) <= 8192 and left >= 0)
+            if not held:
+                scan = tail + chunk
+                if not final and (match := terminal.search(scan)):
+                    final = True
+                    scan = scan[match.end():]
+                if not final or (b'\n\n' not in scan and b'\n\r' not in scan):
+                    tail = scan[-48:]
+                    yield frame
+                    continue
+            held.extend(chunk)
+    for offset in range(0, len(held), 8192):
+        yield {'data':base64.b64encode(held[offset:offset+8192]).decode('ascii')}
+guest['frames'] = frames
+`;
+
 export async function installProfile(vm, id, signal) {
   if (!profiles.has(id)) throw Error('Unknown model');
   const script = `#!/usr/bin/python3 -I
@@ -34,7 +73,7 @@ def envelope(data, headers):
     env = dict(guest, MODEL=body['model'], parse=parse)
     return types.FunctionType(validate.__code__, env)(data, headers)
 guest['envelope'] = envelope
-original = guest['native_command']
+${finishResponse}original = guest['native_command']
 def launch(launcher, port, home, args):
     interactive = not args or guest['resume_options'](args)
     try:

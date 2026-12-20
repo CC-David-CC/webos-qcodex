@@ -1,4 +1,5 @@
 """Exercise the generated profile and exact guest argument builder without a VM or a model call."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -75,6 +76,71 @@ class ModelProfile(unittest.TestCase):
             raise ValueError(result.exception.code)
         argv, = sent
         return argv, guest['MODEL']
+
+    def framed(self, parts, *, status=200, fail=False):
+        script, _ = self.initial[QWEN]
+        guest = runpy.run_path(str(ROOT / 'guest/qcodex'))['main'].__globals__
+        state = []
+        def source(client, line):
+            try:
+                yield {'status':status}
+                for part in parts:
+                    yield {'data':base64.b64encode(part).decode()}
+                if fail:
+                    raise ValueError('broken pipe')
+                state.append('done')
+            finally:
+                state.append('closed')
+        guest['frames'] = source
+        exec('def entry(args): return 0', guest)
+        with patch.object(runpy, 'run_path', return_value={'main':guest['entry']}), self.assertRaises(SystemExit) as result:
+            exec(script, {})
+        self.assertEqual(result.exception.code, 0)
+        reply = guest['frames'](None, b'')
+        self.assertEqual(next(reply), {'status':status})
+        return reply, state
+
+    def test_terminal_event_waits_for_successful_helper_exit_at_every_split(self):
+        first = b'event: response.output_text.delta\ndata: {"delta":"event: response.completed"}\n\n'
+        for name in (b'completed', b'incomplete', b'failed', b'cancelled'):
+            for eol in (b'\n', b'\r\n'):
+                last = eol.join([b'event: response.' + name, b'data: {}', b'', b''])
+                for i in range(1, len(last)):
+                    with self.subTest(name=name, end=eol, split=i):
+                        reply, state = self.framed([first, last[:i], last[i:]])
+                        self.assertEqual(base64.b64decode(next(reply)['data']), first)
+                        self.assertEqual(state, [])
+                        wire = bytearray()
+                        for frame in reply:
+                            wire.extend(base64.b64decode(frame['data'], validate=True))
+                            if wire.endswith(eol + eol):
+                                self.assertEqual(state, ['done','closed'])
+                        self.assertEqual(wire, last)
+
+    def test_broken_or_closed_helper_never_publishes_its_terminal_record(self):
+        event = b'event: response.completed\ndata: {}\n\n'
+        reply, state = self.framed([event], fail=True)
+        with self.assertRaisesRegex(ValueError, 'broken pipe'):
+            next(reply)
+        self.assertEqual(state, ['closed'])
+        reply, state = self.framed([b'data: working\n\n', event])
+        next(reply)
+        reply.close()
+        self.assertEqual(state, ['closed'])
+
+    def test_terminal_frame_preserves_wire_order_and_errors_stay_streamed(self):
+        data = b'event: response.completed\ndata: {"message":"' + b'x'*18000 + b'"}\n\n'
+        data += b': trailing comment\n\n'
+        reply, state = self.framed([data[i:i+4093] for i in range(0,len(data),4093)])
+        chunks = [base64.b64decode(frame['data'], validate=True) for frame in reply]
+        self.assertEqual(b''.join(chunks), data)
+        self.assertTrue(all(0 < len(chunk) <= 8192 for chunk in chunks))
+        self.assertEqual(state, ['done','closed'])
+        reply, state = self.framed([b'{"error":"busy"}'], status=429)
+        self.assertEqual(base64.b64decode(next(reply)['data']), b'{"error":"busy"}')
+        self.assertEqual(state, [])
+        reply.close()
+        self.assertEqual(state, ['closed'])
 
     def test_starting_model_is_local_and_picker_writes_win(self):
         for model, (_, seed) in self.initial.items():
