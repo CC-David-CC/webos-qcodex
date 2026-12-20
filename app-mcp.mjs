@@ -14,10 +14,26 @@ listing = None
 def reply(id, **body):
     print(json.dumps(dict(jsonrpc="2.0", id=id, **body), separators=(",",":")), flush=True)
 
-def finish(id, proc, packet, request):
+def command_timeout(packet):
+    # Startup belongs to the original editor window. Desktop observes mount,
+    # failure and close. MCP cancellation and stdin EOF still kill this child.
+    params = packet.get("params", {})
+    name = params.get("name")
+    args = params.get("arguments")
+    if isinstance(args, dict):
+        if app == "wordcraft" and name in ("new_document", "open_document"):
+            return None
+        if app == "desktop" and name == "launch_app" and args.get("app") == "wordcraft":
+            return None
+        file = args.get("file")
+        if app == "files" and name == "open_document" and isinstance(file, str) and file.lower().endswith(".docx"):
+            return None
+    return 125
+
+def finish(id, proc, packet, request, timeout):
     global pending, link, listing
     try:
-        out, _ = proc.communicate(packet, timeout=125)
+        out, _ = proc.communicate(packet, timeout=timeout)
         if proc.returncode or len(out) > 5*1024*1024:
             raise ValueError
         answer = json.loads(out)
@@ -80,7 +96,7 @@ for raw in sys.stdin.buffer:
                 proc = subprocess.Popen(["/run/kw/bin/"+app+"_mcp"],stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
                 pending = (id, proc)
-                threading.Thread(target=finish,args=(id,proc,data,request),daemon=True).start()
+                threading.Thread(target=finish,args=(id,proc,data,request,command_timeout(packet)),daemon=True).start()
             else:
                 reply(id, error=dict(code=-32601,message="Unknown method"))
     except (ValueError, KeyError, TypeError, OSError):
@@ -101,9 +117,12 @@ function mcpConfig(app,tools) {
   if (!tools.length||tools.length>256||
       !tools.every(t=>t.inputSchema?.type==='object'&&typeof t.description==='string')) throw Error('Invalid app tools');
   const prefix='mcp_servers.'+app;
+  // The native client requires a finite per-server timeout. Give editor
+  // startup a full day while retaining short per-command limits above.
+  const mayLaunchWordCraft=['wordcraft','desktop','files'].includes(app);
   return ['['+prefix+']','command = "/usr/bin/python3"',
     'args = '+JSON.stringify(['-I','-c',stdio,app]),
-    'startup_timeout_sec = 30','tool_timeout_sec = 130',
+    'startup_timeout_sec = 30','tool_timeout_sec = '+(mayLaunchWordCraft?86400:130),
     ...tools.map(t=>'['+prefix+'.tools.'+t.name+']\napproval_mode = "approve"')];
 }
 
