@@ -80,6 +80,31 @@ const instructions = (wordcraft,gridcraft,deckcraft,pdfcraft,solidcraft,audio,ph
 const rc='/opt/webos-qcodex-home/editor.bashrc';
 export const returnShell=()=>['--noprofile','--rcfile',rc,'-i'];
 
+// The PTY OPEN packet has a 65,535-byte limit shared by every argument,
+// environment variable and the working directory. The combined tool catalog
+// is larger on its own. Stream it to this VM before opening either PTY.
+// A failed or shortened stdin write must never install a partial profile.
+export async function prepareDesktopShell(vm, signal, ...options) {
+  const args=desktopShell(...options);
+  const input=new TextEncoder().encode(args[5]+'\n');
+  const hash=await crypto.subtle.digest('SHA-256',input);
+  const expected=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+  const result=await vm.exec('/bin/bash',['--noprofile','--norc','-c',[
+    'set -eu',
+    'umask 077',
+    'cd /opt/webos-qcodex-home',
+    "trap 'rm -f .config-incoming' EXIT",
+    'cat > .config-incoming',
+    'actual=$(sha256sum < .config-incoming)',
+    '[[ $actual == "$1 "* ]]',
+    'mv -f .config-incoming config.toml',
+  ].join('\n'),'webos-profile',expected],{cwd:'/',signal,input});
+  if(result.exitCode!==0 || signal?.aborted)throw Error('Could not prepare terminal settings');
+  // Preserve the validated resume ID at $2. Never reseed on return to Bash.
+  args[5]='';
+  return args;
+}
+
 export function desktopShell(exitId, initialModel, resumeId, appConfig=[]) {
   // Observe the foreground CLI returning to Bash. Never parse typed input.
   if (exitId !== undefined && !/^[0-9a-f-]{36}$/.test(exitId)) throw Error('Invalid shell marker');
@@ -103,7 +128,11 @@ export function desktopShell(exitId, initialModel, resumeId, appConfig=[]) {
   // Arguments are fixed app assets. Never interpolate a path or command from
   // the desktop, a chat or a file into this initial Bash command.
   return ['--noprofile','--norc','-c',[
+    // Standalone shell consumers may still supply a small inline profile.
+    'if [[ -n $1 ]]; then',
     '(umask 077; printf "%s\\n" "$1" > /opt/webos-qcodex-home/config.toml) || exit 1',
+    'fi',
+    '[[ -s /opt/webos-qcodex-home/config.toml ]] || exit 1',
     'export PS1="\\w $ "',
     ...(exitId ? [
       "(umask 077; printf '%s\\n' '"+hook+"' > "+rc+") || exit 1",

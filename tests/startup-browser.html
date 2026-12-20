@@ -3,7 +3,7 @@
 <script type="module">
 import {Terminal} from '/xterm.mjs';
 import {createKernel} from '/dist/web.mjs';
-import {desktopShell} from '/desktop.mjs';
+import {prepareDesktopShell} from '/desktop.mjs';
 import {terminalOutput} from '/output.mjs';
 import {createHistory} from '/history.mjs';
 import {resumeCommand} from '/resume.mjs';
@@ -75,7 +75,7 @@ try {
       webos_resume:resumeCommand({history,valid:()=>true}),webos_responses:async()=>{requests++;return 1;}},
   });
   await installProfile(vm,model,signal);
-  shell=pty=await vm.spawn('/bin/bash',desktopShell(id,model),options);
+  shell=pty=await vm.spawn('/bin/bash',await prepareDesktopShell(vm,signal,id,model),options);
   terminal.onData(x=>{if(warm.accepts(x))pty.write(x).catch(error=>{failed=error;});});
   shell.output.pipeTo(terminalOutput(()=>terminal,signal),{signal}).catch(error=>{if(!signal.aborted)failed=error;});
   void warm.start();

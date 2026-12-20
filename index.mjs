@@ -21,7 +21,7 @@ import {MODEL, profiles, bin, installProfile, spawnWarm} from './models.mjs';
 import {webosCommand} from './bridge.mjs';
 import {resumeCommand,resumeDirectory,resumeInput,resumeReminder} from './resume.mjs';
 import {createHistory,savedChoice} from './history.mjs';
-import {desktopCommand,desktopShell,returnShell} from './desktop.mjs';
+import {desktopCommand,prepareDesktopShell,returnShell} from './desktop.mjs';
 import {appsPanel} from './apps-panel.mjs';
 import {installSelection} from './selection.mjs';
 import {terminalOutput} from '../terminal-arm64/output.mjs';
@@ -512,7 +512,7 @@ export function mount(host) {
       }
       const pipe=()=>shell.output.pipeTo(terminalOutput(()=>valid()&&!closing&&renderer,turns.signal),{signal});
       if (initial) state('waiting','Opening the selected chat…');
-      await open(desktopShell(exitId,selected,initial?.id,guest.config));
+      await open(await prepareDesktopShell(vm,signal,exitId,selected,initial?.id,guest.config));
       if (closing) return;
       void preparePython();
       if (initial) {
