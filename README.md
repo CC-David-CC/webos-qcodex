@@ -6,7 +6,7 @@ Use the interactive qcodex CLI in a separate ARM64 Linux terminal in your browse
 
 1. Sign in to WebOS. Open **Apps**, then **Programming**, then **qcodex**.
 2. Read the access and cost notice. Choose **Open terminal** to open Bash. Starting qcodex can take a minute or more. WebOS downloads the Linux disk in compressed pieces as they are needed. The browser can keep them between visits and discard them to free space. For a small Linux shell without the assistant, use the original **Terminal (ARM64)**.
-3. Python and qcodex start in the background. You can use Bash immediately. Try `ls` or change folders. Run the last line when the qcodex indicator says **Ready**. An early command returns to Bash without queuing a launch. The first plain `qcodex` in `/workspace` uses the prepared terminal. You can open the model picker with `/model` as soon as its prompt appears. If setup times out after five minutes, Bash stays open. Choose **Retry** to start again. Other folders and saved chats start in their own context and can take extra time.
+3. Python and qcodex start in the background. You can use Bash immediately. Try `ls` or change folders. Run the last line when the qcodex indicator says **Ready**. An early command returns to Bash without queuing a launch. The first plain `qcodex` in `/workspace` uses the prepared terminal. You can open the model picker with `/model` as soon as its prompt appears. If setup times out after five minutes, Bash stays open. Choose **Retry** to start again. Later launches and other folders start a new session in your current directory. Wait for the prompt before typing. If startup fails, run the command again. Saved chats open separately.
 
 ```sh
 mkdir -p Documents/project1
@@ -30,7 +30,7 @@ When you see the Bash prompt ending in `$`, try typing `cd Doc` and press **Tab*
 - **Up** recalls the previous shell command. **Left** and **Right** move through it.
 - **Ctrl+A** and **Ctrl+E** go to the start and end of the command. **Ctrl+W** removes the previous word and **Ctrl+U** clears back to the start.
 - **Ctrl+C** interrupts the running command or clears the current prompt. **Esc** dismisses menus or returns to the prompt. Both keep the editor linked. Select text and right-click **Copy** to copy it.
-- Run `qcodex` to start the assistant in that folder. On a fresh start, Linux can still be loading the program when its first screen appears. Give it a few seconds if your first letters take a moment to show up. Check the line before pressing **Enter**. Type `/quit` to return to Bash.
+- Run `qcodex` to start the assistant in that folder. The first prompt in a fresh chat appears when the model picker is ready. Check the line before pressing **Enter**. Type `/quit` to return to Bash.
 
 You can type the next shell command while a listing scrolls. The shell runs it when the previous command finishes. If a program asks for input, it can read those keys itself. Linux also controls whether your typing appears, so a password prompt can stay blank.
 
@@ -142,8 +142,8 @@ The 128 MiB limit covers one encoded request, including the conversation, tools 
 
 ## Stay in control
 
-- Type `/goal` to check the goal. Use `/goal pause`, `/goal resume`, `/goal edit` or `/goal clear` to manage it while qcodex is running.
-- Press **Esc** to interrupt a turn. **End session** stops the Linux guest. Completed file writes and charges remain. Check Files before retrying any interrupted request.
+- Type `/goal` to check the goal. `/goal pause` stops future turns. The current turn can finish and use more credits. Use `/goal resume`, `/goal edit` or `/goal clear` to manage it while qcodex is running.
+- Press **Esc** while **Working** to interrupt the current turn. **End session** stops the Linux guest. Completed file writes and charges remain. Check Files before retrying any interrupted request.
 - For an ordinary question, type it at the qcodex prompt. Use `/quit` to return to Bash. Reopen the app for a fresh terminal after ending the session.
 - If a file has changed in another app, check the latest copy in Files. Reopen qcodex before trying to edit it again.
 - If a request stays pending, check **Account Management**, then **API keys** and the request history. Checking a charge does not repeat the model call.
@@ -164,7 +164,7 @@ Sign in to the same account. Open qcodex, choose **Open terminal**, and run one 
 
 The list uses titles, folders and dates. A new device fetches the full saved conversation only after you choose it. Type `/rename Garden project` in the conversation to choose a name yourself. Listing conversations, opening one and assigning your own name use no model credits.
 
-The account stores chat records separately from your Files drive. Running programs end with the terminal. Check the goal and current files before asking for more work.
+The account stores chat records separately from your Files drive. Running programs end with the terminal. Resuming a chat in a new terminal restores its messages. A goal never restarts automatically there. Check status with `/goal` and review your files before asking for more work.
 
 To remove a saved conversation, select **Manage saved chats** on the opening screen. Use **Delete** beside the correct title and choose **Delete permanently**. Removing a saved chat leaves documents, API request history and billing receipts in place. Finish work in other windows before deleting it.
 

@@ -11,11 +11,12 @@ const title='\x1b]0;'+id+' | workspace\x07';
 const encoded=value=>new TextEncoder().encode(value);
 
 function setup(open){
-  const controller=new AbortController(),events=[],output=[],messages=[];
+  const controller=new AbortController(),events=[],output=[],messages=[],dirs=[];
   let pipe,boots=0,closes=0;
   const term=warmTerminal({
     signal:controller.signal,
-    spawn:async signal=>{
+    spawn:async (signal,cwd)=>{
+      dirs.push(cwd);
       const n=++boots;
       const arm={output:new ReadableStream({start(c){pipe=c;}}),close:()=>{closes++;}};
       return open?open(n,arm,signal):arm;
@@ -23,11 +24,11 @@ function setup(open){
     display:data=>output.push(data),status:(phase,text)=>{events.push(phase);messages.push(text);},
     attach:()=>events.push('attach'),detach:()=>events.push('detach'),
   });
-  return {term,events,output,messages,controller,
+  return {term,events,output,messages,controller,dirs,
     input:value=>pipe.enqueue(encoded(value)),
     split:value=>{for(const byte of encoded(value))pipe.enqueue(Uint8Array.of(byte));},
     end:()=>pipe.close(),count:()=>boots,closed:()=>closes,
-    launch:(mode='interactive',signal=controller.signal)=>term.launch({args:[mode],signal})};
+    launch:(mode='interactive',signal=controller.signal,cwd='/workspace')=>term.launch({args:[mode],signal,cwd})};
 }
 
 test('only a fresh launch after idle and configuration can take the prepared terminal',async()=>{
@@ -60,7 +61,7 @@ test('only a fresh launch after idle and configuration can take the prepared ter
   assert.equal(await attached,0);
   await boot;
   assert.ok(t.events.includes('detach'));
-  assert.equal(await t.launch(),76);
+  assert.equal(await t.launch('normal'),76);
   await t.term.start();
   assert.equal(t.count(),1);
 });
@@ -180,7 +181,74 @@ test('a separate interactive session retires an unused root PTY before a new def
   await boot;
   assert.equal(t.closed(),1);
   assert.equal(t.events.at(-1),'loaded');
-  assert.equal(await t.launch(),76);
+  assert.equal(await t.launch('normal'),76);
   assert.equal(t.events.includes('failed'),false);
   assert.deepEqual(t.output,[]);
+});
+
+test('a fresh foreground launch waits in its real directory, then restores Bash on exit',async()=>{
+  const t=setup(),boot=t.term.start();
+  t.input(start+title+idle+'unused');
+  await tick();
+  assert.equal(await t.launch('interactive',undefined,'relative'),74);
+  const folder='/workspace/Documents/My $folder';
+  const launched=t.launch('interactive',undefined,folder);
+  assert.equal(t.term.accepts('not for bash\r'),false);
+  assert.equal(t.term.accepts('\x03'),true);
+  await boot;await tick();
+  assert.deepEqual(t.dirs,[undefined,folder]);
+  assert.equal(t.closed(),1);
+  assert.equal(await t.launch(),75);
+  t.input(start+idle+'prompt');
+  await tick();
+  assert.doesNotMatch(t.messages.at(-1),/Bash is available/);
+  assert.deepEqual(t.output,[]);
+  t.split(title.replace('workspace','My $folder'));
+  await tick();
+  assert.equal(t.events.at(-1),'attach');
+  assert.equal(t.term.accepts('/model\r'),true);
+  assert.match(t.output[0],/prompt/);
+  assert.doesNotMatch(t.output[0],/unused/);
+  assert.ok(!t.output[0].includes(id));
+  t.end();
+  assert.equal(await launched,0);
+  assert.equal(t.term.accepts('next command'),true);
+  const again=t.launch();
+  await tick();
+  assert.deepEqual(t.dirs,[undefined,folder,'/workspace']);
+  t.input(start+idle+title+'new');
+  t.end();
+  assert.equal(await again,0);
+  assert.match(t.output.at(-1),/new/);
+  assert.equal(t.events.filter(e=>e==='detach').length,2);
+});
+
+test('an interrupted, timed-out or rejected cold session never sends its draft to Bash',async ctx=>{
+  ctx.mock.timers.enable({apis:['setTimeout']});
+  const t=setup(),boot=t.term.start();
+  t.input(start+title+idle);
+  await tick();
+  assert.equal(await t.launch('separate'),76);
+  await boot;
+  const cancel=new AbortController(),launched=t.launch('interactive',cancel.signal);
+  await tick();
+  t.input(start+idle+'draft');
+  assert.equal(t.term.accepts('early paste'),false);
+  cancel.abort();
+  assert.equal(await launched,74);
+  assert.equal(t.term.accepts('back in bash'),true);
+  const timeout=t.launch();
+  await tick();
+  ctx.mock.timers.tick(5*60_000);
+  assert.equal(await timeout,74);
+  assert.deepEqual(t.output,[]);
+  const rejected=t.launch();
+  await tick();
+  t.input('Unsupported qcodex model in this terminal. Check config.toml.\r\n');
+  t.end();
+  assert.equal(await rejected,74);
+  assert.match(t.output.at(-1),/Unsupported qcodex model/);
+  assert.equal(t.events.includes('attach'),false);
+  assert.equal(t.events.at(-1),'loaded');
+  assert.equal(await t.launch('normal'),76);
 });

@@ -16,7 +16,7 @@ parser.add_argument('--disk', type=Path, required=True, help='qcodex EROFS disk 
 parser.add_argument('--resume', type=Path, help='Override resume.mjs for an isolated test')
 parser.add_argument('--composer', action='store_true', help='Type into the interactive CLI with the WebOS xterm')
 parser.add_argument('--startup', choices=['68x36', '38x24', '20x4'], help='Check first launch and immediate /model')
-parser.add_argument('--defaults', choices=['root', 'folder', 'resume'], help='Check /model across interactive launches')
+parser.add_argument('--defaults', choices=['root', 'folder', 'resume', 'paths'], help='Check /model across interactive launches')
 options = parser.parse_args()
 if options.defaults:
     if options.startup:

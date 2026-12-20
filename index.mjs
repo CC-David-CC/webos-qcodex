@@ -86,7 +86,7 @@ export function mount(host) {
   const controls = make('div','qcodex-actions');
   controls.append(refresh,hideCosts);
   breakdown.append(make('strong','','Model requests in this window'),summary,amounts,
-    make('p','','A goal may use several requests. See API requests in Account Management for the full billing history.'),controls);
+    make('p','','A goal may use several requests. /goal pause stops future turns. The current turn can finish and use more credits. Press Esc while Working to interrupt it. See API requests in Account Management for the full billing history.'),controls);
   breakdown.addEventListener('keydown',event=>{
     if (event.key==='Escape') { event.stopPropagation(); toggleCosts(); }
   });
@@ -195,7 +195,7 @@ export function mount(host) {
         choice.disabled = start.disabled = manage.disabled = false;
         manage.focus();
       });
-      const guide = make('p','','Use qcodex resume in the terminal to continue a chat. Deleting a saved chat leaves your WebOS Files and billing receipts in place.');
+      const guide = make('p','','In a new terminal, qcodex resume restores messages. Goals do not restart automatically. Use /goal to check status. Deleting a saved chat leaves your WebOS Files and billing receipts in place.');
       panel.append(make('h2','','Saved chats'), guide, back, note, list);
       function render() {
         list.replaceChildren();
@@ -301,7 +301,7 @@ export function mount(host) {
   }
   host.onDispose(stop);
   function send(bytes) {
-    if (!valid() || closing || !pty || input.state !== 'ready') return;
+    if (!valid() || closing || !pty || input.state !== 'ready' || !warm.accepts(bytes)) return;
     // Terminal shortcuts belong to the foreground program. They never disconnect the editor.
     void pty.write(bytes).catch(() => { if (valid()) state('ready','Input could not be sent. Check the terminal.'); });
   }
@@ -398,7 +398,7 @@ export function mount(host) {
         env:{TERM:'xterm-256color',LANG:'C.UTF-8',PS1:'\\w $ ',PATH:bin+':'+'/usr/local/bin:/usr/bin:/bin:/run/kw/bin'}});
       warm=warmTerminal({
         signal:turns.signal,
-        spawn:startup=>spawnWarm(vm,options(),startup),
+        spawn:(startup,cwd='/workspace')=>spawnWarm(vm,{...options(),cwd},startup),
         display:data=>new Promise(resolve=>renderer.write(data,resolve)),
         attach:arm=>{pty=arm;arm.resize(session.cols,session.rows);},
         detach:()=>{pty=shell;shell.resize(session.cols,session.rows);},

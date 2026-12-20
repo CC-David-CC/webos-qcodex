@@ -27,10 +27,12 @@ export function desktopShell(exitId, initialModel) {
   // An interactive launch elsewhere can change the VM defaults before
   // the first root prompt. Do not return to a stale prepared session.
   const hook='qcodex() { local mode=normal rc; '+
-    'if [[ -t 0 && -t 1 ]]; then if (( $# == 0 )) && [[ $PWD == /workspace ]]; then mode=interactive; '+
-    'elif (( $# == 0 )) || [[ $1 == resume ]]; then mode=separate; fi; fi; '+
+    'if [[ -t 0 && -t 1 ]]; then if (( $# == 0 )); then mode=interactive; '+
+    'elif [[ $1 == resume ]]; then mode=separate; fi; fi; '+
+    'if [[ $mode == interactive && ! . -ef "$PWD" ]]; then echo "Choose an existing folder with cd and try again." >&2; return 74; fi; '+
     '/run/kw/bin/'+gate+' "$mode"; rc=$?; '+
     'if (( rc == 0 )); then /run/kw/bin/webos '+exitId+' >/dev/null; return; fi; '+
+    'if (( rc == 74 )); then echo "qcodex could not start. Check your folder and terminal settings, then try again." >&2; return 74; fi; '+
     'if (( rc != 76 )); then echo "qcodex is not ready. Check the loading bar and try again. Bash is available." >&2; return 75; fi; '+
     'if (( $# )) && [[ $1 != resume ]]; then command qcodex "$@"; return; fi; command qcodex "$@"; local result=$?; /run/kw/bin/webos '+exitId+' >/dev/null; return "$result"; }';
   // Arguments are fixed app assets. Never interpolate a path or command from

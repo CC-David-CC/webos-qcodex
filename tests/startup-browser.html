@@ -15,19 +15,20 @@ const api=fixture();
 if(window.defaults==='resume')await api.seed(1);
 const history=createHistory({...api,valid:()=>true,run:'synthetic-startup'});
 const abort=new AbortController(),{signal}=abort;
+const quoted="Éva's $Budget (2026)";
 const workspace={
   getattr(path){
-    if(['/','/Documents','/Documents/project1'].includes(path))return {type:'dir',mode:0o700};
+    if(['/','/Documents','/Documents/project1','/Documents/'+quoted].includes(path))return {type:'dir',mode:0o700};
     throw Object.assign(Error('ENOENT'),{code:'ENOENT'});
   },
   readdir(path){
     if(path==='/')return [{type:'dir',name:'Documents'}];
-    if(path==='/Documents')return [{type:'dir',name:'project1'}];
+    if(path==='/Documents')return [{type:'dir',name:'project1'},{type:'dir',name:quoted}];
     return [];
   },
 };
 const [cols,rows]=window.startupSize.split('x').map(Number);
-const model=({root:'qwen4-llm-49-gpu',folder:'qwen4-r730-gpu',resume:'nemochonk-llm-60-gpu'})[window.defaults]??
+const model=({paths:'qwen4-llm-49-gpu',root:'qwen4-llm-49-gpu',folder:'qwen4-r730-gpu',resume:'nemochonk-llm-60-gpu'})[window.defaults]??
   ({68:'qwen4-llm-49-gpu',38:'nemochonk-llm-60-gpu',20:'qwen4-r730-gpu'})[cols];
 const terminal=new Terminal({cols,rows,fontSize:13});
 terminal.open(document.querySelector('#screen'));
@@ -38,6 +39,7 @@ const prompt=s=>s.includes('Ask Codex');
 const picker=s=>[...profiles.keys()].every(id=>s.includes(id));
 const uuid=/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/;
 let vm,pty,shell,phase,failed,requests=0,starts=0,screen='',names=[];
+const fresh=[];
 terminal.onTitleChange(name=>names.push(name));
 async function until(check,label,timeout=35000){
   const start=performance.now();
@@ -57,7 +59,10 @@ try {
     env:{TERM:'xterm-256color',LANG:'C.UTF-8',PS1:'\\w $ ',PATH:bin+':/usr/local/bin:/usr/bin:/bin:/run/kw/bin'}};
   const warm=warmTerminal({
     signal,
-    spawn:startup=>{starts++;return spawnWarm(vm,options,startup);},
+    spawn:(startup,cwd)=>{
+      if(cwd)fresh.push(cwd);else starts++;
+      return spawnWarm(vm,cwd?{...options,cwd}:options,startup);
+    },
     display:data=>new Promise(done=>{screen+=data;terminal.write(data,done);}),
     attach:arm=>{pty=arm;pty.resize(terminal.cols,terminal.rows);},
     detach:()=>{pty=shell;},
@@ -71,14 +76,36 @@ try {
   });
   await installProfile(vm,model,signal);
   shell=pty=await vm.spawn('/bin/bash',desktopShell(id,model),options);
-  terminal.onData(x=>{pty.write(x).catch(error=>{failed=error;});});
+  terminal.onData(x=>{if(warm.accepts(x))pty.write(x).catch(error=>{failed=error;});});
   shell.output.pipeTo(terminalOutput(()=>terminal,signal),{signal}).catch(error=>{if(!signal.aborted)failed=error;});
   void warm.start();
   await until(bash,'Bash');
   type('echo BASH-WORKS\r');
   await until(s=>s.includes('\nBASH-WORKS'),'Bash during startup');
   await until(()=>phase==='ready','ready',310000);
-  if(window.defaults){
+  if(window.defaults==='paths'){
+    type('mkdir /tmp/Dropped && cd /tmp/Dropped && rmdir /tmp/Dropped\r');
+    await until(s=>s.trimEnd().endsWith('/tmp/Dropped $'),'removed working folder');
+    type('qcodex\r');
+    await until(s=>s.includes('Choose an existing folder with cd')&&s.trimEnd().endsWith('/tmp/Dropped $'),'reject missing folder');
+    if(phase!=='ready'||fresh.length)throw Error('Started in a replacement folder');
+    type("cd \"/workspace/Documents/Éva's \\$Budget (2026)\"\r");
+    await until(s=>s.trimEnd().endsWith(quoted+' $'),'quoted path');
+    type('qcodex\r');
+    await until(()=>phase==='loading'&&fresh.length,'foreground launch');
+    if(warm.accepts('early draft\r'))throw Error('Sent draft to Bash');
+    type('echo EARLY-DRAFT\r');
+    await until(prompt,'first cold prompt',150000);
+    type('/model\r');
+    await until(picker,'immediate cold /model');
+    type('\x1b');
+    await until(s=>prompt(s)&&s.includes(quoted),'preserve quoted folder');
+    type('/exit\r');
+    await until(s=>s.trimEnd().endsWith(quoted+' $'),'leave quoted folder');
+    type('echo BASH-AGAIN\r');
+    const text=await until(s=>s.includes('\nBASH-AGAIN'),'Bash after cold launch');
+    if(screen.includes('EARLY-DRAFT')||text.includes('EARLY-DRAFT'))throw Error('Leaked draft');
+  }else if(window.defaults){
     const {checkDefaults}=await import('/tests/defaults-browser.mjs');
     await checkDefaults({scenario:window.defaults,api,type,until,prompt,picker,model});
   }else{
@@ -103,7 +130,10 @@ try {
     const exit=screen.slice(exitAt).replace(/\r\n  (?:\x1b\[36m)?codex resume [0-9a-f-]{36}(?:\x1b\[39m)?\r\n/,'');
     if(uuid.test(exit)||names.some(t=>uuid.test(t)))throw Error('Private title reached xterm after exit');
   }
-  window.result={done:true,ok:!requests&&starts===1&&phase==='loaded',requests,starts,model,cols,rows};
+  const expected={paths:['/workspace/Documents/'+quoted],root:['/workspace/Documents'],folder:['/workspace/Documents','/workspace'],resume:['/workspace']};
+  if(JSON.stringify(fresh)!==JSON.stringify(expected[window.defaults]||[]))throw Error('Unexpected interactive launches');
+  if(names.some(t=>uuid.test(t)))throw Error('Private title reached xterm');
+  window.result={done:true,ok:!requests&&starts===1&&phase==='loaded',requests,starts,model,cols,rows,fresh};
 }catch(error){
   window.result={done:true,ok:false,requests,error:String(error)};
 }finally{abort.abort();vm?.stop();}
