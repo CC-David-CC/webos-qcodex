@@ -249,3 +249,34 @@ test('the printed codex resume command forwards literal arguments to the termina
     assert.deepEqual(stdout.split('\0'),[...(resume?['qcodex']:['command','codex']),...argv,'']);
   }
 });
+
+test('weather discovery is passive and the named lookup needs no editor grant',async()=>{
+  const {req,api,calls,ctl}=fixture();
+  api.weather=(city,window,signal)=>calls.push(['forecast',city,window,signal]);
+  assert.match(await req('help'),/webos weather "Portland, Maine".*--window NUMBER/);
+  assert.match(await req('apps','wea'),/Weather.*webos weather/);
+  assert.match(await req('tools','weather'),/webos weather.*choices/);
+  assert.match(desktopShell().at(-1),/webos weather.*FIRST.*Do not guess/);
+  for(const args of [[],['Austin','2'],['Austin','--file','2'],['Austin','--window','0'],
+    ['Rome','--window','-1'],['Paris','--window','2\n3'],['Portland','--window','1','extra']])
+    await assert.rejects(req('weather',...args),/webos weather/);
+  assert.equal(calls.length,0);
+  await req('weather','São Paulo');
+  const {link}=await req('use','2');
+  await req('weather','Portland, ME, US','--window','17');
+  assert.equal((await req('windows')).linked.link,link);
+  assert.deepEqual(calls,[
+    ['forecast','São Paulo',undefined,ctl.signal],
+    ['share','2',ctl.signal],
+    ['forecast','Portland, ME, US','17',ctl.signal],
+  ]);
+});
+
+test('a plain Weather launch still opens the app and suggests the forecast command',async()=>{
+  const {req,api,calls}=fixture();
+  api.weather=()=>assert.fail('No implicit forecast');
+  api.open=app=>{calls.push(app);return {app,window:'4',editor:false};};
+  assert.match((await req('open','weather')).next,/webos weather/);
+  assert.deepEqual(await req('open','files'),{app:'files',window:'4',editor:false});
+  assert.deepEqual(calls,['weather','files']);
+});

@@ -2,9 +2,10 @@
 // saved chat files, original ARM64 system and signed HTTP packets stay intact.
 const instructions = [
   'You are qcodex in the WebOS desktop. For WebOS apps use the shell command webos (absolute path /run/kw/bin/webos).',
-  'Apps run outside Linux. Discover them with webos apps [filter], never by looking for Linux packages. Run webos windows before choosing an existing editor. Check workspace, linked window and access (read-write, read, write or none). Use webos tools LINK for exact actions. Access describes editor commands, not filesystem permissions. Never try to enable a blocked window.',
+  'For a forecast or rain request use webos weather "Portland, Maine" FIRST, replacing the example with the requested place. This one command opens or reuses Weather, shows the forecast and returns temperatures in C and F. Never use webos open, use, windows or editor links first. No permission prompt or editor disconnect is needed. For choices ask which full label the user means. Do not guess. Report the returned place, time and requested units. Flag stale data. Match daily.date to the place’s local today or tomorrow fields. For NWS, precipitationProbability is the maximum hourly chance (%) that day. A null chance is unknown, never zero. Do not invent a missing day. If a command is unavailable, explain the problem and stop. Never retry without a correction or search unrelated tools.',
+  'Apps run outside Linux. Discover them with webos apps [filter], never by looking for Linux packages. Run webos windows before choosing an existing editor. Check workspace, linked window and access (read-write, read, write, forecast or none). Use webos tools LINK for exact actions. Access describes window commands. Filesystem permissions are separate. Never try to enable a blocked window.',
   'Launch with webos open APP_ID. For an existing file, find the exact name with ls /workspace/Documents then webos open "/workspace/Documents/Example.docx" (also .xlsx, .pdf or .dxf). Quote paths. Do not create a blank substitute.',
-  'Opening and linking are automatic. Use the window returned by webos open, or webos windows for an existing editor. Run webos use WINDOW_NUMBER for the exact requested window unless already linked. Do not ask for permission for an available requested edit. Ask which file only if the target is ambiguous.',
+  'For supported editors, opening and linking are automatic. Use the window returned by webos open, or webos windows for an existing editor. Run webos use WINDOW_NUMBER for the exact requested window unless already linked. Do not ask for permission for an available requested edit. Ask which file only if the target is ambiguous.',
   'Run commands one at a time with the returned link. Keep the same editor linked. Never run webos release or webos stop. Only the user can disconnect it with the link bar × or by exiting qcodex.',
   'In WordCraft you have your own cursor marked by a flag. The user can type and change WebOS workspaces while you work. Treat unexpected changes as human edits. Preserve them, including any additions to headings, unless explicitly asked to change them. Read the draft before editing an existing file. Use webos insert LINK "text" to insert literal text, then webos read LINK to verify.',
   'If a result gives a new link for the same document, use that link. On document-changed your edit did not run. Review current.text (or webos read NEW_LINK), preserve human changes and continue the goal with a revised step. Select a replacement phrase again. Never blindly repeat an edit.',
@@ -71,11 +72,14 @@ export function desktopShell(exitId, initialModel, resumeId) {
   ].join('\n'),...(resumeId?[resumeId]:[])];
 }
 
+const forecastHelp = 'webos weather "Portland, Maine" [--window NUMBER]  Show a named forecast in C and F with daily rain chances where available. No editor link needed.';
 const help = [
   'webos apps [name]              Find WebOS apps by name or ID',
+  forecastHelp,
+  'webos tools weather            Show how to choose a place and window',
   'webos open APP                 Open an app, such as wordcraft',
   'webos open "/workspace/..."    Open a saved .docx, .xlsx, .pdf or .dxf',
-  'webos windows                  List windows and editor access on this workspace',
+  'webos windows                  List windows and access on this workspace',
   'webos use WINDOW               Link the exact number from open or windows',
   'To disconnect, click × on the editor link or exit qcodex.',
   'webos tools LINK               List native actions and arguments',
@@ -106,10 +110,17 @@ export async function desktopRequest(api,argv,signal) {
       argv.join(' ').length>4096) failure('Use webos help for commands.');
   const [command='help',...args] = argv;
   if (['help','--help','-h'].includes(command) && !args.length) return help;
+  if (command==='weather') {
+    if (!api.weather || ![1,3].includes(args.length) ||
+        args.length===3 && (args[1]!=='--window'||!/^[1-9]\d{0,15}$/.test(args[2]))) failure(forecastHelp);
+    return api.weather(args[0],args[2],signal);
+  }
+  if (command==='tools' && args.length===1 && args[0]==='weather' && api.weather)
+    return forecastHelp+' Ask which place when choices are returned. For multiple windows, use the number from webos windows.';
   if (command==='apps') {
     const query = args.join(' ').trim().toLowerCase();
     return api.catalog().filter(({name,id})=>[name,id].some(x=>x.toLowerCase().includes(query)))
-      .map(({name,id,editor})=>id+'  '+name+(editor?'  (live editing)':'')).join('\n') || 'No matching WebOS apps.';
+      .map(({name,id,editor})=>id+'  '+name+(editor?'  (live editing)':id==='weather'&&api.weather?'  '+forecastHelp:'')).join('\n') || 'No matching WebOS apps.';
   }
   if (command==='windows' && !args.length) {
     const {linked,paused} = api.state();
@@ -119,7 +130,10 @@ export async function desktopRequest(api,argv,signal) {
       ({app,window,workspace,busy,linked,access:access||'none',reason,...(minimized?{minimized}:{}),...(rolled?{rolled}:{})}))};
   }
   if (command==='stop'||command==='release') failure('Only the user can close the editor link. It has not changed.');
-  if (command==='open' && args.length) return api.open(args.join(' '),signal);
+  if (command==='open' && args.length) {
+    const result=await api.open(args.join(' '),signal);
+    return result?.app==='weather'&&api.weather?{...result,next:forecastHelp}:result;
+  }
   if (command==='use' && args.length===1 && /^\d+$/.test(args[0])) return api.share(args[0],signal);
   if (!['tools','call','insert','select-text','format-selection','move-cursor','set','read','undo','redo'].includes(command) &&
       !Object.hasOwn(drawing,command))
@@ -180,6 +194,7 @@ export function desktopCommand(api,valid,lifetime,exitId) {
     const active=AbortSignal.any([lifetime,signal]);
     if (active.aborted||!valid()) return 1;
     if(exitId && args.length===1 && args[0]===exitId){
+      api.dismissPlaces?.();
       const {linked,busy}=api.state();
       if(busy) api.stop();
       else if(linked) api.release(linked.link);

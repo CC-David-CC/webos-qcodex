@@ -27,7 +27,17 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
   const stop=button('×',()=>api.stop(),'qcodex-stop');
   stop.setAttribute('aria-label','Close editor link');
   stop.title='Close editor link. Bash and Files stay connected.';
-  strip.append(info,view,undo,redo,stop);
+  const cancel=button('Cancel forecast',()=>api.cancelForecast());
+  const places=make('div','');
+  places.setAttribute('role','group');
+  places.setAttribute('aria-label','Choose a place for Weather');
+  places.style.cssText='flex-basis:100%;max-height:16vh;overflow:auto;overflow-wrap:anywhere';
+  let offered,selected='';
+  const restore=event=>{
+    if(event.currentTarget===document.activeElement&&!matchMedia('(pointer: coarse)').matches)focus();
+  };
+  const dismiss=button('Dismiss',event=>{restore(event);selected='';api.dismissPlaces();paint();});
+  strip.append(info,view,undo,redo,stop,cancel,places,dismiss);
   strip.hidden=true;
 
   const panel=make('section','qcodex-apps');
@@ -120,6 +130,7 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
     'read-write':['Read & edit','M4 16 15 5l4 4L8 20H4z M15 5l2-2 4 4-2 2'],
     write:['Edit only','M4 16 15 5l4 4L8 20H4z M15 5l2-2 4 4-2 2'],
     read:['Read only','M2 12Q12 -2 22 12Q12 26 2 12Z M15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0'],
+    forecast:['Forecast','M3 16a4 4 0 0 1 2-7 6 6 0 0 1 12 1 4 4 0 1 1 0 8H6a4 4 0 0 1-3-2Z'],
     none:['No access','M6 6l12 12 M18 6 6 18']
   };
   function badge(access){
@@ -192,12 +203,41 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
   }
   function paint(){
     if(signal.aborted)return;
-    const {linked,busy,notice}=api.state();
-    strip.hidden=!linked&&!busy;
-    location.textContent=linked?linked.name+' · '+linked.path:'Checking desktop…';
+    const {linked,busy,notice,forecast,choices}=api.state();
+    if(forecast||choices)selected='';
+    strip.hidden=!linked&&!busy&&!choices&&!selected;
+    stop.hidden=!linked&&(!!forecast||!busy);
+    cancel.hidden=!forecast;
+    places.hidden=dismiss.hidden=!choices&&!selected;
+    if(choices!==offered){
+      offered=choices;
+      places.replaceChildren();
+      if(choices?.receipt){
+        const {place,current,stale}=choices.receipt;
+        const temperature=current.temperatureC===null?'':current.temperatureC+' °C / '+current.temperatureF+' °F';
+        const label=[place,current.summary,temperature,stale?'Cached, may be outdated':'Fresh'].filter(Boolean).join(' · ');
+        const result=make('div','',label+'. Reply in chat separately.');
+        result.setAttribute('role','status');
+        places.append(result);
+      }else if(choices){
+        places.append(make('div','','Which place? Show a forecast here, then reply in chat separately.'));
+        choices.labels.forEach((label,index)=>{
+          const option=button(label,async event=>{
+            restore(event);
+            try{await choices.choose(index,event);}
+            catch{if(!signal.aborted&&!offered){selected='Could not confirm the forecast. Check Weather.';paint();}}
+          });
+          option.disabled=busy;
+          places.append(option);
+        });
+      }
+    }
+    if(choices)for(const option of places.querySelectorAll('button'))option.disabled=busy;
+    if(selected)places.textContent=selected;
+    location.textContent=linked?linked.name+' · '+linked.path:forecast||choices||selected?'Weather':'Checking desktop…';
     location.title=linked?'Window '+linked.window+' · '+linked.path:'';
     view.title=linked?.separateCursor?'Show WordCraft and keep editing together':'Show the linked editor';
-    activity.textContent=notice;
+    activity.textContent=forecast?'Getting the forecast…':!linked&&choices?'':notice;
     view.hidden=undo.hidden=redo.hidden=!linked;
     undo.disabled=redo.disabled=busy;
     if(panel.hidden)return;

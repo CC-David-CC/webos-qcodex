@@ -72,11 +72,18 @@ Open **Apps** in qcodex. **Open windows** stays available while you work. Search
 | --- | --- |
 | Pencil | Read and edit, or edit only as labeled. WordCraft supports text and formatting, GridCraft cells, CADCraft shapes and PdfCraft page rotation. |
 | Eye | Read only. |
+| Cloud | Weather can show a forecast for a named place. |
 | × beside No access | Check the reason. The window may be on another workspace, still loading, busy or have no supported controls. |
 
-**Connected** identifies the current editor. Choose **View** to return to it. To change documents, close the existing link with the × button on the terminal toolbar. The document stays open. Window status describes editor controls only. Files under `/workspace` remain mounted separately.
+**Connected** identifies the current editor. Choose **View** to return to it. To change documents, close the existing link with the × button on the terminal toolbar. The document stays open. Window status describes app controls. Files under `/workspace` remain mounted separately.
 
 In Bash, `webos windows` lists the other windows in this terminal’s workspace with their access and availability. Unlinked document names stay in the browser picker. Use `webos tools LINK` for exact commands. A supported action can still be refused if the file or selection changes.
+
+### Check a forecast
+
+Ask qcodex for the weather in a named place. In Bash, run `webos weather "Portland, Maine"`. The command opens Weather if needed and uses the same forecast service as the app. The place name and selected forecast area may go to online weather providers. Your saved home and places stay unchanged. qcodex receives the matching labels or forecast, including dates, available temperatures in °C and °F, and whether the result is stale. Use the local `today` or `tomorrow` date to find the matching day. The NWS daily precipitation percentage is the highest published hourly chance for that local day. A null value means unavailable. The command cannot request GPS or the saved list.
+
+If several places match, choose a button above the terminal to show one forecast. This sends no chat message. Reply separately in chat, or in Bash use a full label such as `Portland, ME, US`. The previous forecast stays on screen until a place is found. With multiple Weather windows, check `webos windows` and use the requested number, for example `webos weather "Portland, ME, US" --window 5`. Restore a hidden target first. `webos tools weather` shows the syntax. **Cancel forecast** stops the lookup and keeps your editor connected.
 
 ### Edit a saved WordCraft file with a goal
 
