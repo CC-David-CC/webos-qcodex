@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {fileAnswers,filesMcp} from '../files-mcp.mjs';
+import {fileAnswers,filesMcp,replyTarget} from '../files-mcp.mjs';
 import {createHistory} from '../history.mjs';
 
 const offer={options:['One','Two'].map(folder=>({folder,path:'/workspace/'+folder+'/Report.docx'}))};
@@ -152,4 +152,49 @@ test('a stale or dismissed choice can only narrow an open, never authorize anoth
   documents=undefined;
   assert.equal(control.begin(user('Two'),thread,turn).selectionOnly,true);
   assert.equal(control.take('Other.docx',life.signal),undefined);
+});
+
+test('direct target comparisons retain the entire place, filename and directory',()=>{
+  assert.equal(replyTarget('Portland, OR').place,'portland, or');
+  assert.equal(replyTarget('South Portland, Maine').place,'south portland, maine');
+  assert.equal(replyTarget('Will it rain in Portland tomorrow?').place,'portland');
+  assert.equal(replyTarget('Weather in München today?').place,'münchen');
+  assert.equal(replyTarget('Weather in Portland, Maine in window 27').window,'27');
+  assert.equal(replyTarget('Forecast for "London" please.').place,'london');
+  assert.equal(replyTarget('South Office').folder,'South Office');
+  assert.deepEqual(replyTarget('Open "Field Brief.docx" from Documents'),{name:'Field Brief.docx',directory:'Documents'});
+  assert.deepEqual(replyTarget('Show me Field Brief.docx in WordCraft.'),{name:'Field Brief.docx'});
+  for(const input of ['Portland, Maine or Oregon?','Forecast for Paris or Rome','Do not show weather in Berlin.',
+    'Open Memo.docx or Brief.docx', 'Open Memo.docx instead of Brief.docx']){
+    assert.deepEqual(replyTarget(input),{});
+  }
+});
+
+test('an expired reply, a different app or a retry cannot reuse a fresh literal', t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const controller=new AbortController(),calls=[];
+  t.after(()=>controller.abort());
+  const desktop={
+    state:()=>({documents:offer}),
+    beginFileInput:()=>({offer,verify:()=>calls.push('verify'),open:()=>calls.push('open')})
+  };
+  const history={restored:()=>true,submittedInput:()=>{
+    const witness=()=>true;
+    witness.intent=()=>{calls.push('read');return 'text';};
+    return witness;
+  }};
+  const answers=fileAnswers(desktop,history,controller.signal);
+  answers.submitted();
+  t.mock.timers.tick(120001);
+  assert.deepEqual(answers.begin(user('Two'),'chat','turn').limit,{});
+  assert.equal(answers.take(exact,controller.signal),undefined);
+  answers.submitted();
+  const first=answers.begin(user('Portland'),'chat','turn1');
+  t.mock.timers.tick(120001);
+  assert.deepEqual(first.limit,{});
+  answers.submitted();
+  const path=answers.begin(user(exact),'chat','turn2');
+  assert.equal(path.limit.check(controller.signal).listOnly,exact);
+  assert.equal(answers.take(exact,controller.signal),undefined);
+  assert.deepEqual(calls,['verify']);
 });

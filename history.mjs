@@ -206,7 +206,7 @@ function savedQuestion(thread) {
     return false;
   }
 
-  return {observe, result:() => turn?.next === 'done' ? Object.freeze({kind:turn.kind}) : null};
+  return {observe, starting:id=>turn?.id===id&&turn.next==='call', result:() => turn?.next === 'done' ? Object.freeze({kind:turn.kind}) : null};
 }
 
 // Validate completed lines without changing even the whitespace or decoding a
@@ -453,6 +453,11 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
       throw error;
     }
   }
+  // This identifies a reopened transcript only. No history text or
+  // former selection, target or permission crosses into a request.
+  function restored() {
+    return !!selected && resumed===selected;
+  }
   function pendingQuestion() {
     return selected && resumed === selected && !closing && active() && !selected.blocked
       ? selected.question ?? null : null;
@@ -565,39 +570,94 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
     });
   }
 
-  // Record byte positions only. Hydrating an old chat, submitting a TUI
-  // command or receiving another model turn must never select a file.
+  // Recognize a new /goal only in bytes appended after this Enter.
+  // Reuse the normal structural checks for a goal turn. A continuation,
+  // clear, pause, or a message quoting a slash command is insufficient.
+  function startsGoal(rows,thread,turn,text,id,objective) {
+    let at=0;
+    while(rows[at]?.type==='event_msg'&&rows[at].payload.type==='thread_settings_applied')at++;
+    const user=rows[at++], p=user?.payload, meta=p?.internal_chat_message_metadata_passthrough;
+    const update=rows[at], start=rows[at+1];
+    if(user?.type!=='response_item'||p?.type!=='message'||p.role!=='user'||
+       typeof p.id!=='string'||!p.id||p.id===id||p.id===objective.id||
+       !Array.isArray(meta?.content_item_kinds)||meta.content_item_kinds.length!==1||meta.content_item_kinds[0]!=='user.goal'||
+       !Array.isArray(meta.content_item_metadata)||meta.content_item_metadata.length!==1||
+       meta.content_item_metadata[0]?.provenance?.type!=='harness'||
+       !Array.isArray(p.content)||p.content.length!==1||p.content[0]?.type!=='input_text'||
+       typeof p.content[0].text!=='string'||!p.content[0].text||
+       update?.type!=='event_msg'||update.payload.type!=='thread_goal_updated'||
+       start?.type!=='event_msg'||start.payload.type!=='task_started')return false;
+    const goal=savedQuestion(thread);
+    let context=false,matched=false,internal=false;
+    for(let i=at;i<rows.length;++i){
+      const row=rows[i], item=row.payload;
+      if(i>at+1&&row.type==='event_msg'&&['thread_goal_updated','task_started'].includes(item.type))return false;
+      if(row.type==='turn_context'){
+        if(context||item.turn_id!==turn||item.root_turn_id!=null&&item.root_turn_id!==turn)return false;
+        context=true;
+      }
+      if(row.type==='response_item'){
+        if(item.type==='function_call_output'){
+          if(!context||matched||!objective.id||id===objective.id||item.id!==objective.id||
+             Object.hasOwn(item,'call_id')||Object.hasOwn(item,'role')||item.output!==objective.output)return false;
+          matched=true;
+        }else if(matched&&item.type==='message'){
+          // The native client supplies the harness message as the final
+          // input, immediately after the objective. Neither is user.text.
+          if(internal||item.id!==id||item.content?.[0]?.text!==text)return false;
+          internal=true;
+        }else if(item.type==='function_call'){
+          return internal&&goal.starting(turn)&&item.internal_chat_message_metadata_passthrough?.turn_id===turn&&
+            rows.slice(i+1).every(r=>r.type==='token_usage_record'&&r.payload.turn_id===turn);
+        }
+      }
+      goal.observe(row);
+    }
+    return internal&&goal.starting(turn);
+  }
+
+  // The witness records offsets only. A command or a goal is never a
+  // literal file choice. Both entry points consume the same witness.
   function submittedInput() {
     const epoch=generation, prior=new Map();
     for(const r of records.values())if(visible(r.path))prior.set(r,r.size);
     let used=false;
-    return (thread,turn,text,id)=>{
-      if(used||!active()||closing||epoch!==generation||!thread||!turn||!text||typeof id!=='string'||!id)return false;
+    function intent(thread,turn,text,id,objective) {
+      if(used||!active()||closing||epoch!==generation||!thread||!turn)return false;
       used=true;
       const matches=Array.from(records.values()).filter(r=>r.thread===thread&&visible(r.path));
       if(matches.length!==1)return false;
       const [r]=matches, from=prior.get(r)??(r.own?0:null);
       if(!r.data||r.blocked||from==null||from>=r.complete||r.complete-from>1024*1024||
          from>0&&r.data[from-1]!==10)return false;
+      if(r.complete!==r.size)return false;
+      const rows=[];
       let started=false,context=false,matched=false,confirmed=false;
       try{
         for(let at=from;at<r.complete;){
           const lf=r.data.indexOf(10,at);
           if(lf<0||lf>=r.complete)return false;
-          const {type,payload:item}=JSON.parse(decoder.decode(r.data.subarray(at,lf)));
+          rows.push(JSON.parse(decoder.decode(r.data.subarray(at,lf))));
           at=lf+1;
+        }
+        if(!text||typeof id!=='string'||!id)return false;
+        if(objective)return startsGoal(rows,thread,turn,text,id,objective)?'goal':false;
+        for(const {type,payload:item} of rows){
+          if(type==='event_msg'&&['thread_goal_updated','thread_rolled_back'].includes(item.type))return false;
           if(type==='event_msg'&&item.type==='task_started'){
             const attribution=item.turn_attribution;
-            if(started||item.turn_id!==turn||attribution?.turn_id!==turn||attribution.turn_trigger!=='user')return false;
+            if(started||item.turn_id!==turn||attribution?.turn_id!==turn||attribution.turn_trigger!=='user'||
+               item.thread_id!=null&&item.thread_id!==thread)return false;
             started=true;
           }else if(type==='turn_context'){
-            if(!started||context||item.turn_id!==turn)return false;
+            if(!started||context||item.turn_id!==turn||item.thread_id!=null&&item.thread_id!==thread)return false;
             context=true;
           }else if(type==='event_msg'&&['turn_aborted','task_complete'].includes(item.type))return false;
           else if(context&&type==='response_item'&&item.type==='message'&&item.role==='user'){
             const meta=item.internal_chat_message_metadata_passthrough;
             if(matched||item.id!==id||meta?.turn_id!==turn||
-               meta.content_item_kinds?.length!==1||meta.content_item_kinds[0]!=='user.text'||
+               !Array.isArray(meta.content_item_kinds)||meta.content_item_kinds.length!==1||meta.content_item_kinds[0]!=='user.text'||
+               !Array.isArray(meta.content_item_metadata)||
                meta.content_item_metadata?.length!==1||meta.content_item_metadata[0]?.provenance?.type!=='user'||
                !Array.isArray(item.content)||item.content.length!==1||
                item.content[0]?.type!=='input_text'||item.content[0].text!==text)return false;
@@ -613,8 +673,11 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
           }
         }
       }catch {return false;}
-      return confirmed;
-    };
+      return confirmed?'text':false;
+    }
+    const matches=(...args)=>intent(...args)==='text';
+    matches.intent=intent;
+    return matches;
   }
 
   function append(r, data) {
@@ -790,5 +853,5 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
     rename:denied, remove:denied,
     close:() => close().catch(() => {}),
   };
-  return {device, ready, pendingQuestion, submittedInput, list, select, prepare, resume, setName, unselect:() => select(null), flush, close};
+  return {device, ready, pendingQuestion, restored, submittedInput, list, select, prepare, resume, setName, unselect:() => select(null), flush, close};
 }

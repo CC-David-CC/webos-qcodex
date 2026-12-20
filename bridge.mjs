@@ -102,8 +102,15 @@ async function input(stdin, signal) {
       || !profiles.has(body?.model) || body.stream !== true || body.store !== false || !Array.isArray(body.input))
     throw new Error('Unsupported request');
   const title = titleRequest(body);
+  // The native goal pair is at the very end. Older roles and any prior
+  // objectives are irrelevant. Never change the bytes sent for inference.
+  const prior=!title&&body.input.at(-2);
+  const objective=prior?.type==='function_call_output'&&prior.namespace==='agent'&&
+    prior.name==='goal_objective'&&!Object.hasOwn(prior,'role')&&!Object.hasOwn(prior,'call_id')&&
+    typeof prior.id==='string'&&prior.id&&typeof prior.output==='string'
+    ? [{id:prior.id,output:prior.output}]:[];
   return {bytes, target:body.model, call:packet.requestId, title, thread:packet.thread, tools:body.tools,
-    turn:packet.turn, last:!title&&body.input.at(-1)};
+    turn:packet.turn, last:!title&&body.input.at(-1), objective};
 }
 
 async function digest(bytes) {
@@ -140,7 +147,7 @@ export function webosCommand({selected=MODEL, route, files, run, valid, lifetime
       // A correlation hint can revoke desktop access. It grants nothing and
       // is never an identity, billing or authorization input.
       if (!item.title) {
-        model?.(item.thread,item.turn,choice?.(item.last,item.thread,item.turn));
+        model?.(item.thread,item.turn,choice?.(item.last,item.thread,item.turn,...item.objective));
         selection=appCalls?.start(item.tools,combined);
       }
       const hash = await digest(item.bytes);

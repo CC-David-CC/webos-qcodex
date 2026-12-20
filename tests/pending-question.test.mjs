@@ -244,3 +244,47 @@ test('a new branch in the selected thread cannot inherit the saved hint',async()
   await branch.close();
   await h.close();
 });
+
+test('a newly entered /goal releases an old veto but never chooses a document',async()=>{
+  for(const mode of ['new','replayed','continuation','clear','paused','other-thread','other-turn','no-context',
+                    'mixed','untrusted','wrong-objective','aborted','after-call','rolled-back','truncated']){
+    const sample=fixture('files'), {thread}=sample;
+    const {turn,rows}=fixture('weather',thread);
+    const {h,choices:[choice]}=await mount([sample]);
+    await h.resume(choice.path);
+    const file=h.device.open(choice.path,{write:true,append:true});
+    const context=kind=>({timestamp,type:'response_item',payload:{type:'message',role:'user',id:randomUUID(),
+      content:[{type:'input_text',text:'A synthetic context'}],internal_chat_message_metadata_passthrough:{
+        turn_id:turn,content_item_kinds:[kind],content_item_metadata:[{provenance:{type:'harness'}}]}}});
+    const instruction=context('user.goal'), active=rows[1], start=rows[2], objective=rows[3];
+    objective.payload.id=randomUUID();
+    const last=context('goal.internal_context'), prior={id:objective.payload.id,output:objective.payload.output};
+    const fresh=[event('thread_settings_applied'),instruction,active,start,
+      {timestamp,type:'turn_context',payload:{turn_id:turn}},objective,
+      {timestamp,type:'world_state',payload:{}},last,rows[4],
+      {timestamp,type:'token_usage_record',payload:{turn_id:turn}}];
+    if(mode==='continuation')fresh.splice(1,1);
+    if(mode==='clear')fresh.splice(2);
+    if(mode==='paused')active.payload.goal.status='paused';
+    if(mode==='other-thread')active.payload.threadId=randomUUID();
+    if(mode==='other-turn')start.payload.turn_id=randomUUID();
+    if(mode==='no-context')fresh.splice(4,1);
+    if(mode==='mixed')fresh.splice(6,0,context('user.text'));
+    if(mode==='untrusted')instruction.payload.internal_chat_message_metadata_passthrough.content_item_metadata[0].provenance.type='model';
+    if(mode==='wrong-objective')objective.payload.output='Changed';
+    if(mode==='aborted')fresh.splice(8,0,event('turn_aborted'));
+    if(mode==='after-call')fresh.push(event('turn_aborted'));
+    if(mode==='rolled-back')fresh.push(event('thread_rolled_back'));
+    const bytes=encode(fresh);
+    if(mode==='replayed')await file.write(0,bytes);
+    const read=h.submittedInput(), consume=h.submittedInput();
+    if(mode!=='replayed')await file.write(0,mode==='truncated'?bytes.subarray(0,-2):bytes);
+    assert.equal(read.intent(thread,turn,'A synthetic context',last.payload.id,prior),mode==='new'?'goal':false,mode);
+    assert.equal(read.intent(thread,turn,'A synthetic context',last.payload.id,prior),false);
+    assert.equal(consume(thread,turn,'/workspace/Documents/A.docx','id'),false);
+    if(mode==='truncated')await file.write(bytes.length-2,bytes.subarray(-2));
+    await file.close();
+    await h.flush();
+    await h.close();
+  }
+});

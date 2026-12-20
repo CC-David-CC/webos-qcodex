@@ -57,14 +57,58 @@ export function documentReply(offer,last) {
   if(matches.length===1)return {offer,index:offer.options.indexOf(matches[0])};
 }
 
+// Recognize direct, single-target replies only. Never fill in a missing
+// argument, look back into the transcript or infer a region or a folder.
+// Ordinary multi-step work remains with QCodex. Comparing a complete
+// operand matters here ("Team Brief.docx" is not "Brief.docx").
+export function replyTarget(text) {
+  if(!text||text.length>2059||/[\r\n]/u.test(text))return;
+  const quoted=value=>/^"[^"]+"$/u.test(value)?value.slice(1,-1):value;
+  const clean=text.trim().replace(/[.!?]$/u,'').replace(/ please$/iu,'');
+  const ask=clean.replace(/^(?:(?:can|could|would) you |please )/iu,'');
+  if(/\b(?:not|instead of|never|except|don['’]t)\b/iu.test(ask)||/\sor\s/iu.test(ask))return {};
+  const files=ask.match(/\.(?:docx|xlsx|pdf|dxf)(?=["\s]|$)/igu);
+  if(files){
+    if(files.length!==1)return {};
+    const line=ask.replace(/^(?:open|find|show(?: me)?|view) /iu,'');
+    const cut=line.indexOf(files[0])+files[0].length;
+    let name=line.slice(0,cut),end=line.slice(cut);
+    if(name.startsWith('"')&&end.startsWith('"')){
+      name=name.slice(1);
+      end=end.slice(1);
+    }else if(name.startsWith('the ')&&end.startsWith(' file')){
+      name=name.slice(4);
+      end=end.slice(5);
+    }
+    if(end&&line===ask)return {};
+    const clause=end.split(/, | and /iu)[0];
+    if(!clause||/^ in (?:WordCraft|GridCraft|PDFCraft|CADCraft)$/iu.test(clause))return {name};
+    const directory=/^ (?:in|from) (.+)$/iu.exec(clause)?.[1];
+    return directory?{name,directory:quoted(directory)}:{};
+  }
+  const base=ask.replace(/^(?:tell me |show (?:me )?)?(?:the )?/iu,'');
+  const location=/^(?:(?:(?:what(?:'s| is| will)(?: the)? )?(?:forecast|weather|temperature)(?: forecast| be)?|will it (?:rain|snow)(?: tomorrow| today)?) (?:in|at|for)|how (?:hot|cold|warm) is(?: it in)?) (.+)$/iu.exec(base);
+  if(location){
+    const match=/^(.+) (?:in|on) (?:Weather )?window ([1-9][0-9]*)$/iu.exec(location[1]);
+    const place=quoted((match?.[1]??location[1]).replace(/ (?:today|tomorrow|tonight)$/iu,''));
+    return {place:place.normalize('NFC').toLowerCase(),window:match?.[2]};
+  }
+  // Exact short answers may be place labels or bare folder names. They
+  // cannot be used to connect a file by its basename.
+  if(text.length<=120&&!/[?!]/u.test(text))
+    return {place:text.normalize('NFC').toLowerCase(),folder:text};
+}
+
 // Enter in this terminal is the only way to arm a reply. A title, a prior
 // message echoed by the CLI or a new model turn cannot choose a duplicate.
 // Recheck the fresh rollout append at dispatch, after the stream confirms
 // this specific Files call. Never pass a selection to other tools or Bash.
 export function fileAnswers(api,history,signal) {
-  let mark,claim,timer;
+  let mark,claim,timer,limit;
   function reset() {
     clearTimeout(timer);
+    if(limit)delete limit.check;
+    limit=undefined;
     mark=claim=undefined;
   }
   signal.addEventListener('abort',reset,{once:true});
@@ -72,11 +116,16 @@ export function fileAnswers(api,history,signal) {
     reset();
     if(signal.aborted)return;
     const ticket=api?.beginFileInput?.();
-    if(!ticket)return;
-    mark={ticket,after:history.submittedInput()};
-    timer=setTimeout(reset,120000);
+    const restored=history.restored?.()===true||ticket?.hasChoice===true;
+    if((!ticket||ticket.linked)&&!restored)return;
+    mark={ticket,restored,after:history.submittedInput()};
+    timer=setTimeout(()=>{
+      const expired=mark?.restored;
+      reset();
+      if(expired)mark={restored:true};
+    },120000);
   }
-  function begin(last,thread,turn) {
+  function begin(last,thread,turn,objective) {
     const fresh=mark;
     mark=claim=undefined;
     const waiting=api?.state?.().documents;
@@ -88,7 +137,33 @@ export function fileAnswers(api,history,signal) {
     // Even an unverified literal can prevent a wrong open. Only verified
     // input below may consume a selection or start a new search.
     if(!fresh)return waiting||explicit?{waiting,selectionOnly:explicit}:undefined;
-    const {ticket,after}=fresh;
+    const {ticket,after,restored}=fresh;
+    if(restored){
+      // Only a fresh, complete user turn can lift an earlier restriction.
+      // No text is read from saved answers or from the display hint.
+      limit={};
+      if(!ticket||!thread||!turn||signal.aborted||ticket.offer!==waiting)
+        return {limit,selectionOnly:explicit||!!documentReply(ticket?.offer,last)};
+      if(!explicit){
+        const id=last?.id;
+        limit.check=cancel=>{
+          ticket.verify(cancel,thread,turn);
+          const kind=after.intent(thread,turn,text,id,objective);
+          if(kind==='goal')return {ordinary:true};
+          if(kind==='text')return replyTarget(text)??{ordinary:true};
+        };
+        return {limit,waiting};
+      }
+      if(!ticket.open||text.length>2059)return {limit,selectionOnly:true};
+      // An attempted forecast or different open must retire this path
+      // ticket even if a second call in the batch would match.
+      const messageId=last.id;
+      limit.check=cancel=>{
+        claim=undefined;
+        ticket.verify(cancel,thread,turn);
+        if(after(thread,turn,text,messageId))return {listOnly:pick?waiting.options[pick.index].path:text};
+      };
+    }
     if(!thread||!turn||signal.aborted||ticket.offer!==waiting||!text||text.length>2059){
       if(explicit||documentReply(ticket.offer,last))return {selectionOnly:true};
       return;
@@ -104,7 +179,7 @@ export function fileAnswers(api,history,signal) {
         throw Error('The requested file does not match your selection. Reply with its full path.');
       return ticket.open(file,cancel,thread,turn,pick?.index);
     };
-    return {waiting,selectionOnly:explicit};
+    return {waiting,selectionOnly:explicit,...(restored?{limit}:{})};
   }
   function take(file,cancel) {
     const current=claim;

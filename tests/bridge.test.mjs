@@ -290,3 +290,18 @@ test('0.179 title is charged separately without consuming a pending human Files 
     }
   }
 });
+
+test('only the trailing agent goal objective can accompany the final input',async()=>{
+  const calls=[], h=host({model:()=>{},choice:(...args)=>calls.push(args)});
+  const context={type:'message',role:'user',id:randomUUID(),content:[{type:'input_text',text:'Context'}]};
+  const objective={type:'function_call_output',namespace:'agent',name:'goal_objective',id:randomUUID(),output:'A goal'};
+  for(const changes of [{},{role:'user'},{call_id:null},{call_id:'another'},{id:''},
+                        {namespace:'another'},{name:'another'},{output:[]},{type:'message'}]){
+    const p=packet({turn:randomUUID()});
+    p.body.input=[objective,{...context,role:'assistant'},{...objective,...changes},context];
+    assert.equal(await h.invoke(pipes(line(p))),0);
+    const expected=[context,p.thread,p.turn];
+    if(!Object.keys(changes).length)expected.push({id:objective.id,output:objective.output});
+    assert.deepEqual(calls.at(-1),expected);
+  }
+});
