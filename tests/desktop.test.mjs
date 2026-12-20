@@ -253,7 +253,7 @@ test('the printed codex resume command forwards literal arguments to the termina
 test('weather discovery is passive and the named lookup needs no editor grant',async()=>{
   const {req,api,calls,ctl}=fixture();
   api.weather=(city,window,signal)=>calls.push(['forecast',city,window,signal]);
-  assert.match(await req('help'),/webos weather "Portland, Maine".*--window NUMBER/);
+  assert.match(await req('help'),/webos weather "PLACE".*--window NUMBER/);
   assert.match(await req('apps','wea'),/Weather.*webos weather/);
   assert.match(await req('tools','weather'),/webos weather.*choices/);
   assert.match(desktopShell().at(-1),/webos weather.*FIRST.*Do not guess/);
@@ -279,4 +279,45 @@ test('a plain Weather launch still opens the app and suggests the forecast comma
   assert.match((await req('open','weather')).next,/webos weather/);
   assert.deepEqual(await req('open','files'),{app:'files',window:'4',editor:false});
   assert.deepEqual(calls,['weather','files']);
+});
+
+test('fresh and resumed CLI guidance and all Weather help preserve the user’s place without a real example',async()=>{
+  const id='12345678-1111-2222-3333-444444444444';
+  const {req,api,calls}=fixture();
+  api.weather=()=>assert.fail('No forecast on discovery');
+  api.open=async()=>({app:'weather',window:'5',editor:false});
+  const guide=args=>JSON.parse(args[5].split('\n')[0].slice('developer_instructions = '.length));
+  const fresh=guide(desktopShell(id,'nemochonk-llm-60-gpu'));
+  assert.equal(guide(desktopShell(id,'qwen4-llm-49-gpu',id)),fresh);
+  assert.match(fresh,/webos weather "PLACE" FIRST/);
+  for (const text of [fresh,await req('help'),await req('apps','weather'),await req('tools','weather'),
+    (await req('open','weather')).next]) {
+    assert.match(text,/exact place text/);
+    assert.match(text,/webos weather "CITY"/);
+    assert.match(text,/webos weather "CITY, REGION"/);
+    assert.match(text,/never add.*state.*country/i);
+    assert.match(text,/choices.*ask.*wait for the user/i);
+    assert.doesNotMatch(text,/Portland|Maine|Oregon/i);
+  }
+  assert.equal(calls.length,0);
+});
+
+test('a bare Weather command yields an explicit question and no automatic second call',async()=>{
+  const {req,api,calls,ctl}=fixture();
+  const labels=['Salem, AR, US (1)','Salem, AR, US (2)'];
+  const first=Object.freeze({app:'weather',window:'17',choices:labels,next:'Use the full label.'});
+  const selected=Object.freeze({app:'weather',window:'17',place:'Salem, AR, US',stale:false});
+  api.weather=async(city,window,signal)=>{
+    calls.push([city,window,signal]);
+    return city==='Salem'?first:selected;
+  };
+  const result=await req('weather','Salem');
+  assert.deepEqual({...result,next:first.next},first);
+  assert.match(result.next,/ask.*wait for the user/i);
+  assert.deepEqual(calls,[['Salem',undefined,ctl.signal]]);
+  assert.equal(await req('weather',labels[1],'--window','17'),selected);
+  for(const name of ['Tbilisi Georgia','São Paulo, 27, BR','St. John’s','La Virginia'])
+    assert.equal(await req('weather',name),selected);
+  assert.deepEqual(calls.map(row=>row[0]),['Salem',labels[1],'Tbilisi Georgia','São Paulo, 27, BR','St. John’s','La Virginia']);
+  assert.equal(calls[1][1],'17');
 });

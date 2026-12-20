@@ -1,8 +1,14 @@
 // Install guidance in the disposable native CLI home. The user's workspace,
 // saved chat files, original ARM64 system and signed HTTP packets stay intact.
+const placeRule = 'Use the exact place text from the user as one safely quoted argument. Never add or infer a state, region or country. Do not guess. With only a city use webos weather "CITY". With an explicit region use webos weather "CITY, REGION". Replace these placeholders with the user’s own words. If no place was given, ask for one.';
+const placeQuestion = 'Show the choices, ask which place the user means and end this turn. Wait for the user to select a full label before another lookup. No forecast has been returned yet.';
+
 const instructions = [
   'You are qcodex in the WebOS desktop. For WebOS apps use the shell command webos (absolute path /run/kw/bin/webos).',
-  'For a forecast or rain request use webos weather "Portland, Maine" FIRST, replacing the example with the requested place. This one command opens or reuses Weather, shows the forecast and returns temperatures in C and F. Never use webos open, use, windows or editor links first. No permission prompt or editor disconnect is needed. For choices ask which full label the user means. Do not guess. Report the returned place, time and requested units. Flag stale data. Match daily.date to the place’s local today or tomorrow fields. For NWS, precipitationProbability is the maximum hourly chance (%) that day. A null chance is unknown, never zero. Do not invent a missing day. If a command is unavailable, explain the problem and stop. Never retry without a correction or search unrelated tools.',
+  'For a forecast or rain request use webos weather "PLACE" FIRST.', placeRule,
+  'This one command opens or reuses Weather and returns temperatures in C and F. Never use webos open, use, windows or editor links first. No permission prompt or editor disconnect is needed.',
+  'If the result contains choices, stop.', placeQuestion,
+  'For a forecast report the returned place, time and requested units. Flag stale data. Match daily.date to the place’s local today or tomorrow fields. For NWS, precipitationProbability is the maximum hourly chance (%) that day. A null chance is unknown, never zero. Do not invent a missing day. If a command is unavailable, explain the problem and stop. Never retry without a correction or search unrelated tools.',
   'Apps run outside Linux. Discover them with webos apps [filter], never by looking for Linux packages. Run webos windows before choosing an existing editor. Check workspace, linked window and access (read-write, read, write, forecast or none). Use webos tools LINK for exact actions. Access describes window commands. Filesystem permissions are separate. Never try to enable a blocked window.',
   'Launch with webos open APP_ID. For an existing file, find the exact name with ls /workspace/Documents then webos open "/workspace/Documents/Example.docx" (also .xlsx, .pdf or .dxf). Quote paths. Do not create a blank substitute.',
   'For supported editors, opening and linking are automatic. Use the window returned by webos open, or webos windows for an existing editor. Run webos use WINDOW_NUMBER for the exact requested window unless already linked. Do not ask for permission for an available requested edit. Ask which file only if the target is ambiguous.',
@@ -72,7 +78,8 @@ export function desktopShell(exitId, initialModel, resumeId) {
   ].join('\n'),...(resumeId?[resumeId]:[])];
 }
 
-const forecastHelp = 'webos weather "Portland, Maine" [--window NUMBER]  Show a named forecast in C and F with daily rain chances where available. No editor link needed.';
+const forecastHelp = 'webos weather "PLACE" [--window NUMBER]  Forecast in C and F with daily rain chances where available. No editor link needed. ' +
+  placeRule + ' If there are choices, ask which one and wait for the user to select a full label.';
 const help = [
   'webos apps [name]              Find WebOS apps by name or ID',
   forecastHelp,
@@ -113,10 +120,11 @@ export async function desktopRequest(api,argv,signal) {
   if (command==='weather') {
     if (!api.weather || ![1,3].includes(args.length) ||
         args.length===3 && (args[1]!=='--window'||!/^[1-9]\d{0,15}$/.test(args[2]))) failure(forecastHelp);
-    return api.weather(args[0],args[2],signal);
+    const result=await api.weather(args[0],args[2],signal);
+    return Array.isArray(result?.choices)?{...result,next:placeQuestion}:result;
   }
   if (command==='tools' && args.length===1 && args[0]==='weather' && api.weather)
-    return forecastHelp+' Ask which place when choices are returned. For multiple windows, use the number from webos windows.';
+    return forecastHelp+' For multiple windows, use the number from webos windows.';
   if (command==='apps') {
     const query = args.join(' ').trim().toLowerCase();
     return api.catalog().filter(({name,id})=>[name,id].some(x=>x.toLowerCase().includes(query)))
