@@ -234,6 +234,32 @@ class Protocol(unittest.TestCase):
             with self.assertRaises(web.HTTPBadRequest):
                 check([group],tool_choice=choice)
 
+    def test_files_require_the_exact_registered_pair_and_keep_mixed_history(self):
+        fn=dict(type='function',name='open_document',parameters=dict(type='object'))
+        group=dict(type='namespace',name='mcp__files',tools=[fn])
+        weather=dict(group,name='mcp__weather',tools=[dict(fn,name='forecast')])
+        call=dict(type='function_call',namespace='mcp__files',name='open_document',call_id='file1',arguments='{}')
+        sky=dict(call,namespace='mcp__weather',name='forecast',call_id='wx1')
+        answer=dict(type='function_call_output',call_id='file1',output=[dict(type='input_text',text='Choose')])
+        completed=[call,sky,dict(answer,call_id='wx1'),answer]
+        def check(tools,items=completed,**more):
+            msg=packet()
+            msg['body'].update(tools=tools,input=items,**more)
+            self.assertEqual(json.loads(decode(json.dumps(msg).encode(),msg['requestId'])),msg['body'])
+        for tools in [[],[group],[weather],[group,weather]]:
+            check(tools)
+        for tools in [[fn],[group,group],[dict(group,name='mcp__weather')],[dict(weather,name='mcp__files')],
+                      [dict(group,name='mcp__other')],[dict(group,name='mcp__codex_tui')],[dict(group,tools=[dict(fn,name='delete')])]]:
+            with self.assertRaises(web.HTTPBadRequest):
+                check(tools)
+        for items in [[call],[answer],[call,call,answer],[call,answer,answer],[call,dict(answer,call_id='unknown')],
+                      [dict(call,namespace='mcp__weather'),answer],[call,dict(answer,name='forecast')],
+                      [dict(call,name='forecast'),answer],[call,dict(answer,output=[picture()])]]:
+            with self.assertRaises(web.HTTPBadRequest):
+                check([group,weather],items)
+        with self.assertRaises(web.HTTPBadRequest):
+            check([group],tool_choice=dict(type='function',name='open_document'))
+
     def test_reject_injected_fields_or_external_content(self):
         original=packet()
         call=original['requestId']

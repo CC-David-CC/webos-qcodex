@@ -196,7 +196,8 @@ def _reply_limit(statement, owner, size):
 
 # Only reviewed local application tools may cross the signed relay.
 # Their schemas come from the app. This allowlist grants no browser access.
-_APP_TOOLS = {'mcp__weather': frozenset({'forecast'})}
+_APP_TOOLS = {'mcp__weather': frozenset({'forecast'}), 'mcp__files': frozenset({'open_document'})}
+_APP_NAMES = frozenset().union(*_APP_TOOLS.values())
 
 
 def _app_history(items, tools):
@@ -238,7 +239,7 @@ def _app_history(items, tools):
                 ns == 'agent' and name == 'goal_objective' and call is None):
             require(call in local_calls)
             local_calls.remove(call)
-        if ns in _APP_TOOLS or name == 'forecast':
+        if ns in _APP_TOOLS or name in _APP_NAMES:
             require(ns in _APP_TOOLS and kind == 'function_call' and name in _APP_TOOLS[ns]
                     and isinstance(item.get('arguments'),str) and isinstance(call,str)
                     and re.fullmatch(r'[A-Za-z0-9_.:-]{1,256}',call) and call not in seen)
@@ -276,7 +277,7 @@ def _client_tool(tool):
             set(tool) <= {'type','name','description','tools'} and
             isinstance(members,list) and bool(members) and
             all(isinstance(t,dict) and t.get('type') in ('function','custom') and
-                _client_tool(t) and t.get('name') != 'forecast' for t in members))
+                _client_tool(t) and t.get('name') not in _APP_NAMES for t in members))
 
 
 def decode(raw, call, *, model=MODEL, attribution=None, statement=None, owner=None):
@@ -295,11 +296,11 @@ def decode(raw, call, *, model=MODEL, attribution=None, statement=None, owner=No
                 isinstance(body.get('input'),list) and body['input'])
         tools = body.get('tools',[])
         require(isinstance(tools,list))
-        require(all(_client_tool(t) and t.get('name') != 'forecast' for t in tools))
+        require(all(_client_tool(t) and t.get('name') not in _APP_NAMES for t in tools))
         choice = body.get('tool_choice')
         if isinstance(choice,dict):
             require(choice.get('type') != 'mcp' and 'namespace' not in choice and
-                    not str(choice.get('name','')).startswith('mcp__') and choice.get('name') != 'forecast')
+                    not str(choice.get('name','')).startswith('mcp__') and choice.get('name') not in _APP_NAMES)
         _app_history(body['input'],tools)
         _local_input(body['input'])
         if 'max_output_tokens' in body:

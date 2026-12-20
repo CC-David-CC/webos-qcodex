@@ -1,3 +1,5 @@
+import {descriptor as documentTool,documentQuery,findDocuments} from '../files/src/open-document.mjs';
+import {documentReply,filesMcp} from './files-mcp.mjs';
 import {descriptor as forecast} from '../pohoda/lib/client/forecast-command.ts';
 import {appMcp} from './app-mcp.mjs';
 import {weatherMcp} from './weather-mcp.mjs';
@@ -375,7 +377,7 @@ export function mount(host) {
   let warm,shell;
   function attach() {
     if(host.connectDesktop){
-      apps=appsPanel(host,turns.signal,{focus:()=>screen?.terminal.focus(),hideCosts:()=>{
+      apps=appsPanel(host,turns.signal,{documents:{documentQuery,findDocuments},focus:()=>screen?.terminal.focus(),hideCosts:()=>{
         if(!breakdown.hidden)toggleCosts();
       }});
       desktop=apps.api;
@@ -422,8 +424,9 @@ export function mount(host) {
       const device = projectFs(home,{valid,signal,notifyError:() => {
         if (valid()) host.ui.feedback('Could not save a file. Check for changes in Files.');
       }});
-      const guest=appMcp(weatherMcp(desktop,forecast),()=>valid()&&!closing,turns.signal);
+      const guest=appMcp([...weatherMcp(desktop,forecast),...filesMcp(desktop,documentTool)],()=>valid()&&!closing,turns.signal);
       const command = webosCommand({selected,route,appCalls:guest.calls,files:ctx.files,run,valid:()=>submitted()&&valid()&&!closing,lifetime:turns.signal,model:desktop?.model,
+        choice:last=>documentReply(desktop?.state().documents,last),
         progress:message=>{ if (valid() && !closing) state('ready',message); },mark,bill:receipt});
       const exitId=crypto.randomUUID();
       const options=()=>({cols:session.cols,rows:session.rows,cwd:'/workspace',signal,
@@ -458,7 +461,7 @@ export function mount(host) {
         mounts:{'/workspace':device,'/opt/webos-qcodex-home/sessions':history.device},
         commands:{['qcodex_gate_'+exitId.replaceAll('-','')]:warm.launch,webos_responses:command,webos_resume:request=>picker(request),
           ...guest.commands,
-          ...(desktop?{webos:desktopCommand(desktop,valid,turns.signal,exitId,guest.calls.reset)}:{})},
+          ...(desktop?{webos:desktopCommand(desktop,valid,turns.signal,exitId,()=>{guest.calls.reset();desktop.leaveModel?.();})}:{})},
       });
       if (!valid() || closing) { vm.stop(); return; }
       await installProfile(vm,selected,signal);

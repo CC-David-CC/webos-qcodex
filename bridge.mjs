@@ -49,7 +49,7 @@ function readStream(stream, signal) {
     },
   };
 }
-async function input(stdin, signal) {
+async function input(stdin, signal, choice) {
   const incoming = readStream(stdin, signal);
   const decoder = new TextDecoder('utf-8', {fatal:true});
   const chunks = [];
@@ -83,7 +83,8 @@ async function input(stdin, signal) {
   const title = format?.type === 'json_schema' && format.name === 'codex_output_schema' &&
     format.schema?.required?.length === 1 && format.schema.required[0] === 'title' &&
     format.schema?.properties?.title?.maxLength === 36;
-  return {bytes, target:body.model, call:packet.requestId, title, thread:packet.thread, tools:body.tools};
+  return {bytes, target:body.model, call:packet.requestId, title, thread:packet.thread, tools:body.tools,
+    turn:packet.turn, selection:!title&&choice?.(body.input.at(-1))};
 }
 
 async function digest(bytes) {
@@ -91,7 +92,7 @@ async function digest(bytes) {
     n=>n.toString(16).padStart(2,'0')).join('');
 }
 
-export function webosCommand({selected=MODEL, route, files, run, valid, lifetime, progress, mark = () => {}, bill, model, appCalls, send = fetch}) {
+export function webosCommand({selected=MODEL, route, files, run, valid, lifetime, progress, mark = () => {}, bill, model, appCalls, choice, send = fetch}) {
   if (!uuid(run)) throw new Error('Could not connect the account.');
   const seen = new Set();
   let busy = false;
@@ -112,7 +113,7 @@ export function webosCommand({selected=MODEL, route, files, run, valid, lifetime
     };
     let started = false, admitted = false, keyLimit = false, hint, call, selection, status = 400;
     try {
-      const item = await input(stdin,combined);
+      const item = await input(stdin,combined,choice);
       check();
       call = item.call;
       if (seen.has(call)) { status = 409; throw new Error(); }
@@ -120,7 +121,7 @@ export function webosCommand({selected=MODEL, route, files, run, valid, lifetime
       // A correlation hint can revoke desktop access. It grants nothing and
       // is never an identity, billing or authorization input.
       if (!item.title) {
-        model?.(item.thread);
+        model?.(item.thread,item.turn,item.selection);
         selection=appCalls?.start(item.tools);
       }
       const hash = await digest(item.bytes);

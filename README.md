@@ -89,6 +89,10 @@ If several places match, qcodex should ask which one you mean and wait for your 
 
 The terminal imports the Weather command descriptor from `apps/pohoda/lib/client/forecast-command.ts` at build time and supplies the window selector. The browser checks `mcp__weather__forecast` against the completed model call in the same terminal and the current tool listing. A cancelled, stale or unmatched call cannot start another lookup. The shell command uses the same Desktop handler. The guest disk, account controls and per-request billing remain unchanged.
 
+### Choose a saved document
+
+Ask qcodex to open a DOCX, XLSX, PDF or DXF by its exact filename. If that name appears in multiple folders, select a location above the terminal or reply with exactly one displayed folder or path. Selecting a button sends no chat message. Check the editor link above the terminal before continuing. If a file changes or Files cannot check all locations, open it in **Files** and use **Apps** to connect the intended window.
+
 ### Edit a saved WordCraft file with a goal
 
 Save a document in **Documents** as `PicnicPlan.docx` and close its editor. Open qcodex, start the terminal and run `qcodex`. Then try this at its prompt.

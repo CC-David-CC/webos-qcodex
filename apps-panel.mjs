@@ -1,6 +1,6 @@
 // Browser-only UI. The Linux guest never gets a DOM node or event, and
 // unshared paths are shown only in the user's window picker.
-export function appsPanel(host,signal,{focus,hideCosts}) {
+export function appsPanel(host,signal,{focus,hideCosts,documents}) {
   const {make}=host.ui;
   const button=(label,handler,cls='')=>{
     const element=make('button',cls,label);
@@ -37,7 +37,13 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
     if(event.currentTarget===document.activeElement&&!matchMedia('(pointer: coarse)').matches)focus();
   };
   const dismiss=button('Dismiss',event=>{restore(event);selected='';api.dismissPlaces();paint();});
-  strip.append(info,view,undo,redo,stop,cancel,places,dismiss);
+  const locations=make('div','');
+  locations.setAttribute('role','group');
+  locations.setAttribute('aria-label','Choose a document location');
+  locations.style.cssText=places.style.cssText;
+  const clear=button('Dismiss locations',event=>{restore(event);api.dismissDocuments?.();});
+  let shown;
+  strip.append(info,view,undo,redo,stop,cancel,places,dismiss,locations,clear);
   strip.hidden=true;
 
   const panel=make('section','qcodex-apps');
@@ -203,9 +209,29 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
   }
   function paint(){
     if(signal.aborted)return;
-    const {linked,busy,notice,forecast,choices}=api.state();
+    const {linked,busy,notice,forecast,choices,documents:paths}=api.state();
     if(forecast||choices)selected='';
-    strip.hidden=!linked&&!busy&&!choices&&!selected;
+    strip.hidden=!linked&&!busy&&!choices&&!selected&&!paths;
+    locations.hidden=clear.hidden=!paths;
+    if(shown!==paths){
+      shown=paths;
+      locations.replaceChildren();
+      if(paths?.error){
+        locations.append(make('div','',paths.error));
+      }else if(paths){
+        locations.append(make('div','','Choose one location to open, or reply with an exact path.'));
+        paths.options.forEach(({folder,path},i)=>{
+          const row=button('',event=>{restore(event);void paths.choose(i,event);});
+          row.append(make('strong','',folder),make('small','',path));
+          row.style.cssText='display:block;width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere';
+          row.lastChild.style.display='block';
+          row.dir='auto';
+          locations.append(row);
+        });
+      }
+    }
+    for(const button of locations.querySelectorAll('button'))button.disabled=busy;
+    clear.disabled=busy;
     stop.hidden=!linked&&(!!forecast||!busy);
     cancel.hidden=!forecast;
     places.hidden=dismiss.hidden=!choices&&!selected;
@@ -234,7 +260,7 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
     }
     if(choices)for(const option of places.querySelectorAll('button'))option.disabled=busy;
     if(selected)places.textContent=selected;
-    location.textContent=linked?linked.name+' · '+linked.path:forecast||choices||selected?'Weather':'Checking desktop…';
+    location.textContent=linked?linked.name+' · '+linked.path:paths?'Files':forecast||choices||selected?'Weather':'Checking desktop…';
     location.title=linked?'Window '+linked.window+' · '+linked.path:'';
     view.title=linked?.separateCursor?'Show WordCraft and keep editing together':'Show the linked editor';
     activity.textContent=forecast?'Getting the forecast…':!linked&&choices?'':notice;
@@ -256,7 +282,7 @@ export function appsPanel(host,signal,{focus,hideCosts}) {
     }
   });
   input.addEventListener('input',search);
-  const api=host.connectDesktop({signal,notify:paint});
+  const api=host.connectDesktop({signal,notify:paint,documents});
   signal.addEventListener('abort',()=>{hide(false);strip.hidden=true;toggle.disabled=true;},{once:true});
   return {api,toggle,strip,panel,hide};
 }
