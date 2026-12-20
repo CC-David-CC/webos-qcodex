@@ -11,6 +11,34 @@ function validName(name) {
 function nameState(reply) {
   return typeof reply?.nameVersion === 'string' && version.test(reply.nameVersion) && validName(reply.name);
 }
+function isVersion(value) { return typeof value === 'string' && version.test(value); }
+function goalRevision(row) {
+  if (!Object.hasOwn(row, 'goalVersion')) return {};
+  if (!isVersion(row.goalVersion)) throw fail('EINVAL');
+  return {goalVersion:row.goalVersion};
+}
+const counters = ['tokensUsed', 'timeUsedSeconds', 'createdAtMs', 'updatedAtMs'];
+function counter(value) {
+  return typeof value === 'string' && /^(0|[1-9][0-9]{0,18})$/.test(value) &&
+    (value.length < 19 || value <= '9223372036854775807');
+}
+function goalValue(thread, value) {
+  if (value === null) return null;
+  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 9 ||
+      value.threadId !== thread || !isVersion(value.goalId) ||
+      !['active','paused','blocked','usage_limited','budget_limited','complete'].includes(value.status) ||
+      typeof value.objective !== 'string' || !value.objective.trim() || /[\0\p{Cs}]/u.test(value.objective) ||
+      Array.from(value.objective).length > 4000 || !counters.every(k => counter(value[k])) ||
+      (value.tokenBudget !== null && (!counter(value.tokenBudget) || value.tokenBudget === '0'))) throw fail('EINVAL');
+  const {threadId,goalId,objective,status,tokenBudget,tokensUsed,timeUsedSeconds,createdAtMs,updatedAtMs} = value;
+  return Object.freeze({threadId,goalId,objective,status,tokenBudget,tokensUsed,timeUsedSeconds,createdAtMs,updatedAtMs});
+}
+function goalBoundary({type,payload}) {
+  if (type === 'event_msg') return ['thread_goal_updated','thread_goal_cleared'].includes(payload.type);
+  const kinds = payload.internal_chat_message_metadata_passthrough?.content_item_kinds;
+  return type === 'response_item' && payload.type === 'message' && payload.role === 'user' &&
+    Array.isArray(kinds) && kinds.includes('user.goal');
+}
 const filename = new RegExp('^/([0-9]{4})/([0-9]{2})/([0-9]{2})/rollout-' +
   '\\1-\\2-\\3T([01][0-9]|2[0-3])-([0-5][0-9])-([0-5][0-9])-(' + uuid + ')(?:_(' + uuid + '))?[.]jsonl$');
 const digestPattern = /^[0-9a-f]{64}$/;
@@ -40,11 +68,12 @@ export function savedChoice(entry) {
   if (typeof cwd!=='string' || !cwd || cwd.length>4096 || /[\p{C}\p{Zl}\p{Zp}]/u.test(cwd)) throw fail('EINVAL');
   if (typeof title!=='string' || !title || (name!==null && title!==name) ||
       typeof updated!=='string' || !Number.isFinite(Date.parse(updated))) throw fail('EINVAL');
-  return Object.freeze({id:identity(path),path,bytes,sha256,nameVersion,cwd,name,title,updated});
+  return Object.freeze({id:identity(path),path,bytes,sha256,nameVersion,cwd,name,title,updated,...goalRevision(entry)});
 }
 
 export function sameRevision(entry, choice) {
   return entry?.path===choice.path && entry.bytes===choice.bytes && entry.sha256===choice.sha256 &&
+    entry.goalVersion===choice.goalVersion &&
     entry.nameVersion===choice.nameVersion && entry.cwd===choice.cwd && entry.name===choice.name &&
     entry.title===choice.title && entry.updated===choice.updated && identity(entry.path)===choice.id;
 }
@@ -270,6 +299,7 @@ function priorOffer(bytes,end,thread,receipt) {
 // partly written UTF-8 sequence. Native writes can span several 9p requests.
 function validate(bytes, from, end, thread, observer) {
   let meta, title, goal;
+  let boundary = 0, instruction = false;
   try {
     for (let pos = from; pos < end;) {
       const lf = bytes.indexOf(10, pos);
@@ -285,6 +315,10 @@ function validate(bytes, from, end, thread, observer) {
         title = question(record.payload);
         if (!goal && record.payload.type === 'thread_goal_updated') goal = label(record.payload.goal?.objective);
       }
+      if (goalBoundary(record)) {
+        boundary = lf + 1;
+        instruction = record.type === 'response_item';
+      }
       if (observer) {
         // A hint is optional. Unsupported data must never block a valid read.
         try { observer.observe(record); } catch { observer = null; }
@@ -295,7 +329,7 @@ function validate(bytes, from, end, thread, observer) {
     throw fail('EINVAL', 'The conversation data is incomplete or invalid.');
   }
   if (meta?.history_base != null) throw fail('ENOTSUP');
-  return {meta, title, goal, pending:observer?.result() ?? null};
+  return {meta, title, goal, boundary, instruction, pending:observer?.result() ?? null};
 }
 
 const apiCodes = {400:'EINVAL',401:'EACCES',403:'EACCES',404:'ESTALE',409:'ESTALE',412:'ESTALE',
@@ -349,7 +383,9 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
           const {entries} = await request('list', {}, guard);
           guard();
           const saved = Array.isArray(entries) && entries.find(row => row.path === fields.path &&
-              row.bytes === attempted.bytes && row.sha256 === attempted.sha256);
+              row.bytes === attempted.bytes && row.sha256 === attempted.sha256 &&
+              (!fields.nameVersion || row.nameVersion === fields.nameVersion) &&
+              (row.goalVersion ?? null) === (fields.goalVersion ?? null));
           if (saved) return saved;
         }
         const retry = error?.status === 408 || code === 'EAGAIN' ||
@@ -369,6 +405,7 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
     const time = typeof updated === 'number' ? updated : Date.parse(updated);
     return {path, thread:identity(path), own:!entry, title:entry?.name ? '' : entry?.title ?? '',
       name:entry?.name ?? null, nameVersion:entry?.nameVersion ?? null, cwd:entry?.cwd ?? '',
+      ...goalRevision(entry || {}), boundary:0, covered:0, snapshot:null,
       updated, mtimeMs:Number.isFinite(time) ? time : Date.now(), hash:entry?.sha256 ?? null,
       saved:size, complete:size, size, data:entry ? null : new Uint8Array(0)};
   }
@@ -392,7 +429,7 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
 
   function metadata(r) {
     return {path:r.path, bytes:r.saved, sha256:r.hash, title:r.name || r.title || r.goal || 'Qcodex session',
-      name:r.name, nameVersion:r.nameVersion, cwd:r.cwd, updated:r.updated};
+      name:r.name, nameVersion:r.nameVersion, cwd:r.cwd, updated:r.updated, ...goalRevision(r)};
   }
   function list() {
     mounted();
@@ -408,6 +445,7 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
           throw fail('EBUSY', 'Finish saving before changing conversations.');
         }
         selected.data = selected.loading = null;
+        selected.snapshot = selected.launch = null;
       }
       ++generation;
       resumed = undefined;
@@ -427,16 +465,26 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
     if (r.data) return;
     if (!r.loading) {
       const loading = (async () => {
-        const result = await request('read', {path:r.path, expected:r.hash}, guard);
+        const result = await request('read', {path:r.path, expected:r.hash,
+          ...(r.goalVersion ? {nameVersion:r.nameVersion,goalVersion:r.goalVersion} : {})}, guard);
         guard();
-        if (result?.sha256 !== r.hash || result.nameVersion !== r.nameVersion) throw fail('ESTALE');
+        if (result?.sha256 !== r.hash || result.nameVersion !== r.nameVersion ||
+            result.goalVersion !== r.goalVersion) throw fail('ESTALE');
+        const interrupted = result.goalPending === true;
+        if (Object.hasOwn(result,'goal') !== (!!r.goalVersion && !interrupted) ||
+            (Object.hasOwn(result,'goalPending') && (!interrupted || !r.goalVersion))) throw fail('EIO');
+        const snapshot = r.goalVersion && !interrupted ? goalValue(r.thread,result.goal) : null;
         const data = decode(result.data, r.saved);
         const hash = await digest(data);
         guard();
         if (hash !== r.hash) throw fail('EIO');
-        const {meta, pending} = validate(data, 0, data.length, r.thread, savedQuestion(r.thread));
+        const {meta, pending, boundary} = validate(data, 0, data.length, r.thread, savedQuestion(r.thread));
         r.recordedCwd = meta?.cwd;
-        r.question = pending;
+        r.snapshot = snapshot;
+        r.interrupted = interrupted;
+        r.boundary = boundary;
+        r.covered = data.length;
+        r.question = r.goalVersion && snapshot?.status !== 'active' ? null : pending;
         r.data = data;
       })();
       r.loading = loading;
@@ -479,7 +527,7 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
       const matches=Array.isArray(entries) && entries.filter(item=>item?.path===choice.path);
       if (matches.length!==1 || !sameRevision(matches[0],choice)) throw fail('ESTALE');
     } catch (error) {
-      if (r && !selected) r.data=null;
+      if (r && !selected) r.data=r.snapshot=null;
       report(error);
       throw error;
     }
@@ -518,6 +566,100 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
   function pendingQuestion() {
     return selected && resumed === selected && !closing && active() && !selected.blocked
       ? selected.question ?? null : null;
+  }
+
+  // A ticket identifies this launch in this VM. Only the host retains the
+  // account path and server revisions. Never bind an ambiguous sibling.
+  function goalRecord(thread, permitted) {
+    mounted();
+    if (!permitted() || !isVersion(thread)) throw fail('EACCES');
+    const matches = Array.from(records.values()).filter(r => r.thread === thread && visible(r.path));
+    const [r] = matches;
+    if (matches.length !== 1 || (!r.own && r !== resumed) || !r.data || !r.complete) throw fail('EACCES');
+    if (r.blocked) throw r.blocked;
+    return r;
+  }
+  async function goalOpen(thread, permitted = () => true) {
+    const r = goalRecord(thread,permitted), epoch = generation;
+    await sync(r);
+    const guard = () => {
+      if (epoch !== generation || r !== goalRecord(thread,permitted) || !r.hash || !r.nameVersion) throw fail('ESTALE');
+    };
+    guard();
+    // Also recheck a cached same-VM "resume --last", including a clear
+    // that changed neither name nor bytes. Do not refresh stale snapshots.
+    if (r === resumed) {
+      const {entries} = await request('list',{},guard);
+      const rows = Array.isArray(entries) && entries.filter(row => row.path === r.path);
+      if (rows.length !== 1 || rows[0].sha256 !== r.hash || rows[0].nameVersion !== r.nameVersion ||
+          rows[0].goalVersion !== r.goalVersion) throw fail('ESTALE');
+    }
+    guard();
+    const ticket = crypto.randomUUID();
+    // Active at disconnect is useful history, never permission to resume.
+    const goal = r.snapshot?.status === 'active' ? Object.freeze({...r.snapshot,status:'paused'}) : r.snapshot;
+    r.launch = {epoch,ticket,observed:JSON.stringify(goal)};
+    const unavailable = r.interrupted ? 'interrupted' : !r.goalVersion && r === resumed && r.boundary ? 'legacy' : null;
+    return {ticket,goal,unavailable};
+  }
+  async function goalWrite(thread, change, permitted = () => true) {
+    const r = goalRecord(thread,permitted), launch = r.launch;
+    if (!launch || launch.epoch !== generation || !change ||
+        Object.keys(change).length !== 2 || !isVersion(change.ticket)) throw fail('EACCES');
+    const goal = goalValue(thread,change.goal), observed = JSON.stringify(goal);
+    if (change.ticket !== launch.ticket) {
+      if (change.ticket === launch.previous && observed === launch.observed) return {ticket:launch.ticket};
+      throw fail('ESTALE');
+    }
+    if (r.goalWork) {
+      // A lost response may outlast all immediate retries. Reuse the
+      // original mutation and prefix, never adopt another tab's revision.
+      const work = r.goalWork;
+      if (r.saving || work.launch !== launch || work.observed !== observed) throw fail('EBUSY');
+      work.permitted = permitted;
+      await sync(r);
+      if (!permitted() || launch !== r.launch || launch.epoch !== generation) throw fail('ESTALE');
+      return {ticket:launch.ticket};
+    }
+    if (observed === launch.observed && r.boundary <= r.covered) return {ticket:launch.ticket};
+    // The CLI records user.goal BEFORE deleting its SQLite row. A
+    // background read can still see that row. An unchanged goal, even
+    // with new usage, must not certify the possibly interrupted clear.
+    if (r.instruction && r.boundary > r.covered && goal) {
+      const prior = JSON.parse(launch.observed);
+      if (prior && ['goalId','objective','status','tokenBudget'].every(k => prior[k] === goal[k])) {
+        return {ticket:launch.ticket,pending:true};
+      }
+    }
+    // Cover only the prefix present when this SQLite snapshot arrived.
+    // Another marker appended during the round trip needs its own sample.
+    r.goalWork = {goal, observed, launch, permitted, length:r.complete, mutation:crypto.randomUUID()};
+    dirty.add(r);
+    notify('Saving goal…','saving');
+    await sync(r);
+    if (!permitted() || launch !== r.launch || launch.epoch !== generation) throw fail('ESTALE');
+    return {ticket:launch.ticket};
+  }
+  async function saveGoal(r) {
+    const {goal, observed, launch, permitted, length, mutation} = r.goalWork;
+    const guard = () => {
+      check();
+      if (!permitted() || launch !== r.launch || generation !== launch.epoch || !visible(r.path) ||
+          r.saved !== length || !r.nameVersion || !r.hash) throw fail('ESTALE');
+    };
+    const result = await request('goal', {path:r.path,expected:r.hash,nameVersion:r.nameVersion,
+      goalVersion:r.goalVersion ?? null,mutation,goal},guard);
+    guard();
+    if (result?.sha256 !== r.hash || result.nameVersion !== r.nameVersion || !isVersion(result.goalVersion) ||
+        result.goalVersion === r.goalVersion) throw fail('ESTALE');
+    r.snapshot = goal;
+    r.goalVersion = result.goalVersion;
+    r.covered = length;
+    r.interrupted = false;
+    r.question = null;
+    r.updated = new Date().toISOString();
+    r.goalWork = null;
+    Object.assign(launch,{previous:launch.ticket,ticket:crypto.randomUUID(),observed});
   }
 
   async function setName(thread, name, permitted = () => true) {
@@ -560,22 +702,27 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
     check();
     if (r.blocked) throw r.blocked;
     if (r.saving) return r.saving;
-    if (r.saved === r.complete && !r.rename) return;
+    if (r.saved === r.complete && !r.rename && !r.goalWork) return;
     clearTimeout(r.timer);
     r.saving = (async () => {
-      while (r.saved < r.complete || r.rename) {
+      while (r.saved < r.complete || r.rename || r.goalWork) {
+        if (r.goalWork && r.saved === r.goalWork.length) {
+          await saveGoal(r);
+          continue;
+        }
         if (r.saved === r.complete) {
           await saveName(r);
           continue;
         }
-        const length = r.complete;
+        const length = r.goalWork?.length ?? r.complete;
         const prefix = r.data.subarray(0, length);
         const hash = await digest(prefix);
         check();
-        const reply = await request('save', {path:r.path, expected:r.hash, data:encode(prefix)},
+        const base = r.hash && r.nameVersion ? {nameVersion:r.nameVersion, goalVersion:r.goalVersion ?? null} : {};
+        const reply = await request('save', {path:r.path, expected:r.hash, ...base, data:encode(prefix)},
           check, {bytes:length,sha256:hash});
         check();
-        if (reply?.sha256 !== hash) throw fail('ESTALE');
+        if (reply?.sha256 !== hash || reply.goalVersion !== r.goalVersion) throw fail('ESTALE');
         r.hash = hash;
         r.saved = length;
         // An ordinary transcript append cannot adopt a competing rename.
@@ -586,7 +733,10 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
       }
       if (r.saved === r.size) {
         dirty.delete(r);
-        if (!dirty.size) notify('Conversation saved.', 'saved');
+        if (!dirty.size) {
+          if ((r.goalVersion || r.launch) && r.boundary > r.covered) notify('Saving goal…', 'saving');
+          else notify('Conversation saved.', 'saved');
+        }
       }
     })().catch(error => {
       if (['ESTALE','EINVAL','EACCES','EFBIG','ENOSPC'].includes(error.code)) r.blocked = error;
@@ -600,7 +750,7 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
     // dirty bytes yet. Honor it when fsync, unmount and window close race.
     const accepted = Array.from(writes.keys()).filter(work => writes.get(work) === r);
     const failed = accepted.length && (await Promise.allSettled(accepted)).find(job => job.status === 'rejected');
-    do { await drain(r); } while (r.saved < r.complete || r.rename);
+    do { await drain(r); } while (r.saved < r.complete || r.rename || r.goalWork);
     check();
     if (failed) throw failed.reason;
     if (r.size !== r.complete) {
@@ -758,7 +908,11 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
     if (lf !== -1) {
       const end = r.size + lf + 1;
       try {
-        const {meta, title, goal} = validate(r.data, r.complete, end, r.thread);
+        const {meta, title, goal, boundary, instruction} = validate(r.data, r.complete, end, r.thread);
+        if (boundary) {
+          r.boundary = boundary;
+          r.instruction = instruction;
+        }
         if (typeof meta?.cwd === 'string') r.cwd = meta.cwd;
         if (title && !r.title) r.title = title;
         if (goal && !r.goal) r.goal = goal;
@@ -844,7 +998,7 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
     signal?.removeEventListener('abort', invalidate);
     for (const r of records.values()) {
       clearTimeout(r.timer);
-      r.data = null;
+      r.data = r.launch = r.snapshot = r.goalWork = null;
     }
     resumed = selected = undefined;
     dirty.clear();
@@ -911,5 +1065,6 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
     rename:denied, remove:denied,
     close:() => close().catch(() => {}),
   };
-  return {device, ready, pendingQuestion, restored, submittedInput, list, select, prepare, resume, setName, unselect:() => select(null), flush, close};
+  return {device, ready, pendingQuestion, restored, submittedInput, list, select, prepare, resume, setName,
+    goalOpen, goalWrite, unselect:() => select(null), flush, close};
 }

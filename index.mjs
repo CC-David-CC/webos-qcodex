@@ -259,7 +259,8 @@ export function mount(host) {
             list.inert = true;
             note.textContent = 'Deleting saved chat…';
             try {
-              await request('delete',{path:entry.path,expected:entry.sha256,nameVersion:entry.nameVersion});
+              await request('delete',{path:entry.path,expected:entry.sha256,nameVersion:entry.nameVersion,
+                ...(entry.goalVersion ? {goalVersion:entry.goalVersion} : {})});
               if (!valid() || run !== sessionId) return;
               ({entries} = await request('list'));
               if (!valid() || run !== sessionId) return;
