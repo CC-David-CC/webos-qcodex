@@ -1,0 +1,74 @@
+[
+  {
+    "description": "Run any command with JSON parameters (no prompts or dialogs). Use list_commands to find ids and parameter docs. Examples: line {points:[[0,0],[10,0]]}, circle {center:[0,0], radius:5}, layer.new {name:\"Walls\", color:\"red\", current:true}, move {handles:[\"10A\"], delta:[5,0]}, zoom {mode:\"extents\"}.",
+    "inputSchema": {
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "params": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "type": "object"
+    },
+    "name": "execute"
+  },
+  {
+    "description": "Summary of the active drawing: entity counts, extents, layers, styles, blocks, layouts, selection, undo history and (optionally) entities with handles and geometry.",
+    "inputSchema": {
+      "properties": {
+        "entities": {
+          "type": "boolean"
+        },
+        "limit": {
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "name": "inspect_drawing"
+  },
+  {
+    "description": "Create a new drawing (imperial by default, or metric).",
+    "inputSchema": {
+      "properties": {
+        "metric": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "name": "new_drawing"
+  },
+  {
+    "description": "Open a DXF or DWG file.",
+    "inputSchema": {
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "open"
+  },
+  {
+    "description": "Save the drawing (DXF or DWG by extension). A .svg, .png or .pdf path exports instead: the drawing keeps its name and unsaved changes.",
+    "inputSchema": {
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "save"
+  }
+]

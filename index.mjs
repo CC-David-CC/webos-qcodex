@@ -11,6 +11,7 @@ import {wordcraftMcp} from './wordcraft-mcp.mjs';
 import {gridcraftMcp} from './gridcraft-mcp.mjs';
 import {deckcraftMcp} from './deckcraft-mcp.mjs';
 import {pdfcraftMcp} from './pdfcraft-mcp.mjs';
+import {cadcraftMcp} from './cadcraft-mcp.mjs';
 import {solidcraftMcp} from './solidcraft-mcp.mjs';
 import {warmTerminal} from './warm.mjs';
 import {mount as mountTerminal} from '../terminal/index.mjs';
@@ -451,7 +452,7 @@ export function mount(host) {
       const device = projectFs(home,{valid,signal,notifyError:() => {
         if (valid()) host.ui.feedback('Could not save a file. Check for changes in Files.');
       }});
-      const guest=appMcp([...weatherMcp(desktop,forecast),...filesMcp(desktop,documentTool,answers,{audioTool,audioFailure}),...photoMcp(desktop),...vectorMcp(desktop),...desktopMcp(desktop),...wordcraft,...gridcraft,...deckcraft,...pdfcraft,...solidcraft],()=>valid()&&!closing,turns.signal);
+      const guest=appMcp([...weatherMcp(desktop,forecast),...filesMcp(desktop,documentTool,answers,{audioTool,audioFailure}),...photoMcp(desktop),...vectorMcp(desktop),...desktopMcp(desktop),...wordcraft,...gridcraft,...deckcraft,...pdfcraft,...solidcraft,...cadcraftMcp(desktop,answers)],()=>valid()&&!closing,turns.signal);
       const command = webosCommand({selected,route,appCalls:guest.calls,files:ctx.files,run,valid:()=>(!initial||submitted())&&valid()&&!closing,lifetime:turns.signal,model:desktop?.model,
         choice:answers.begin,
         progress:message=>{ if (valid() && !closing) state('ready',message); },mark,bill:receipt});

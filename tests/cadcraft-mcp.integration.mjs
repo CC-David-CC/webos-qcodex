@@ -1,0 +1,173 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createHash,randomUUID} from 'node:crypto';
+import {cadcraftMcp} from '../cadcraft-mcp.mjs';
+import {appMcp,result} from '../app-mcp.mjs';
+import {MODEL,webosCommand} from '../bridge.mjs';
+import {desktopShell} from '../desktop.mjs';
+import {fileAnswers} from '../files-mcp.mjs';
+
+const source='Documents/Panel.dxf';
+const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+const data=answer=>JSON.parse(answer.content[0].text);
+function message(body,signal=new AbortController().signal){
+  const writes=[];
+  return {args:[],signal,writes,stdin:new ReadableStream({start(controller){
+    controller.enqueue(Buffer.from(JSON.stringify(body)+'\n'));controller.close();
+  }}),stdout:new WritableStream({write(chunk){writes.push(chunk);}})};
+}
+async function fixture(t){
+  const lifetime=new AbortController(),{signal}=lifetime;
+  t.after(()=>lifetime.abort());
+  const state={linked:null},opens=[],writes=[],auth=[];
+  function attach(path=null){
+    state.linked={app:'cadcraft',link:randomUUID(),window:'9',path:path??'Untitled',sharedView:true};
+    return {app:'cadcraft',window:'9',linked:true,status:'Ready',...(path?{path:'/workspace/'+path}:{})};
+  }
+  const api={state:()=>state,catalog:()=>[{id:'cadcraft'}],
+    newCadcraft:async(metric,signal,request)=>{opens.push({metric,signal,request});return attach();},
+    openDocument:async path=>{opens.push(path);return attach(path.slice(11));},
+    cadcraft:async(link,name,args,signal,request)=>{
+      writes.push({link,name,args,signal,request});
+      if(name==='save'){
+        const path=args.path??state.linked.path;
+        state.linked=null;
+        return {...result({path}),status:'saved',savedPath:path};
+      }
+      return {...result({entityCount:2}),private:'never sent'};
+    }};
+  const answers=fileAnswers(api,{submittedInput:()=>()=>true},signal);
+  const providers=cadcraftMcp(api,answers);
+  const guest=appMcp(providers,()=>true,signal);
+  const invoke=async(body,stop,app='cadcraft')=>{
+    const io=message(body,stop),code=await guest.commands[app+'_mcp'](io);
+    if(code){assert.equal(io.writes.length,0);return null;}
+    return JSON.parse(Buffer.concat(io.writes).toString());
+  };
+  const listings={},tools=[];
+  for(const app of ['cadcraft']){
+    const listed=listings[app]=await invoke({method:'tools/list'},signal,app);
+    tools.push({type:'namespace',name:'mcp__'+app,tools:listed.result.tools.map(t=>
+      ({type:'function',name:t.name,description:t.description,parameters:t.inputSchema}))});
+  }
+  if(process.env.CADCRAFT_MCP_NAMESPACE){
+    const native=JSON.parse(readFileSync(process.env.CADCRAFT_MCP_NAMESPACE));
+    assert.equal(native.name,tools[0].name);
+    const projected=structuredClone(tools[0].tools);
+    for(const member of projected)member.strict=false;
+    projected.find(m=>m.name==='execute').parameters.properties.params.properties={};
+    assert.deepEqual(native.tools,projected);
+    tools[0]=native;
+  }
+  let response;
+  const run=randomUUID(),thread=randomUUID(),links={};
+  const relay=webosCommand({run,lifetime:signal,valid:()=>true,appCalls:guest.calls,choice:answers.begin,
+    model(){},progress(){},bill(){},files:{async request(op,data){auth.push([op,data]);return {ticket:'x'.repeat(43)};}},
+    send:async()=>response});
+  async function select(name,args={},{app='cadcraft',final,status=200,text='Fixture'}={}){
+    const id=randomUUID(),call_id='call_'+id,operation='op_'+id.replaceAll('-',''),namespace='mcp__'+app;
+    const item={type:'function_call',id:'fc_'+id,namespace,name,call_id,arguments:JSON.stringify(args)};
+    const events=[{type:'response.output_item.done',output_index:0,item},
+      {type:'response.completed',response:{status:'completed',output:[{...item,...final}]}}];
+    response=new Response(events.map(e=>'event: '+e.type+'\ndata: '+JSON.stringify(e)+'\n\n').join(''),
+      {status,headers:{'content-type':'text/event-stream'}});
+    const body={v:1,thread,turn:randomUUID(),requestId:randomUUID(),
+      body:{model:MODEL,input:[{type:'message',id:randomUUID(),role:'user',
+        content:[{type:'input_text',text}]}],stream:true,store:false,tools}};
+    assert.equal(await relay(message(body)),0);
+    assert.equal(auth.at(-1)[0],'authorize');
+    assert.equal(auth.at(-1)[1].digest,hash(JSON.stringify(body)+'\n'));
+    return {method:'tools/call',listing:listings[app].listing,providerCall:call_id,params:{name,arguments:args},
+      request:{operation,tool:namespace+'__'+name},link:links[app]??null};
+  }
+  async function call(name,args,options){
+    const app=options?.app??'cadcraft',p=await select(name,args,options);
+    const answer=await invoke(p,signal,app);
+    assert.ok(answer,name);
+    assert.deepEqual(answer.request,p.request);
+    assert.doesNotMatch(JSON.stringify(answer.result),/never sent|providerCall|op_[0-9a-f]{32}/);
+    if(Object.hasOwn(answer,'link'))links[app]=answer.link;
+    return answer.result;
+  }
+  return {api,state,opens,writes,attach,answers,guest,signal,listings,select,call,invoke,server:providers[0].server};
+}
+
+test('the five original names match the signed browser namespace, normal and resumed goals',async t=>{
+  const h=await fixture(t);
+  assert.deepEqual(h.listings.cadcraft.result.tools.map(t=>t.name),['execute','inspect_drawing','new_drawing','open','save']);
+  const native=JSON.parse(readFileSync(new URL('../cadcraft-tools.json',import.meta.url)));
+  assert.deepEqual(h.listings.cadcraft.result.tools,native);
+  for(const resume of [undefined,randomUUID()]){
+    const profile=desktopShell(randomUUID(),MODEL,resume,h.guest.config)[5];
+    assert.match(profile,/mcp__cadcraft.*new_drawing.*metric.*inspect_drawing.*rectang.*circle.*DXF/);
+    for(const tool of native)assert.ok(profile.includes('[mcp_servers.cadcraft.tools.'+tool.name+']'));
+  }
+  assert.deepEqual(cadcraftMcp({...h.api,newCadcraft:null},h.answers),[]);
+  assert.deepEqual(cadcraftMcp({...h.api,catalog:()=>[]},h.answers),[]);
+});
+
+test('create, draw, undo, redo, save and reopen through real MCP framing and signed tool names',async t=>{
+  const h=await fixture(t);
+  assert.deepEqual(data(await h.call('new_drawing',{metric:true})),{status:'Ready',metric:true});
+  assert.equal(h.opens[0].metric,true);
+  for(const [command,params] of [['rectang',{p1:[10,10],p2:[90,60]}],['circle',{center:[50,35],radius:10}],
+    ['u',{}],['redo',{}],['zoom',{mode:'extents'}]]){
+    assert.ok(!((await h.call('execute',{command,params})).isError));
+    const write=h.writes.at(-1);
+    assert.deepEqual(write.args,{command,params});
+    assert.equal(write.request.tool,'mcp__cadcraft__execute');
+    assert.equal(write.link,h.state.linked.link);
+  }
+  assert.deepEqual(data(await h.call('save',{path:source})),{path:source});
+  assert.equal(h.state.linked,null);
+  assert.deepEqual(data(await h.call('open',{path:source})),{status:'Ready',path:source});
+  assert.equal(h.opens.at(-1),'/workspace/'+source);
+  assert.equal(data(await h.call('inspect_drawing',{entities:true,limit:5})).entityCount,2);
+  assert.deepEqual(data(await h.call('save',{})),{path:source});
+  assert.equal(new Set(h.writes.map(w=>w.request.operation)).size,h.writes.length);
+});
+
+test('refuse invalid paths, unrelated native commands and extra parameters before dispatch',async t=>{
+  const h=await fixture(t);
+  for(const path of ['/workspace/Drawing.dxf','Documents/../Bad.dxf','Documents/Bad.dwg',' Documents/A.dxf',null])
+    assert.ok((await h.call('open',{path})).isError);
+  assert.equal(h.opens.length,0);
+  await h.call('new_drawing',{});
+  assert.equal(h.opens[0].metric,false);
+  for(const args of [{command:'rectang',params:{p1:[1,1],p2:[1,6]}},{command:'circle',params:{center:[1,2],radius:0}},
+    {command:'move',params:{}},{command:'zoom',params:{mode:'window'}},{command:'u',params:{count:4}},
+    {command:'redo',window:'2'},{command:'line',params:{points:[[1,1],[1,1]]}}])assert.ok((await h.call('execute',args)).isError);
+  for(const args of [{},{path:'Other.dwg'},{path:null},{path:source,window:7}])assert.ok((await h.call('save',args)).isError);
+  assert.equal(h.writes.length,0);
+});
+
+test('a Files-selected window must be inspected first, and another window cannot inherit its grant',async t=>{
+  const h=await fixture(t);
+  h.attach(source);
+  const circle={command:'circle',params:{center:[2,3],radius:1}};
+  assert.ok((await h.call('execute',circle)).isError);
+  assert.equal(h.writes.length,0);
+  assert.equal(data(await h.call('inspect_drawing',{})).entityCount,2);
+  h.attach(source);
+  assert.ok((await h.call('execute',circle)).isError);
+  assert.equal(h.writes.length,1);
+  assert.equal(data(await h.call('inspect_drawing',{})).entityCount,2);
+  assert.ok(!(await h.call('execute',circle)).isError);
+  const packet=await h.select('inspect_drawing');
+  assert.ok((await h.invoke(packet,h.signal)).result);
+  assert.equal(await h.invoke(packet,h.signal),null);
+});
+
+test('an interrupted selection cannot launch and a wrong receipt cannot report a successful save',async t=>{
+  const h=await fixture(t);
+  const p=await h.select('new_drawing',{metric:true},{final:{name:'open'}});
+  assert.equal(await h.invoke(p,h.signal),null);
+  assert.equal(h.opens.length,0);
+  await h.call('new_drawing');
+  h.api.cadcraft=async()=>{
+    h.state.linked=null;
+    return {...result({path:source}),status:'saved',savedPath:'Documents/Other.dxf'};
+  };
+  assert.ok((await h.call('save',{path:source})).isError);
+});

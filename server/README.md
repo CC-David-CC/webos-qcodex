@@ -200,3 +200,12 @@ own signed entry and the relay checks the namespace, arguments and call
 identity. The browser carries out the drawing operations and checks
 the export with Files. Use the companion viewer and native editor
 revisions for this review. No image bytes belong in model requests.
+
+## CADCraft scope
+
+Expect the five native tools on `mcp__cadcraft` as one complete group.
+Keep `execute`, `save` and `open` distinct from the identically named
+SolidCraft functions. The signed relay checks the group and the
+matching completed call. Only the current browser writer can operate
+on the bound DXF. No account path is resolved on the server. Test
+account replay and incomplete tool groups with `test_cadcraft_relay.py`.

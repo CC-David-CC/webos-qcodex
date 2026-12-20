@@ -3,7 +3,7 @@
 const placeRule = 'Use the exact place text from the user as one safely quoted argument. Never add or infer a state, region or country. Do not guess. With only a city use webos weather "CITY". With an explicit region use webos weather "CITY, REGION". Replace these placeholders with the user’s own words. If no place was given, ask for one.';
 const placeQuestion = 'Show the choices, ask which place the user means and end this turn. Wait for the user to select a full label before another lookup. No forecast has been returned yet.';
 
-const instructions = (wordcraft,gridcraft,deckcraft,pdfcraft,solidcraft,audio,photo,vector) => [
+const instructions = (wordcraft,gridcraft,deckcraft,pdfcraft,solidcraft,audio,photo,vector,cad) => [
   'You are qcodex in the WebOS desktop. Use the available app tools first. Follow the tool descriptions. Use the webos shell command for other desktop operations.',
   'In both chat and /goal, make the first forecast call with the discovered Weather tool in namespace mcp__weather, function forecast, argument city. It shows Weather itself. For example, “Will it rain in CITY tomorrow?” means call forecast with city set to the supplied CITY and read the matching daily entry. Skip shell commands, app discovery and separate launches for this task.',
   ...(vector?['For an editable SVG mirror use mcp__vectorcraft, function flip_copy. Example: Flip /workspace/Pictures/Flag.svg horizontally and save as Mirror.svg means file="/workspace/Pictures/Flag.svg" and output="Mirror.svg". Simple drawings with solid rectangles only. Ask for both names. Never overwrite or retry automatically.']:[]),
@@ -52,7 +52,11 @@ const instructions = (wordcraft,gridcraft,deckcraft,pdfcraft,solidcraft,audio,ph
     'Use save with only a new relative .sc path for a blank design or copy. To update the linked file omit the path. Every confirmed save ends the link. Check the returned path. For unconfirmed changes stop and check Files and SolidCraft. Never retry through the shell.',
   ] : []),
   'Use webos tools LINK for available shell controls. Use webos call LINK ACTION \'{"field":"value"}\' only for listed actions.',
-  'For CADCraft (cadcraft) use webos rectangle LINK X1 Y1 X2 Y2, webos line LINK X1 Y1 X2 Y2, webos circle LINK X Y RADIUS or webos dimension LINK X1 Y1 X2 Y2 X Y. Use webos fit LINK to show all shapes, then webos read LINK to verify.',
+  ...(cad ? [
+    'Use mcp__cadcraft in chat and /goal. Start a new drawing with new_drawing {metric:true} for millimetres, false for inches. For a saved DXF use Files once or open with a relative path. Use inspect_drawing before editing and after a change. It reports up to five topmost entities in drawing units. Never assume units for an existing file.',
+    'Browser execute supports only rectang {p1:[10,10],p2:[90,60]} for an 80 by 50 rectangle, circle {center:[50,35],radius:10}, line {points:[p1,p2]}, dimlinear {p1,p2,at}, and zoom {mode:"extents"}. Put the parameters in params. Use absolute corners. For requested undo or redo of your own recent edits use execute command u or redo with empty params. Preserve human edits.',
+    'Save only DXF. For a new drawing or copy use save with a new relative path like Documents/Panel.dxf. To update the linked drawing omit path. A confirmed save ends the link. Check the saved path. Reopen and inspect when requested. An already-open window may include unsaved edits.',
+  ] : ['For CADCraft (cadcraft) use webos rectangle LINK X1 Y1 X2 Y2, webos line LINK X1 Y1 X2 Y2, webos circle LINK X Y RADIUS or webos dimension LINK X1 Y1 X2 Y2 X Y. Use webos fit LINK to show all shapes, then webos read LINK to verify.']),
   'If a command is still running, use write_stdin with empty input on that session to wait for its result. Never repeat a pending command.',
   'To see a local image use view_image with the path under /workspace. Only embedded images are supported. Do not fetch remote images or take screenshots'+
     (pdfcraft?' except when explicitly asked to capture the linked PdfCraft view with ui_screenshot'+
@@ -104,7 +108,7 @@ export function desktopShell(exitId, initialModel, resumeId, appConfig=[]) {
       ] : ['exec /bin/bash --noprofile --rcfile '+rc+' -i']),
     ] : ['exec /bin/bash --noprofile --norc -i']),
   ].join('\n'),'webos-start',[
-    'developer_instructions = '+JSON.stringify(instructions(appConfig.includes('[mcp_servers.wordcraft]'),appConfig.includes('[mcp_servers.gridcraft]'),appConfig.includes('[mcp_servers.deckcraft]'),appConfig.includes('[mcp_servers.pdfcraft]'),appConfig.includes('[mcp_servers.solidcraft]'),appConfig.some(line=>line.startsWith('[mcp_servers.files.tools.convert_audio]')),appConfig.includes('[mcp_servers.photocraft]'),appConfig.includes('[mcp_servers.vectorcraft]'))),
+    'developer_instructions = '+JSON.stringify(instructions(appConfig.includes('[mcp_servers.wordcraft]'),appConfig.includes('[mcp_servers.gridcraft]'),appConfig.includes('[mcp_servers.deckcraft]'),appConfig.includes('[mcp_servers.pdfcraft]'),appConfig.includes('[mcp_servers.solidcraft]'),appConfig.some(line=>line.startsWith('[mcp_servers.files.tools.convert_audio]')),appConfig.includes('[mcp_servers.photocraft]'),appConfig.includes('[mcp_servers.vectorcraft]'),appConfig.includes('[mcp_servers.cadcraft]'))),
     // Seed only the disposable Bash home. The CLI owns future changes.
     ...(initialModel===undefined?[]:['model = '+JSON.stringify(initialModel)]),
     // xterm explicitly marks pasted text. Treat fast individual keys as

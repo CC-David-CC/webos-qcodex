@@ -339,3 +339,34 @@ This tool supports simple drawings made of solid rectangles on an
 integer artboard. Use the editor directly for more complex work. A saved
 SVG copy and the editable VectorCraft project are separate. If the
 result is uncertain, check Files before trying again.
+
+## CADCraft measured DXF drawings
+
+> Create a metric drawing with an 80 by 50 mm rectangle starting at
+> (10, 10). Add a circle at (50, 35) with radius 10 mm. Undo and redo
+> the circle. Fit the drawing, save it as Documents/Panel.dxf, reopen it
+> and check both shapes.
+
+The browser offers five tools from CADCraft’s own registry through
+`mcp__cadcraft`. With `new_drawing`, set `metric` to true for millimetres
+or false for inches. Use `open` with an account-relative DXF path, or Files
+for a name that may have several matches. Inspect a linked drawing with
+`inspect_drawing` before editing. The result shows a count and at most
+five topmost entities. Coordinates use the drawing’s current units.
+Confirm units independently when reopening an existing drawing.
+
+The hosted subset of `execute` supports `rectang` with opposite absolute
+corners, `circle`, `line`, `dimlinear`, `zoom` with mode `extents`,
+`u` and `redo`. A writer can undo its own uninterrupted edits. Human
+changes require a fresh inspection. With `save`, supply a new relative
+DXF path for a blank drawing or copy. Omit it to update the linked
+file. Reopen after a confirmed save. Check Files after any uncertain
+outcome to avoid duplicating a drawing or an edit.
+
+The tool definitions in `cadcraft-tools.json` are the five selected
+entries in native order from CADCraft `2877c11c`, in
+`crates/mcp/src/tools.rs`. Compare the generated tools/list with this
+file when changing that pin. Standalone descriptions cover additional
+commands and formats that the browser declines. Browser tests use a
+scripted provider, temporary storage and software rendering. A live
+ARM64 session with CC settlement remains a separate check.
