@@ -107,7 +107,9 @@ function mcpConfig(app,tools) {
     ...tools.map(t=>'['+prefix+'.tools.'+t.name+']\napproval_mode = "approve"')];
 }
 
-function valid(rule,value) {
+function valid(rule,value,field) {
+  const extra=field?.(rule,value);
+  if(extra===false)return false;
   if (rule.enum&&!rule.enum.includes(value)) return false;
   switch(rule.type) {
     case 'integer':return Number.isSafeInteger(value)&&value>=(rule.minimum??-Infinity)&&value<=(rule.maximum??Infinity);
@@ -115,13 +117,15 @@ function valid(rule,value) {
     case 'boolean':return typeof value==='boolean';
     case 'string':return typeof value==='string'&&value.length>=(rule.minLength??0)&&value.length<=(rule.maxLength??Infinity);
     case 'array':return Array.isArray(value)&&value.length>=(rule.minItems??0)&&
-      (!rule.items||value.every(item=>valid(rule.items,item)));
+      (!rule.items||value.every(item=>valid(rule.items,item,field)));
     case 'object':return object(value)&&(rule.required??[]).every(key=>Object.hasOwn(value,key))&&
       Object.entries(value).every(([k,v])=>rule.properties&&Object.hasOwn(rule.properties,k)?
-        valid(rule.properties[k],v):rule.additionalProperties!==false);
+        valid(rule.properties[k],v,field):rule.additionalProperties!==false);
     // WordCraft tables and GridCraft ranges can contain empty cells.
     // GridCraft single inputs and filter values cannot be null.
     default:{
+      // A pinned app can validate an otherwise unsupported field in its own catalog.
+      if(extra===true)return true;
       if(!Array.isArray(rule.type))return false;
       const types=JSON.stringify(rule.type);
       const nullable=types==='["string","number","boolean","null"]';
@@ -137,14 +141,14 @@ function valid(rule,value) {
 const completedRequest=Symbol();
 
 // Tools are supplied by the app build, never by a list maintained here.
-export function appServer(tools,dispatch) {
+export function appServer(tools,dispatch,field) {
   const byName=new Map(tools.map(t=>[t.name,t]));
   return async (packet,signal,hold)=>{
     signal.throwIfAborted();
     if (packet.method==='tools/list') return {result:{tools}};
     const {name,arguments:args={}}=packet.params;
     const tool=byName.get(name);
-    if (!tool||!valid(tool.inputSchema,args)||
+    if (!tool||!valid(tool.inputSchema,args,field)||
         Object.keys(args).some(key=>!Object.hasOwn(tool.inputSchema.properties??{},key)))
       return {result:refused('Check the tool name and arguments against tools/list.')};
     // Pending choices belong to this browser dispatch until the reply

@@ -17,6 +17,7 @@ from .identity import Billing
 from .wordcraft_catalog import WORDCRAFT
 from .gridcraft_catalog import GRIDCRAFT
 from .deckcraft_catalog import DECKCRAFT
+from .pdfcraft_catalog import PDFCRAFT
 from .history_store import HistoryStore, HistoryError
 
 MODEL = 'qwen4-llm-49-gpu'
@@ -141,7 +142,10 @@ def _editor_image(namespace, name):
     return ((namespace == 'mcp__wordcraft' and name in ('render_page', 'screenshot')
              and name in WORDCRAFT) or
             (namespace == 'mcp__deckcraft' and name in ('render_slide', 'screenshot')
-             and name in DECKCRAFT))
+             and name in DECKCRAFT) or
+            (namespace == 'mcp__pdfcraft' and name in ('page_render', 'render_preview', 'model_render',
+                                                       'comment_image_preview', 'ui_screenshot')
+             and name in PDFCRAFT))
 
 
 def _local_input(items):
@@ -192,7 +196,7 @@ def _local_input(items):
 # Only reviewed local application tools may cross the signed relay.
 # Their schemas come from the app. This allowlist grants no browser access.
 _APP_TOOLS = {'mcp__wordcraft': WORDCRAFT, 'mcp__gridcraft': GRIDCRAFT,
-              'mcp__deckcraft': DECKCRAFT,
+              'mcp__deckcraft': DECKCRAFT, 'mcp__pdfcraft': PDFCRAFT,
               'mcp__weather': frozenset({'forecast'}), 'mcp__files': frozenset({'open_document'}),
               'mcp__desktop': frozenset({'list_windows', 'list_apps', 'launch_app', 'focus_window', 'arrange_window'})}
 _APP_NAMES = frozenset().union(*_APP_TOOLS.values())
@@ -258,6 +262,24 @@ def _app_history(items, tools):
     require(not pending)
 
 
+def _declaration_items(tool):
+    # Two PDF link schemas declare a parameter named "url". Only its string
+    # type is allowed here. Inspect the rest, including all nested fields,
+    # without modifying the original payload forwarded to the CLI provider.
+    if tool['name'] != 'mcp__pdfcraft':
+        return _local_items(tool)
+    members = []
+    for member in tool['tools']:
+        schema = member['parameters']
+        fields = schema.get('properties', {})
+        if isinstance(fields, dict) and 'url' in fields:
+            require(member['name'] in ('link_add', 'link_edit') and fields['url'] == {'type': 'string'})
+            rest = {k: v for k, v in fields.items() if k != 'url'}
+            member = {**member, 'parameters': {**schema, 'properties': rest}}
+        members.append(member)
+    _local_items({**tool, 'tools': members})
+
+
 def _client_tool(tool):
     if not isinstance(tool, dict):
         return False
@@ -277,7 +299,7 @@ def _client_tool(tool):
                     member.get('name') not in _GROUPS[ns] or
                     not isinstance(member.get('parameters'),dict) or member['parameters'].get('type') != 'object'):
                 return False
-        _local_items(tool)
+        _declaration_items(tool)
         return len({member['name'] for member in members}) == len(members)
     return (tool.get('type') == 'namespace' and
             tool.get('name') in ('multi_agent_v1','mcp__codex_tui') and

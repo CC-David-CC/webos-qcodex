@@ -306,7 +306,8 @@ test('WordCraft waits use the same inert location hint with exact server and too
 
 for(const [app,open,create] of [
   ['gridcraft','open_workbook','new_workbook'],
-  ['deckcraft','open_presentation','new_presentation']
+  ['deckcraft','open_presentation','new_presentation'],
+  ['pdfcraft','doc_open','doc_save_copy']
 ])test('only the matching '+app+' opener can restore a location question',async()=>{
   for(const mode of ['wait','wrong-tool','files','new','failed','mismatch']){
     const sample=fixture(app);

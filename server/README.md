@@ -131,3 +131,23 @@ the guest CLI. Include `test_deckcraft_relay` in the service suite. Only
 inline images in this group. PNG export reports the verified destination.
 The client consumes a matching inspected human edit ID once. Whether
 the user asked for this undo is conveyed through model instructions.
+
+## Verify the PdfCraft review
+
+Use the 150 browser functions from the reviewed PdfCraft package
+(`01c7b4b0`). Keep the three earlier editor catalogs. Include
+`pdfcraft_catalog.py` and run `test_pdfcraft_relay` in the service suite.
+Set `PDFCRAFT_MCP_CATALOG` to that component's `mcp-tools.json` and
+`PDFCRAFT_MCP_NAMESPACE` to its matching CLI declaration.
+
+```sh
+python3 tools/craft_catalog.py pdfcraft "$(dirname "$PDFCRAFT_MCP_CATALOG")" /dev/stdout | cmp - server/pdfcraft_catalog.py
+node --test tests/*.test.mjs tests/*.integration.mjs
+```
+
+Only `link_add` and `link_edit` in this group can declare a field named
+`url` with the exact string type. The service does not fetch PDF links.
+Inline image results are limited to `page_render`, `render_preview`,
+`model_render`, `comment_image_preview` and `ui_screenshot`, matched
+to the originating PdfCraft function and call ID. Treat `doc_save_copy`
+as a create operation. It keeps the source binding and page view.

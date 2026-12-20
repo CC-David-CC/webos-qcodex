@@ -13,7 +13,7 @@ function fixture(app='wordcraft') {
     open:(query,signal)=>calls.push(['open',query,signal]),
     share:(window,signal)=>{
       calls.push(['share',window,signal]);
-      return linked={link:'2-ad74bd89',app};
+      return linked={link:'2-ad74bd89',app,...(app==='pdfcraft'?{window,sharedView:true}:{})};
     },
     tools:()=>['read-document'],
     run:(link,id,args,signal)=>{calls.push([link,id,args,signal]);return {status:'done'};},
@@ -147,8 +147,30 @@ test('commands for different editors never borrow a link or accept unbounded arg
   ]);
   const pdf=fixture('pdfcraft');
   await pdf.req('use','2');
-  await pdf.req('read',link);
-  assert.deepEqual(pdf.calls.at(-1).slice(1,3),['pdf-inspect-pages',{}]);
+  const record=pdf.api.run;
+  pdf.api.run=(...args)=>{
+    record(...args);
+    const document={doc:44,dirty:true};
+    const text=JSON.stringify(args[1]==='doc_inspect'?{document,currentPage:1,pages:[{rotation:90}]}:
+      {document,[args[1]==='edit_undo'?'undone':'redone']:'Rotate'});
+    return {content:[{type:'text',text}],isError:false};
+  };
+  for(const [command,name] of [['read','doc_inspect'],['undo','edit_undo'],['redo','edit_redo']]){
+    const answer=await pdf.req(command,link);
+    assert.deepEqual(answer,command==='read'?{doc:2,page:1,pages:1,rotation:90,dirty:true}:
+      {doc:2,status:command==='undo'?'Undone':'Redone'});
+    assert.deepEqual(pdf.calls.at(-1).slice(1,3),[name,{doc:2}]);
+  }
+  for(const id of ['pdf-inspect-pages','pdf-rotate-page','pdf-go-to-page','pdf-history','page_rotate','doc_save_copy'])
+    await assert.rejects(pdf.req('call',link,id,'{}'));
+  assert.equal(pdf.calls.length,4);
+  const history=value=>({isError:false,content:[{type:'text',text:JSON.stringify(value)}]});
+  for(const reply of [null,{},history({}),history({undone:'Rotate'}),history({redone:'Rotate',document:{doc:44}}),
+    history({undone:'Rotate',redone:'Rotate',document:{doc:44}}),{status:'document-changed'},
+    {...history({undone:'Rotate',document:{doc:44}}),isError:true}]){
+    pdf.api.run=()=>reply;
+    await assert.rejects(pdf.req('undo',link));
+  }
 });
 
 test('only the linked drawing receives typed numeric CAD commands', async()=>{

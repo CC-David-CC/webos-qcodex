@@ -7,6 +7,7 @@ import {weatherMcp} from './weather-mcp.mjs';
 import {wordcraftMcp} from './wordcraft-mcp.mjs';
 import {gridcraftMcp} from './gridcraft-mcp.mjs';
 import {deckcraftMcp} from './deckcraft-mcp.mjs';
+import {pdfcraftMcp} from './pdfcraft-mcp.mjs';
 import {warmTerminal} from './warm.mjs';
 import {mount as mountTerminal} from '../terminal/index.mjs';
 import {projectFs} from './project.mjs';
@@ -430,12 +431,13 @@ export function mount(host) {
         answers.submitted();
       });
       const base = new URL('assets/qcodex/' + disk.disk.sha256 + '/',document.baseURI);
-      const [{createKernel},{createAccountHome},wordcraft,gridcraft,deckcraft] = await Promise.all([
+      const [{createKernel},{createAccountHome},wordcraft,gridcraft,deckcraft,pdfcraft] = await Promise.all([
         import(new URL('dist/web.mjs',base).href),
         import(new URL('storage/browser/account-home.mjs',document.baseURI).href),
         wordcraftMcp(desktop,answers,turns.signal),
         gridcraftMcp(desktop,answers,turns.signal),
         deckcraftMcp(desktop,answers,turns.signal),
+        pdfcraftMcp(desktop,answers,turns.signal),
         history.ready,
       ]);
       guard();
@@ -444,7 +446,7 @@ export function mount(host) {
       const device = projectFs(home,{valid,signal,notifyError:() => {
         if (valid()) host.ui.feedback('Could not save a file. Check for changes in Files.');
       }});
-      const guest=appMcp([...weatherMcp(desktop,forecast),...filesMcp(desktop,documentTool,answers),...desktopMcp(desktop),...wordcraft,...gridcraft,...deckcraft],()=>valid()&&!closing,turns.signal);
+      const guest=appMcp([...weatherMcp(desktop,forecast),...filesMcp(desktop,documentTool,answers),...desktopMcp(desktop),...wordcraft,...gridcraft,...deckcraft,...pdfcraft],()=>valid()&&!closing,turns.signal);
       const command = webosCommand({selected,route,appCalls:guest.calls,files:ctx.files,run,valid:()=>(!initial||submitted())&&valid()&&!closing,lifetime:turns.signal,model:desktop?.model,
         choice:answers.begin,
         progress:message=>{ if (valid() && !closing) state('ready',message); },mark,bill:receipt});
