@@ -6,7 +6,9 @@ For omitted `max_output_tokens`, the signing service passes a read-only statemen
 
 The headroom estimate uses a conservative prompt allowance between 12,000 and 400,000 tokens, based on packet bytes. It currently allows 1,250 milliCC per input token and 5,500 per output token. Review the estimate when the tariff changes. Only the API sets prices and bills the user.
 
-For a busy GPU the signed-in relay can wait 2, 4, 8 and 14 seconds before additional admission attempts within a 40-second budget. It requires a 429 with the expected retry delay, a `tier_busy` code and a settled, zero-cost row matching the dedicated account key, request ID and retry key. It reuses the same body, identity and idempotency key. The CC panel shows the final result of this model request. Refused attempts remain separate zero-cost rows in the API ledger. Connection errors, interrupted streams and other failures are final. Public API admission is unchanged.
+The signed-in relay asks the Responses bridge to wait for a free slot on the selected model. The server supplies `X-Qcodex-Wait-Seconds` from its own 40-second admission budget. The browser cannot extend it. No model starts and no credits are reserved while waiting at the bridge. Stop removes a waiting request. A full queue or expired wait is final for that request.
+
+If another service has the GPU, the relay can wait 2, 4, 8 and 14 seconds before additional attempts within the same budget. It requires a 429 with the expected retry delay, a `tier_busy` code and a settled, zero-cost row matching the dedicated account key, request ID and retry key. It reuses the same body, identity and idempotency key. The CC panel shows the final result of this model request. Refused attempts remain separate zero-cost rows in the API ledger. Connection errors, interrupted streams and other failures are final. Public API admission is unchanged.
 
 The guest, browser and server accept up to 128 MiB per encoded request. Validate both the incoming envelope and the attributed API body. The viewer and server limit streamed replies to 32 MiB each. Embedded PNG, JPEG, WebP and GIF images are allowed in user content and paired native `view_image` results. The gateway uses the shared image validator before requesting a key. The relay never downloads image URLs or accepts file IDs. The history limit remains 64 MiB per chat.
 
@@ -56,5 +58,14 @@ QCODEX_TEST_LARGE=1 python3 -B -m unittest discover -s apps/qcodex/tests -v
 unlink "$sandbox/webos_qcodex"
 rmdir "$sandbox"
 ```
+
+The three additional queue checks run both the relay and the [Responses bridge](https://github.com/CC-David-CC/litellm/tree/e30290f2f71ec45b1bc51dec3084734814af4094/webos) on loopback. In the same Python environment with the bridge dependencies installed, run the following before removing the sandbox above. Set `BRIDGE` to that LiteLLM checkout.
+
+```sh
+test "$(git -C "$BRIDGE" rev-parse HEAD)" = e30290f2f71ec45b1bc51dec3084734814af4094
+LITELLM_LOCAL_MODEL_COST_MAP=True LITELLM_TELEMETRY=False PYTHONPATH="$PYTHONPATH:$BRIDGE/webos" python3 -B -m unittest -v relay_capacity
+```
+
+A queued goal reaches the fixture once when a slot opens. Stop and sign-out remove a waiting request before the fixture receives it. These tests use synthetic data and no external account.
 
 Use `tests/history-browser.py` with Playwright, Chromium, an unpacked runtime and the pinned guest image for the separate browser history test. The production acceptance check additionally needs the interactive native CLI, a synthetic account and a metered model call. Keep any resulting private test documents, transcripts and receipts outside the source tree.
