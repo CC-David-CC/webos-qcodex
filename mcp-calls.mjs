@@ -27,6 +27,7 @@ function events(onItem,cancel) {
   const check=ok=>{if (!ok) throw Error('Inconsistent app call');};
   const identity=(a,b,provisional=false)=>['type','id','call_id','name','namespace']
     .every(k=>a[k]===b[k]||provisional&&a[k]===undefined);
+  const underway=status=>status===undefined||status==='in_progress'||status==='completed';
   function record(event) {
     const {type,item,output_index:index,response}=event;
     if (type==='response.created') {
@@ -51,7 +52,12 @@ function events(onItem,cancel) {
       closed=true;cancel();
     } else if (type==='response.function_call_arguments.delta'||type==='response.function_call_arguments.done') {
       const slot=slots.get(index);
-      check(slot&&!slot.done&&!slot.sealed&&event.item_id===slot.added?.id);
+      check(slot&&!slot.done&&!slot.sealed&&event.item_id===slot.added?.id&&underway(event.status));
+      for (const key of ['name','namespace','call_id']) {
+        if (event[key]===undefined) continue;
+        check(slot.added[key]===undefined||slot.added[key]===event[key]);
+        slot.added[key]=event[key];
+      }
       if (type.endsWith('.delta')) {
         check(typeof event.delta==='string'&&slot.args.length+event.delta.length<=65536);
         slot.args+=event.delta;
@@ -65,7 +71,7 @@ function events(onItem,cancel) {
       check(Number.isSafeInteger(index)&&index>=0&&typeof item.id==='string'&&item.id.length);
       const slot=slots.get(index);
       if (type.endsWith('.added')) {
-        check(!slot&&(item.arguments===undefined||typeof item.arguments==='string'));
+        check(!slot&&underway(item.status)&&(item.arguments===undefined||typeof item.arguments==='string'));
         slots.set(index,{added:item,args:item.arguments??''});
       } else {
         check(typeof item.call_id==='string'&&callPattern.test(item.call_id)&&typeof item.name==='string'&&item.name.length&&

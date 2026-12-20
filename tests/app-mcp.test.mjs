@@ -235,7 +235,7 @@ test('only the matching final output can confirm streamed identity, arguments an
   const item=call(),other=call('other');
   const added=(change={})=>stream('response.output_item.added',{...item,arguments:'',status:'in_progress',...change});
   const delta=text=>stream('response.function_call_arguments.delta',null,{item_id:item.id,delta:text});
-  const end=(args=item.arguments)=>stream('response.function_call_arguments.done',null,{item_id:item.id,arguments:args});
+  const end=(args=item.arguments,extra={})=>stream('response.function_call_arguments.done',null,{item_id:item.id,arguments:args,...extra});
   const body=done(item)+completed(item),parts=delta(item.arguments.slice(0,8))+delta(item.arguments.slice(8));
   for (const change of [{},{name:undefined},{name:undefined,namespace:undefined}]) {
     const h=await fixture();
@@ -249,6 +249,11 @@ test('only the matching final output can confirm streamed identity, arguments an
   const contradicted=[{id:other.id},{name:'lookup'},{namespace:'mcp__other'},{call_id:other.call_id},{arguments:'{}'}];
   for (const streamBody of [done(item),completed(item),done(item)+completed(),done(item)+completed(item,item),
     done(item)+body,added()+delta('{}')+body,added()+parts+end('{}')+body,
+    added({status:'cancelled'})+body,added({status:'failed'})+body,
+    added()+parts+end(undefined,{name:'wrong'})+body,
+    added({name:undefined})+parts+end(undefined,{name:'wrong'})+body,
+    ...[{namespace:'mcp__other'},{call_id:'other'},{name:'other'},{status:'incomplete'}].map(change=>
+      added()+stream('response.function_call_arguments.delta',null,{item_id:item.id,delta:item.arguments,...change})+body),
     added()+delta('{"city":')+body,added({name:'fore'})+body,added({call_id:'f'})+body,
     ...contradicted.map(change=>added(change)+body),
     ...contradicted.map(change=>done(item)+completed({...item,...change})),
