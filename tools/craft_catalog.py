@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 
 
-APPS = {'wordcraft': 20, 'gridcraft': 23}
+APPS = {'wordcraft': 20, 'gridcraft': 23, 'deckcraft': 27}
 
 
 def generate(component, app):

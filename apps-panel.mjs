@@ -262,14 +262,19 @@ export function appsPanel(host,signal,{focus,hideCosts,documents}) {
     if(selected)places.textContent=selected;
     location.textContent=linked?linked.name+' · '+linked.path:paths?'Files':forecast||choices||selected?'Weather':'Checking desktop…';
     location.title=linked?'Window '+linked.window+' · '+linked.path:'';
-    view.title=linked?.separateCursor?'Show WordCraft and keep editing together':'Show the linked editor';
+    const deck=linked?.app==='deckcraft';
+    const editorName={wordcraft:'WordCraft',gridcraft:'GridCraft',deckcraft:'DeckCraft'}[linked?.app];
+    view.title=linked?.separateCursor&&editorName?'Show '+editorName+' and keep editing together':'Show the linked editor';
     activity.textContent=forecast?'Getting the forecast…':!linked&&choices?'':notice;
-    view.hidden=undo.hidden=redo.hidden=!linked;
-    undo.disabled=redo.disabled=busy;
+    view.hidden=!linked;
+    undo.hidden=redo.hidden=!linked||deck;
+    undo.disabled=redo.disabled=busy||deck;
     if(panel.hidden)return;
     guidance.hidden=!linked;
-    guidance.textContent=linked?(linked.separateCursor?'You can type while qcodex works at the flag. ':'')+
-      'To change editors, close this panel and use × on the editor link. Your document stays open.':'';
+    const tip=deck?'You and qcodex have separate cursors. Use Undo in DeckCraft to check the history setting. ':
+      linked?.app==='gridcraft'&&linked.separateCursor?'Your cell selection is separate. AutoSave can update this workbook. ':
+      linked?.app==='wordcraft'&&linked.separateCursor?'You can type while qcodex works at the flag. ':'';
+    guidance.textContent=linked?tip+'To change editors, close this panel and use × on the editor link. Your document stays open.':'';
     refresh();
     search();
   }

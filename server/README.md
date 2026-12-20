@@ -111,3 +111,23 @@ Keep namespaces on every call. GridCraft writes a PNG for
 can return an inline image. The six older GridCraft shortcuts remain
 available from Bash, outside the model catalog. The browser checks
 the selected window, linked file and current revision before editing.
+
+## Pair DeckCraft with the signed service
+
+Package the current `deckcraft_catalog.py`, `gridcraft_catalog.py`,
+`wordcraft_catalog.py` and `__init__.py` as one service revision.
+The current DeckCraft catalog has 27 entries including `undo_human_edit`.
+A client on the earlier 26-entry catalog needs the updated pair.
+
+```sh
+export DECKCRAFT_MCP_CATALOG GRIDCRAFT_MCP_CATALOG WORDCRAFT_MCP_CATALOG
+python3 tools/craft_catalog.py deckcraft "$(dirname "$DECKCRAFT_MCP_CATALOG")" /dev/stdout | cmp - server/deckcraft_catalog.py
+node --test tests/*.test.mjs tests/*.integration.mjs
+```
+
+Set `DECKCRAFT_MCP_NAMESPACE` to replay the declaration captured from
+the guest CLI. Include `test_deckcraft_relay` in the service suite. Only
+`mcp__deckcraft__render_slide` and `mcp__deckcraft__screenshot` can return
+inline images in this group. PNG export reports the verified destination.
+The client consumes a matching inspected human edit ID once. Whether
+the user asked for this undo is conveyed through model instructions.

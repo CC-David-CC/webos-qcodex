@@ -34,7 +34,7 @@ export async function openSavedDocument(api,answers,file,signal,opened) {
     signal.throwIfAborted();
     const known=[
       'The requested file does not match your selection. Reply with its full path.',
-      'Specify the exact DOCX, XLSX, PDF or DXF filename or /workspace/ path.',
+      'Specify the exact DOCX, XLSX, PPTX, PDF or DXF filename or /workspace/ path.',
       'Choose the saved document in Files, then use Apps to connect its editor.',
       'No saved file matches that exact name or path.',
       'Another editor is linked. Keep that document connected.',
@@ -79,7 +79,7 @@ export function replyTarget(text) {
   const clean=text.trim().replace(/[.!?]$/u,'').replace(/ please$/iu,'');
   const ask=clean.replace(/^(?:(?:can|could|would) you |please )/iu,'');
   if(/\b(?:not|instead of|never|except|don['’]t)\b/iu.test(ask)||/\sor\s/iu.test(ask))return {};
-  const files=ask.match(/\.(?:docx|xlsx|pdf|dxf)(?=["\s]|$)/igu);
+  const files=ask.match(/\.(?:docx|xlsx|pptx|pdf|dxf)(?=["\s]|$)/igu);
   if(files){
     if(files.length!==1)return {};
     const line=ask.replace(/^(?:open|find|show(?: me)?|view) /iu,'');
@@ -94,7 +94,7 @@ export function replyTarget(text) {
     }
     if(end&&line===ask)return {};
     const clause=end.split(/, | and /iu)[0];
-    if(!clause||/^ in (?:WordCraft|GridCraft|PDFCraft|CADCraft)$/iu.test(clause))return {name};
+    if(!clause||/^ in (?:WordCraft|GridCraft|DeckCraft|PDFCraft|CADCraft)$/iu.test(clause))return {name};
     const directory=/^ (?:in|from) (.+)$/iu.exec(clause)?.[1];
     return directory?{name,directory:quoted(directory)}:{};
   }

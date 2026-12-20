@@ -16,6 +16,7 @@ from aiohttp import ClientError, ClientSession, ClientTimeout, DummyCookieJar, w
 from .identity import Billing
 from .wordcraft_catalog import WORDCRAFT
 from .gridcraft_catalog import GRIDCRAFT
+from .deckcraft_catalog import DECKCRAFT
 from .history_store import HistoryStore, HistoryError
 
 MODEL = 'qwen4-llm-49-gpu'
@@ -136,9 +137,11 @@ def _local_items(value, depth=0):
             _local_items(item, depth+1)
 
 
-def _wordcraft_image(namespace, name):
-    return (namespace == 'mcp__wordcraft' and name in ('render_page', 'screenshot')
-            and name in WORDCRAFT)
+def _editor_image(namespace, name):
+    return ((namespace == 'mcp__wordcraft' and name in ('render_page', 'screenshot')
+             and name in WORDCRAFT) or
+            (namespace == 'mcp__deckcraft' and name in ('render_slide', 'screenshot')
+             and name in DECKCRAFT))
 
 
 def _local_input(items):
@@ -154,7 +157,7 @@ def _local_input(items):
         if kind in (None,'message') and item.get('role') == 'user':
             field = 'content'
         elif kind == 'function_call' and isinstance(call,str) and call:
-            if item.get('name') == 'view_image' or _wordcraft_image(item.get('namespace'), item.get('name')):
+            if item.get('name') == 'view_image' or _editor_image(item.get('namespace'), item.get('name')):
                 pending.add(call)
             else:
                 pending.discard(call)
@@ -189,6 +192,7 @@ def _local_input(items):
 # Only reviewed local application tools may cross the signed relay.
 # Their schemas come from the app. This allowlist grants no browser access.
 _APP_TOOLS = {'mcp__wordcraft': WORDCRAFT, 'mcp__gridcraft': GRIDCRAFT,
+              'mcp__deckcraft': DECKCRAFT,
               'mcp__weather': frozenset({'forecast'}), 'mcp__files': frozenset({'open_document'}),
               'mcp__desktop': frozenset({'list_windows', 'list_apps', 'launch_app', 'focus_window', 'arrange_window'})}
 _APP_NAMES = frozenset().union(*_APP_TOOLS.values())
@@ -231,7 +235,7 @@ def _app_history(items, tools):
                 require(isinstance(output,str) or isinstance(output,list) and bool(output) and
                         all(isinstance(p, dict) and (
                             (p.get('type') == 'input_text' and isinstance(p.get('text'), str)) or
-                            (p.get('type') == 'input_image' and _wordcraft_image(expected, function))
+                            (p.get('type') == 'input_image' and _editor_image(expected, function))
                         ) for p in output))
                 finished.add(call)
                 continue

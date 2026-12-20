@@ -60,7 +60,7 @@ Find WordCraft in WebOS. Open a new WordCraft window, write "A picnic by the lak
 4. Click **×** on the link bar or type `/exit` in qcodex to disconnect the editor. Shell commands can still use Files until you end the terminal session.
 5. Check the result in the editor. Save a new document there and verify it in Files. An open draft can be unsaved. GridCraft can AutoSave an existing workbook.
 
-The menu lists launchable WebOS apps. WordCraft, GridCraft, CADCraft and PdfCraft offer live editing here. Each app has specific controls. You can also open a saved .docx, .xlsx, .dxf or .pdf from Files. If a call stops halfway through, check what already changed before continuing.
+The menu lists launchable WebOS apps. WordCraft, GridCraft, CADCraft and PdfCraft offer live editing here. The review build also connects DeckCraft. Each app has specific controls. You can also open a saved .docx, .xlsx, .dxf or .pdf from Files. If a call stops halfway through, check what already changed before continuing.
 
 A linked document can send text, cell values or drawing details to the model and saved chat. WordCraft text can include hidden writing. Click **×** if the wrong window is linked. Use a separate account for work you want to keep out of reach of the terminal.
 
@@ -70,7 +70,7 @@ Open **Apps** in qcodex. **Open windows** stays available while you work. Search
 
 | Icon | Window controls |
 | --- | --- |
-| Pencil | Read and edit, or edit only as labeled. WordCraft supports text and formatting, GridCraft cells, CADCraft shapes and PdfCraft page rotation. |
+| Pencil | Read and edit, or edit only as labeled. WordCraft supports text and formatting, GridCraft cells, DeckCraft slides, CADCraft shapes and PdfCraft page rotation. |
 | Eye | Read only. |
 | Cloud | Weather can show a forecast for a named place. |
 | × beside No access | Check the reason. The window may be on another workspace, still loading, busy or have no supported controls. |
@@ -155,6 +155,25 @@ the sheet, ask qcodex to read the affected cells again before continuing.
 If a save cannot be confirmed, inspect Files before attempting another
 write. A screenshot creates a PNG in Files. The model receives a text
 result with the path.
+
+### Edit two slides and keep the original
+
+The review build adds 27 DeckCraft tools for a linked presentation.
+With the matching editor, terminal, Desktop and signed service, try this
+in a fresh workspace.
+
+> /goal Create Documents/Monday.pptx with two slides. Title the first “Monday” with “12 orders shipped” and the speaker note “Monday dispatch confirmed”. Title the second “Remaining orders” with “3 remain” and the speaker note “Three orders await pickup”. Save and reopen. Save a copy as Documents/Tuesday.pptx before adding “ on Tuesday” to the second note. Reopen both presentations and check the slide order, text and notes. Ask me if either name is taken.
+
+Read the **Notes** pane on each slide. Monday’s file should keep the
+original text. Tuesday’s should have the extra words in the second note.
+When a file name appears twice, choose the full location. A new name
+ends the old link. Check the current presentation before continuing.
+
+You and qcodex have separate cursors. Use **Undo** in DeckCraft to see
+whose change is next. **Separate** keeps your undo history apart from
+the agent's. **Shared** follows the combined order. To have qcodex undo
+your most recent change, ask for that change explicitly. It needs to
+check the current edit first. If the presentation changes, check it again.
 
 ### Try a drawing or spreadsheet
 

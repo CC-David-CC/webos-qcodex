@@ -198,3 +198,12 @@ test('an expired reply, a different app or a retry cannot reuse a fresh literal'
   assert.equal(answers.take(exact,controller.signal),undefined);
   assert.deepEqual(calls,['verify']);
 });
+
+test('a PPTX request keeps the complete name, separates locations and refuses alternatives',()=>{
+  assert.deepEqual(replyTarget('Show me Friday shipping.PPTX in DeckCraft.'),{name:'Friday shipping.PPTX'});
+  assert.deepEqual(replyTarget('Open "Friday shipping.pptx" from Documents'),
+    {name:'Friday shipping.pptx',directory:'Documents'});
+  for(const text of ['Open Friday.pptx or Monday.pptx', 'Open Friday.pptx and Monday.xlsx',
+    'Do not open Monday.pptx', 'Open Friday.docx instead of Monday.pptx'])
+    assert.deepEqual(replyTarget(text),{});
+});
