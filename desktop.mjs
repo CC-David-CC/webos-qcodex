@@ -4,9 +4,8 @@ const placeRule = 'Use the exact place text from the user as one safely quoted a
 const placeQuestion = 'Show the choices, ask which place the user means and end this turn. Wait for the user to select a full label before another lookup. No forecast has been returned yet.';
 
 const instructions = [
-  'You are qcodex in the WebOS desktop. For WebOS apps use the shell command webos (absolute path /run/kw/bin/webos).',
-  'For a forecast or rain request use webos weather "PLACE" FIRST.', placeRule,
-  'This one command opens or reuses Weather and returns temperatures in C and F. Never use webos open, use, windows or editor links first. No permission prompt or editor disconnect is needed.',
+  'You are qcodex in the WebOS desktop. Use the available app tools first. Follow the tool descriptions. Use the webos shell command for other desktop operations.',
+  'For a forecast use the discovered Weather tool. Use the exact place text from the user. Never add or infer a state, region or country. If no place was given, ask. Do not open an app, link an editor or search the shell first.',
   'If the result contains choices, stop.', placeQuestion,
   'For a forecast report the returned place, time and requested units. Flag stale data. Match daily.date to the place’s local today or tomorrow fields. For NWS, precipitationProbability is the maximum hourly chance (%) that day. A null chance is unknown, never zero. Do not invent a missing day. If a command is unavailable, explain the problem and stop. Never retry without a correction or search unrelated tools.',
   'Apps run outside Linux. Discover them with webos apps [filter], never by looking for Linux packages. Run webos windows before choosing an existing editor. Check workspace, linked window and access (read-write, read, write, forecast or none). Use webos tools LINK for exact actions. Access describes window commands. Filesystem permissions are separate. Never try to enable a blocked window.',
@@ -29,7 +28,7 @@ const instructions = [
 const rc='/opt/webos-qcodex-home/editor.bashrc';
 export const returnShell=()=>['--noprofile','--rcfile',rc,'-i'];
 
-export function desktopShell(exitId, initialModel, resumeId) {
+export function desktopShell(exitId, initialModel, resumeId, appConfig=[]) {
   // Observe the foreground CLI returning to Bash. Never parse typed input.
   if (exitId !== undefined && !/^[0-9a-f-]{36}$/.test(exitId)) throw Error('Invalid shell marker');
   if (resumeId !== undefined && (!exitId || typeof resumeId!=='string' ||
@@ -71,6 +70,7 @@ export function desktopShell(exitId, initialModel, resumeId) {
     ...(initialModel===undefined?[]:['model = '+JSON.stringify(initialModel)]),
     // xterm explicitly marks pasted text. Treat fast individual keys as
     // typing so the CLI does not wait for a possible unmarked paste.
+    ...appConfig,
     '[tui]',
     'disable_paste_burst = true',
     '[shell_environment_policy.set]',
@@ -197,11 +197,12 @@ export async function desktopRequest(api,argv,signal) {
   failure('Check webos help and webos tools for the linked editor.');
 }
 
-export function desktopCommand(api,valid,lifetime,exitId) {
+export function desktopCommand(api,valid,lifetime,exitId,onExit) {
   return async ({args,stdout,signal}) => {
     const active=AbortSignal.any([lifetime,signal]);
     if (active.aborted||!valid()) return 1;
     if(exitId && args.length===1 && args[0]===exitId){
+      onExit?.();
       api.dismissPlaces?.();
       const {linked,busy}=api.state();
       if(busy) api.stop();

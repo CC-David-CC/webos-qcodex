@@ -1,0 +1,231 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {MODEL,webosCommand} from '../bridge.mjs';
+import {desktopShell,desktopRequest} from '../desktop.mjs';
+import {appMcp,appServer,result} from '../app-mcp.mjs';
+import {qualified} from '../mcp-calls.mjs';
+import {weatherMcp} from '../weather-mcp.mjs';
+
+const bytes=s=>new TextEncoder().encode(s);
+const operation=()=> 'op_'+randomUUID().replaceAll('-','');
+const stream=(type,item)=>'event: '+type+'\r\ndata: '+JSON.stringify({type,item})+'\r\n\r\n';
+const done=item=>stream('response.output_item.done',item);
+const weather={id:'forecast',description:'Fixture forecast',parameters:{type:'object',required:['city'],
+  properties:{city:{type:'string',minLength:2,maxLength:120}},additionalProperties:false}};
+const group={type:'namespace',name:'mcp__weather',tools:[{type:'function',name:'forecast'}]};
+const sample={city:'São Paulo, 27, BR',window:7};
+function call(id='first',args=sample) {
+  return {type:'function_call',namespace:'mcp__weather',name:'forecast',call_id:id,arguments:JSON.stringify(args)};
+}
+function pipes(body,signal=new AbortController().signal) {
+  const writes=[];
+  return {signal,args:[],writes,stdin:new ReadableStream({start(r){
+    const data=bytes(body);
+    r.enqueue(data.slice(0,4));r.enqueue(data.slice(4));r.close();
+  }}),stdout:new WritableStream({write(chunk){writes.push(chunk);}})};
+}
+async function fixture(custom) {
+  const life=new AbortController(),calls=[],alive={now:true};
+  const api={catalog:()=>[{id:'weather'}],weather:async(city,window,signal)=>{
+    calls.push({city,window,signal});
+    return {app:'weather',window:window??'7',place:city};
+  }};
+  const registrations=custom??weatherMcp(api,weather);
+  const guest=appMcp(registrations,()=>alive.now,life.signal);
+  const command=guest.commands.weather_mcp;
+  async function invoke(packet,signal){
+    const io=pipes(typeof packet==='string'?packet:JSON.stringify(packet)+'\n',signal);
+    const code=await command(io);
+    if (code) {
+      assert.equal(io.writes.length,0);
+      return null;
+    }
+    const raw=Buffer.concat(io.writes).toString('utf8');
+    assert.equal(raw.indexOf('\n'),raw.length-1);
+    return JSON.parse(raw);
+  }
+  const list=()=>invoke({method:'tools/list'});
+  const {listing,result:{tools}}=await list();
+  const packet=(args=sample,providerCall='first')=>({method:'tools/call',listing,providerCall,
+    params:{name:'forecast',arguments:args},link:null,request:{operation:operation(),tool:'mcp__weather__forecast'}});
+  function select(item=call(),groups=[group]){
+    const response=guest.calls.start(groups);
+    const chunk=bytes(done(item));
+    for(const byte of chunk)response.push(Uint8Array.of(byte));
+    return response;
+  }
+  return {guest,api,life,alive,tools,calls,invoke,list,packet,select};
+}
+
+test('the native descriptor feeds discovery, with one window field and no app permissions or requests',async()=>{
+  const h=await fixture();
+  assert.equal(h.calls.length,0);
+  assert.deepEqual(Object.keys(h.guest.commands),['weather_mcp']);
+  assert.deepEqual(h.tools.map(t=>t.name),['forecast']);
+  const {inputSchema:schema,description}=h.tools[0];
+  assert.ok(description.startsWith(weather.description));
+  assert.deepEqual(schema.properties.city,weather.parameters.properties.city);
+  assert.deepEqual(schema.required,weather.parameters.required);
+  assert.equal(schema.additionalProperties,false);
+  assert.equal(schema.properties.window.type,'integer');
+  assert.deepEqual(Object.keys(weather.parameters.properties),['city']);
+  const id=randomUUID();
+  for(const resume of [undefined,id]){
+    const config=desktopShell(id,MODEL,resume,h.guest.config)[5];
+    assert.match(config,/\[mcp_servers\.weather\.tools\.forecast\]\napproval_mode = "approve"/);
+    assert.doesNotMatch(config,/mcp_servers\.wordcraft|webos weather|Portland|Maine/);
+  }
+  assert.deepEqual(weatherMcp(null,weather),[]);
+  assert.deepEqual(weatherMcp({...h.api,catalog:()=>[{id:'other'}]},weather),[]);
+  assert.throws(()=>weatherMcp(h.api,{...weather,id:'other'}));
+  assert.throws(()=>appMcp([...weatherMcp(h.api,weather),...weatherMcp(h.api,weather)],()=>true,h.life.signal));
+  for(const bad of ['','_weather','weather_', 'a__b','bad.app','a b','1abc','Abc','a'.repeat(65)])assert.throws(()=>qualified(bad,'forecast'));
+  for(const bad of ['','_f','a__b','a--b','save_','x'.repeat(55)])assert.throws(()=>qualified('weather',bad));
+});
+
+test('one completed call and exact arguments yield one receipt; repeated deliveries and provider IDs fail',async()=>{
+  const h=await fixture();
+  h.select();
+  const packet=h.packet({window:7,city:sample.city});
+  const result=await h.invoke(packet);
+  assert.deepEqual(result.request,packet.request);
+  assert.deepEqual(Object.keys(result).sort(),['request','result']);
+  assert.equal(result.result.isError,false);
+  const value=JSON.parse(result.result.content[0].text);
+  assert.equal(h.calls.length,1);
+  assert.deepEqual(value,await desktopRequest(h.api,['weather',sample.city,'--window','7'],h.life.signal));
+  assert.equal(await h.invoke(packet),null);
+  assert.equal(await h.invoke(h.packet()),null);
+  h.select();
+  assert.equal(await h.invoke(h.packet()),null);
+  h.select(call('two'));
+  assert.equal(await h.invoke({...h.packet(sample,'two'),request:packet.request}),null);
+  assert.equal(h.calls.length,2);
+});
+
+test('unadvertised, partial, mixed and last-window calls are rejected, including malformed metadata',async()=>{
+  const h=await fixture();
+  const r=h.guest.calls.start([group]);
+  for(const data of ['malformed\n\n',stream('response.output_item.added',call()),stream('response.output_text.delta',call()),
+    done({...call(),status:'in_progress'}),done({...call(),namespace:'mcp__other'}),
+    done({...call(),namespace:'mcp',name:'weather__forecast'}),done({...call(),name:'not_forecast'})]){
+    r.push(bytes(data));
+    assert.equal(await h.invoke(h.packet()),null);
+  }
+  h.select(call(),[]);
+  assert.equal(await h.invoke(h.packet()),null);
+  h.select();
+  for (const change of [{providerCall:undefined},{providerCall:''},{providerCall:'unknown'},{providerCall:{}},
+    {listing:undefined},{request:{}},{request:{...h.packet().request,tool:'mcp__wordcraft__forecast'}},
+    {params:{name:'forecast',arguments:sample,_meta:{callId:'first'}}},
+    {params:{name:'forecast',arguments:{city:sample.city,window:8}}},{params:{name:'lookup',arguments:sample}}])
+    assert.equal(await h.invoke({...h.packet(),...change}),null);
+  const {listing}=await h.list();
+  assert.equal(await h.invoke(h.packet()),null);
+  assert.equal(await h.invoke({...h.packet(),listing}),null);
+  h.select(call('next'));
+  assert.equal(await h.invoke(h.packet(sample,'next')),null);
+  assert.equal(h.calls.length,0);
+  assert.ok(await h.invoke({...h.packet(sample,'next'),listing}));
+  assert.equal(h.calls.length,1);
+});
+
+test('provider calls and arguments cannot be exchanged across tabs or matched to a neighboring call',async()=>{
+  const left=await fixture(),right=await fixture();
+  const body={city:'Salem'};
+  const r=left.select();
+  r.push(bytes(done(call('second',body))));
+  assert.equal(await right.invoke(left.packet()),null);
+  right.select(call('second',body));
+  assert.equal(await left.invoke(right.packet(body,'second')),null);
+  assert.equal(await left.invoke(left.packet(body,'first')),null);
+  assert.equal(await left.invoke(left.packet(sample,'second')),null);
+  assert.equal(right.calls.length+left.calls.length,0);
+  assert.ok(await left.invoke(left.packet(body,'second')));
+  assert.ok(await left.invoke(left.packet()));
+  assert.equal(right.calls.length,0);
+  assert.deepEqual(left.calls.map(x=>x.city),[body.city,sample.city]);
+  right.guest.calls.reset();
+  assert.equal(await right.invoke(right.packet(body,'second')),null);
+});
+
+test('interruption, stale grant and schema rejection never start an unapproved call',async()=>{
+  const h=await fixture();
+  const signal=AbortSignal.abort();
+  h.select().cancel();
+  assert.equal(await h.invoke(h.packet()),null);
+  h.select(call('stop'));
+  assert.equal(await h.invoke(h.packet(sample,'stop'),signal),null);
+  assert.equal(await h.invoke(h.packet(sample,'stop')),null);
+  h.select(call('old'));
+  h.guest.calls.start([group]);
+  assert.equal(await h.invoke(h.packet(sample,'old')),null);
+  let i=0;
+  for (const bad of [{},{city:'a'},{city:'x'.repeat(121)},{city:'Aiea',lat:0},{city:'Aiea',window:'7'},
+    {city:'Aiea',window:0},{city:'Aiea',window:3.5},{city:'Aiea',window:2**53}]){
+    const id='no'+(++i);
+    h.select(call(id,bad));
+    assert.equal((await h.invoke(h.packet(bad,id))).result.isError,true);
+  }
+  h.select(call('blocked'));
+  h.alive.now=false;
+  assert.equal(await h.invoke(h.packet(sample,'blocked')),null);
+  h.alive.now=true;
+  h.life.abort();
+  assert.equal(await h.invoke(h.packet(sample,'blocked')),null);
+  assert.equal(h.calls.length,0);
+});
+
+test('unrelated app callbacks receive only the checked operation and no metadata; cancellation discards late output',async()=>{
+  for (const cause of ['stop','close','renew','supersede']) {
+    const start=Promise.withResolvers(),finish=Promise.withResolvers();
+    const tools=[{name:'forecast',inputSchema:weather.parameters,description:'fixture'}];
+    const server=appServer(tools,async(...args)=>{
+      start.resolve(args);
+      await finish.promise;
+      return {result:result('late')};
+    });
+    const h=await fixture([{app:'weather',tools,server}]),args={city:'Salem'},ctl=new AbortController();
+    h.select(call('first',args));
+    const packet=h.packet(args);
+    const reply=h.invoke(packet,ctl.signal);
+    const argsSeen=await start.promise;
+    assert.equal(argsSeen.length,5);
+    assert.deepEqual(argsSeen[4],packet.request);
+    assert.ok(Object.isFrozen(argsSeen[4]));
+    if (cause==='stop')ctl.abort();
+    if (cause==='close')h.life.abort();
+    if (cause==='renew')await h.list();
+    if (cause==='supersede')h.guest.calls.start([group]);
+    assert.equal(argsSeen[3].aborted,true);
+    finish.resolve();
+    assert.equal(await reply,null);
+    assert.equal(await h.invoke(h.packet(args)),null);
+  }
+});
+
+test('only a successful signed stream offers tools, with no synthetic receipts or extra model requests',async()=>{
+  for (const mode of ['ok','denied','bad-type','failed','no-tools','text']) {
+    const h=await fixture();
+    let sent=0,charged=0;
+    const provider=webosCommand({run:randomUUID(),lifetime:h.life.signal,valid:()=>true,appCalls:h.guest.calls,
+      progress(){},bill(){charged++;},files:{async request(){return {ticket:'a'.repeat(43)};}},
+      send:async()=>{
+        sent++;
+        const payload=mode==='text'?stream('response.output_text.delta',call()):done(call());
+        return new Response(payload+(mode==='failed'?stream('response.failed',{}):stream('response.completed',{})),{
+          status:mode==='denied'?403:200,
+          headers:{'content-type':mode==='bad-type'?'text/plain':'text/event-stream'}
+        });
+      }});
+    const request={v:1,thread:randomUUID(),turn:randomUUID(),requestId:randomUUID(),
+      body:{model:MODEL,input:[{role:'user',content:'fixture'}],stream:true,store:false,tools:mode==='no-tools'?[]:[group]}};
+    assert.equal(await provider(pipes(JSON.stringify(request)+'\n')),0);
+    const reply=await h.invoke(h.packet());
+    assert.equal(Boolean(reply),mode==='ok',mode);
+    assert.equal(h.calls.length,mode==='ok'?1:0);
+    assert.equal(charged,1);
+    assert.equal(sent,1);
+  }
+});

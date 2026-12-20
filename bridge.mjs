@@ -83,7 +83,7 @@ async function input(stdin, signal) {
   const title = format?.type === 'json_schema' && format.name === 'codex_output_schema' &&
     format.schema?.required?.length === 1 && format.schema.required[0] === 'title' &&
     format.schema?.properties?.title?.maxLength === 36;
-  return {bytes, target:body.model, call:packet.requestId, title, thread:packet.thread};
+  return {bytes, target:body.model, call:packet.requestId, title, thread:packet.thread, tools:body.tools};
 }
 
 async function digest(bytes) {
@@ -91,7 +91,7 @@ async function digest(bytes) {
     n=>n.toString(16).padStart(2,'0')).join('');
 }
 
-export function webosCommand({selected=MODEL, route, files, run, valid, lifetime, progress, mark = () => {}, bill, model, send = fetch}) {
+export function webosCommand({selected=MODEL, route, files, run, valid, lifetime, progress, mark = () => {}, bill, model, appCalls, send = fetch}) {
   if (!uuid(run)) throw new Error('Could not connect the account.');
   const seen = new Set();
   let busy = false;
@@ -110,7 +110,7 @@ export function webosCommand({selected=MODEL, route, files, run, valid, lifetime
       await sink.write(JSON.stringify(obj)+'\n');
       check();
     };
-    let started = false, admitted = false, keyLimit = false, hint, call, status = 400;
+    let started = false, admitted = false, keyLimit = false, hint, call, selection, status = 400;
     try {
       const item = await input(stdin,combined);
       check();
@@ -119,7 +119,10 @@ export function webosCommand({selected=MODEL, route, files, run, valid, lifetime
       seen.add(call);
       // A correlation hint can revoke desktop access. It grants nothing and
       // is never an identity, billing or authorization input.
-      if (!item.title) model?.(item.thread);
+      if (!item.title) {
+        model?.(item.thread);
+        selection=appCalls?.start(item.tools);
+      }
       const hash = await digest(item.bytes);
       check();
       status = 403;
@@ -162,6 +165,7 @@ export function webosCommand({selected=MODEL, route, files, run, valid, lifetime
           if (done) break;
           total += value.length;
           if (total > maxResponse) throw new Error();
+          selection?.push(value);
           for (let i=0;i<value.length;i+=8192)
             await write({data:encode(value.subarray(i,i+8192))});
         }
@@ -171,6 +175,7 @@ export function webosCommand({selected=MODEL, route, files, run, valid, lifetime
         return 0;
       } finally { source.close(); }
     } catch (error) {
+      selection?.cancel();
       if (error instanceof RequestTooLarge) status = 413;
       if (combined.aborted || !valid()) return 1;
       if (started) {

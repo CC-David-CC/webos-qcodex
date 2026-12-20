@@ -1,3 +1,6 @@
+import {descriptor as forecast} from '../pohoda/lib/client/forecast-command.ts';
+import {appMcp} from './app-mcp.mjs';
+import {weatherMcp} from './weather-mcp.mjs';
 import {warmTerminal} from './warm.mjs';
 import {mount as mountTerminal} from '../terminal/index.mjs';
 import {projectFs} from './project.mjs';
@@ -419,7 +422,8 @@ export function mount(host) {
       const device = projectFs(home,{valid,signal,notifyError:() => {
         if (valid()) host.ui.feedback('Could not save a file. Check for changes in Files.');
       }});
-      const command = webosCommand({selected,route,files:ctx.files,run,valid:()=>submitted()&&valid()&&!closing,lifetime:turns.signal,model:desktop?.model,
+      const guest=appMcp(weatherMcp(desktop,forecast),()=>valid()&&!closing,turns.signal);
+      const command = webosCommand({selected,route,appCalls:guest.calls,files:ctx.files,run,valid:()=>submitted()&&valid()&&!closing,lifetime:turns.signal,model:desktop?.model,
         progress:message=>{ if (valid() && !closing) state('ready',message); },mark,bill:receipt});
       const exitId=crypto.randomUUID();
       const options=()=>({cols:session.cols,rows:session.rows,cwd:'/workspace',signal,
@@ -453,7 +457,8 @@ export function mount(host) {
         distro:new URL('linux.erofs',base),worker:true,cpus:1,signal,
         mounts:{'/workspace':device,'/opt/webos-qcodex-home/sessions':history.device},
         commands:{['qcodex_gate_'+exitId.replaceAll('-','')]:warm.launch,webos_responses:command,webos_resume:request=>picker(request),
-          ...(desktop?{webos:desktopCommand(desktop,valid,turns.signal,exitId)}:{})},
+          ...guest.commands,
+          ...(desktop?{webos:desktopCommand(desktop,valid,turns.signal,exitId,guest.calls.reset)}:{})},
       });
       if (!valid() || closing) { vm.stop(); return; }
       await installProfile(vm,selected,signal);
@@ -470,7 +475,7 @@ export function mount(host) {
       }
       const pipe=()=>shell.output.pipeTo(terminalOutput(()=>valid()&&!closing&&renderer,turns.signal),{signal});
       if (initial) state('waiting','Opening the selected chat…');
-      await open(desktopShell(exitId,selected,initial?.id));
+      await open(desktopShell(exitId,selected,initial?.id,guest.config));
       if (closing) return;
       void preparePython();
       if (initial) {

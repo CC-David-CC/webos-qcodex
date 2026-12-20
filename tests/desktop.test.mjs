@@ -256,7 +256,7 @@ test('weather discovery is passive and the named lookup needs no editor grant',a
   assert.match(await req('help'),/webos weather "PLACE".*--window NUMBER/);
   assert.match(await req('apps','wea'),/Weather.*webos weather/);
   assert.match(await req('tools','weather'),/webos weather.*choices/);
-  assert.match(desktopShell().at(-1),/webos weather.*FIRST.*Do not guess/);
+  assert.match(desktopShell().at(-1),/discovered Weather tool.*Never add or infer/);
   for(const args of [[],['Austin','2'],['Austin','--file','2'],['Austin','--window','0'],
     ['Rome','--window','-1'],['Paris','--window','2\n3'],['Portland','--window','1','extra']])
     await assert.rejects(req('weather',...args),/webos weather/);
@@ -289,12 +289,15 @@ test('fresh and resumed CLI guidance and all Weather help preserve the user’s 
   const guide=args=>JSON.parse(args[5].split('\n')[0].slice('developer_instructions = '.length));
   const fresh=guide(desktopShell(id,'nemochonk-llm-60-gpu'));
   assert.equal(guide(desktopShell(id,'qwen4-llm-49-gpu',id)),fresh);
-  assert.match(fresh,/webos weather "PLACE" FIRST/);
+  assert.match(fresh,/discovered Weather tool/);
+  assert.doesNotMatch(fresh,/webos weather|mcp__weather__/);
   for (const text of [fresh,await req('help'),await req('apps','weather'),await req('tools','weather'),
     (await req('open','weather')).next]) {
     assert.match(text,/exact place text/);
-    assert.match(text,/webos weather "CITY"/);
-    assert.match(text,/webos weather "CITY, REGION"/);
+    if (text!==fresh) {
+      assert.match(text,/webos weather "CITY"/);
+      assert.match(text,/webos weather "CITY, REGION"/);
+    }
     assert.match(text,/never add.*state.*country/i);
     assert.match(text,/choices.*ask.*wait for the user/i);
     assert.doesNotMatch(text,/Portland|Maine|Oregon/i);

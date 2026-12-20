@@ -183,6 +183,50 @@ class Protocol(unittest.TestCase):
             with self.assertRaises(web.HTTPBadRequest):
                 check(bad)
 
+    def test_weather_is_one_local_function_and_scoped_results_are_text_only(self):
+        fn=dict(type='function',name='forecast',strict=False,parameters=dict(type='object',
+                properties=dict(city=dict(type='string'),window=dict(type='integer')),
+                required=['city'],additionalProperties=False))
+        group=dict(type='namespace',name='mcp__weather',tools=[fn])
+        call=dict(type='function_call',namespace='mcp__weather',name='forecast',call_id='c1',arguments='{}')
+        second=dict(call,call_id='c2')
+        reply=dict(type='function_call_output',call_id='c1',output=[dict(type='input_text',text='Weather')])
+        local=dict(type='function_call',name='exec_command',call_id='local',arguments='{}')
+        context=dict(type='function_call_output',namespace='agent',name='goal_objective',output='fixture')
+        def check(tools,items=None,**extra):
+            data=packet()
+            data['body'].update(tools=tools,**extra)
+            if items is not None:
+                data['body']['input']=items
+            self.assertEqual(json.loads(decode(json.dumps(data).encode(),data['requestId'])),data['body'])
+        check([group],[call,reply])
+        check([group],[context,local,dict(reply,call_id='local',output='OK'),call,second,
+                       dict(reply,call_id='c2',output='interrupted'),reply])
+        for tools in [[group,group],[fn],[dict(fn,name='mcp__weather__forecast')],
+                      [dict(fn,namespace='mcp__weather')],[dict(group,name='mcp__other')],
+                      [dict(group,tools=[fn,fn])],[dict(group,tools=[group])],[dict(group,tools=[])],
+                      [dict(group,server_url='private')],[dict(group,name='mcp__codex_tui')],
+                      [dict(group,tools=[dict(fn,type='custom')])],[dict(group,tools=[dict(fn,name='other')])],
+                      [dict(group,tools=[dict(fn,parameters=None)])],[dict(group,tools=[dict(fn,server_url='private')])]]:
+            with self.subTest(tools=tools), self.assertRaises(web.HTTPBadRequest):
+                check(tools)
+        for sequence in [[reply],[call],[reply,call],[call,call,reply],[call,reply,reply],[call,reply,call,reply],
+                         [dict(call,namespace='mcp__other'),reply],[dict(call,namespace=None),reply],
+                         [dict(call,name='mcp__weather__forecast'),reply],[dict(call,name='other'),reply],
+                         [dict(call,type='custom_tool_call'),reply],[dict(call,call_id=''),reply],
+                         [dict(call,call_id='a b'),dict(reply,call_id='a b')],[dict(call,arguments={}),reply],
+                         [call,dict(reply,call_id='missing')],[call,dict(reply,namespace='mcp__other')],
+                         [call,dict(reply,name='other')],[call,dict(reply,output=[picture()])],
+                         [call,dict(reply,output=None)],[call,dict(reply,output=[dict(type='input_text',text={},url='url')])],
+                         [call,dict(reply,type='custom_tool_call_output')],[dict(local,call_id='c1'),call,reply]]:
+            with self.subTest(items=sequence), self.assertRaises(web.HTTPBadRequest):
+                check([group],sequence)
+        with self.assertRaises(web.HTTPBadRequest):
+            check([],[call,reply])
+        for choice in [dict(type='mcp',name='forecast'),dict(type='function',name='mcp__weather__forecast')]:
+            with self.assertRaises(web.HTTPBadRequest):
+                check([group],tool_choice=choice)
+
     def test_reject_injected_fields_or_external_content(self):
         original=packet()
         call=original['requestId']
@@ -316,6 +360,33 @@ class Proxy(unittest.IsolatedAsyncioTestCase):
         self.raw=json.dumps(data).encode().ljust(pad_to)
         ticket=self.use('authorize',run=self.run,call=self.call,digest=hashlib.sha256(self.raw).hexdigest())['ticket']
         return {'Origin':ORIGIN,'Content-Type':'application/json','X-WebOS-Qcodex':ticket}
+
+    async def test_canonical_weather_history_is_forwarded_once_with_its_original_binding(self):
+        group=dict(type='namespace',name='mcp__weather',tools=[
+            dict(type='function',name='forecast',parameters=dict(type='object'))])
+        call=dict(type='function_call',namespace='mcp__weather',name='forecast',call_id='first',arguments='{}')
+        result=dict(type='function_call_output',call_id='first',output=[dict(type='input_text',text='Fixture')])
+        self.allow.set()
+        for bad in [[result],[call,dict(result,call_id='second')],[call,dict(result,output=[picture()])],
+                    [dict(call,name='update_settings'),result]]:
+            data=packet()
+            data['body'].update(tools=[group],input=bad)
+            headers=self.issue(data)
+            response=await self.client.post(PATH,data=self.raw,headers=headers)
+            self.assertEqual(response.status,400)
+            self.assertEqual(self.calls,[])
+        data=packet()
+        data['body'].update(tools=[group],input=[call,result])
+        headers=self.issue(data)
+        response=await self.client.post(PATH,data=self.raw,headers=headers)
+        self.assertEqual(response.status,200)
+        await response.read()
+        self.assertEqual(len(self.calls),1)
+        self.assertEqual(self.calls[0][1]['tools'],[group])
+        self.assertEqual(self.calls[0][1]['input'],[call,result])
+        retry=await self.client.post(PATH,data=self.raw,headers=headers)
+        self.assertNotEqual(retry.status,200)
+        self.assertEqual(len(self.calls),1)
 
     async def test_remote_images_never_reach_billing_or_the_provider(self):
         data=packet()

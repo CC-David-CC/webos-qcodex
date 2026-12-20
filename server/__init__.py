@@ -194,19 +194,86 @@ def _reply_limit(statement, owner, size):
     return DEFAULT_OUTPUT_TOKENS
 
 
+# Only reviewed local application tools may cross the signed relay.
+# Their schemas come from the app. This allowlist grants no browser access.
+_APP_TOOLS = {'mcp__weather': frozenset({'forecast'})}
+
+
+def _app_history(items, tools):
+    advertised = set()
+    for tool in tools:
+        ns = tool.get('name')
+        if tool.get('type') == 'namespace' and ns in _APP_TOOLS:
+            require(ns not in advertised)
+            advertised.add(ns)
+    pending, finished, seen = {}, set(), set()
+    local_calls = set()
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        kind, name = item.get('type'), item.get('name')
+        ns, call = item.get('namespace'), item.get('call_id')
+        require(not isinstance(name, str) or not name.startswith('mcp__'))
+        if isinstance(ns, str) and ns.startswith('mcp__') and ns != 'mcp__codex_tui':
+            require(ns in advertised)
+        if isinstance(call, str):
+            require(call not in finished)
+            if call in pending:
+                expected, function = pending.pop(call)
+                require(kind == 'function_call_output' and ns in (None,expected) and name in (None,function))
+                # The CLI sends a list of text parts, or a string on interruption.
+                output = item.get('output')
+                require(isinstance(output,str) or isinstance(output,list) and bool(output) and
+                        all(isinstance(p,dict) and p.get('type') == 'input_text' and
+                            isinstance(p.get('text'),str) for p in output))
+                finished.add(call)
+                continue
+        # An unnamed result in a mixed tool transcript can belong to an
+        # ordinary local command. It still needs a preceding call. The CLI's
+        # goal_objective context item is not a command result.
+        if advertised and kind == 'function_call_output' and not (
+                ns == 'agent' and name == 'goal_objective' and call is None):
+            require(call in local_calls)
+            local_calls.remove(call)
+        if ns in _APP_TOOLS or name == 'forecast':
+            require(ns in advertised and kind == 'function_call' and name in _APP_TOOLS[ns]
+                    and isinstance(item.get('arguments'),str) and isinstance(call,str)
+                    and re.fullmatch(r'[A-Za-z0-9_.:-]{1,256}',call) and call not in seen)
+            pending[call] = (ns,name)
+        elif kind == 'function_call' and isinstance(call,str):
+            local_calls.add(call)
+        if isinstance(call,str):
+            seen.add(call)
+    require(not pending)
+
+
 def _client_tool(tool):
     if not isinstance(tool, dict):
         return False
     if tool.get('type') in ('function','custom'):
-        return True
+        return 'namespace' not in tool and not str(tool.get('name','')).startswith('mcp__')
     # The native CLI groups local TUI and agent functions in namespaces.
     # Never admit a hosted tool, a remote connector or nested namespaces.
     members = tool.get('tools')
+    ns = tool.get('name')
+    if tool.get('type') == 'namespace' and ns in _APP_TOOLS:
+        if (not set(tool) <= {'type','name','description','tools'} or
+                not isinstance(members,list) or len(members) != len(_APP_TOOLS[ns])):
+            return False
+        for member in members:
+            if (not isinstance(member,dict) or member.get('type') != 'function' or
+                    not set(member) <= {'type','name','description','strict','parameters'} or
+                    member.get('name') not in _APP_TOOLS[ns] or
+                    not isinstance(member.get('parameters'),dict) or member['parameters'].get('type') != 'object'):
+                return False
+        _local_items(tool)
+        return len({member['name'] for member in members}) == len(members)
     return (tool.get('type') == 'namespace' and
             tool.get('name') in ('multi_agent_v1','mcp__codex_tui') and
             set(tool) <= {'type','name','description','tools'} and
             isinstance(members,list) and bool(members) and
-            all(isinstance(t,dict) and t.get('type') in ('function','custom') for t in members))
+            all(isinstance(t,dict) and t.get('type') in ('function','custom') and
+                _client_tool(t) and t.get('name') != 'forecast' for t in members))
 
 
 def decode(raw, call, *, model=MODEL, attribution=None, statement=None, owner=None):
@@ -225,7 +292,12 @@ def decode(raw, call, *, model=MODEL, attribution=None, statement=None, owner=No
                 isinstance(body.get('input'),list) and body['input'])
         tools = body.get('tools',[])
         require(isinstance(tools,list))
-        require(all(_client_tool(t) for t in tools))
+        require(all(_client_tool(t) and t.get('name') != 'forecast' for t in tools))
+        choice = body.get('tool_choice')
+        if isinstance(choice,dict):
+            require(choice.get('type') != 'mcp' and 'namespace' not in choice and
+                    not str(choice.get('name','')).startswith('mcp__') and choice.get('name') != 'forecast')
+        _app_history(body['input'],tools)
         _local_input(body['input'])
         if 'max_output_tokens' in body:
             limit = body['max_output_tokens']
