@@ -60,7 +60,7 @@ Find WordCraft in WebOS. Open a new WordCraft window, write "A picnic by the lak
 4. Click **×** on the link bar or type `/exit` in qcodex to disconnect the editor. Shell commands can still use Files until you end the terminal session.
 5. Check the result in the editor. Save a new document there and verify it in Files. An open draft can be unsaved. GridCraft can AutoSave an existing workbook.
 
-The menu lists launchable WebOS apps. WordCraft, GridCraft, CADCraft and PdfCraft offer live editing here. The review build also connects DeckCraft. Each app has specific controls. You can also open a saved .docx, .xlsx, .pptx, .dxf or .pdf from Files. If a call stops halfway through, check what already changed before continuing.
+The menu lists launchable WebOS apps. WordCraft, GridCraft, CADCraft and PdfCraft offer live editing here. The review build also connects DeckCraft and SolidCraft. Each app has specific controls. You can also open a saved .docx, .xlsx, .pptx, .sc, .dxf or .pdf from Files. If a call stops halfway through, check what already changed before continuing.
 
 A linked document can send text, cell values or drawing details to the model and saved chat. WordCraft text can include hidden writing. Click **×** if the wrong window is linked. Use a separate account for work you want to keep out of reach of the terminal.
 
@@ -70,7 +70,7 @@ Open **Apps** in qcodex. **Open windows** stays available while you work. Search
 
 | Icon | Window controls |
 | --- | --- |
-| Pencil | Read and edit, or edit only as labeled. WordCraft supports text and formatting, GridCraft cells, DeckCraft slides, CADCraft shapes and PdfCraft page navigation, edits and copies. |
+| Pencil | Read and edit, or edit only as labeled. WordCraft supports text and formatting, GridCraft cells, DeckCraft slides, CADCraft shapes, SolidCraft parts and PdfCraft page navigation, edits and copies. |
 | Eye | Read only. |
 | Cloud | Weather can show a forecast for a named place. |
 | × beside No access | Check the reason. The window may be on another workspace, still loading, busy or have no supported controls. |
@@ -91,7 +91,7 @@ The terminal imports the Weather command descriptor from `apps/pohoda/lib/client
 
 ### Choose a saved document
 
-Ask qcodex to open a DOCX, XLSX, PPTX, PDF or DXF by its exact filename. If that name appears in multiple folders, select a location above the terminal or reply with exactly one displayed folder or path. Selecting a button sends no chat message. Check the editor link above the terminal before continuing. If a file changes or Files cannot check all locations, open it in **Files** and use **Apps** to connect the intended window.
+Ask qcodex to open a DOCX, XLSX, PPTX, PDF, SC or DXF by its exact filename. If that name appears in multiple folders, select a location above the terminal or reply with exactly one displayed folder or path. Selecting a button sends no chat message. Check the editor link above the terminal before continuing. If a file changes or Files cannot check all locations, open it in **Files** and use **Apps** to connect the intended window.
 
 ### Create and check a DOCX with WordCraft
 
@@ -191,6 +191,19 @@ If you edit during a request, qcodex may need to check the PDF again.
 In Separate history, Undo applies to the participant's own work.
 Shared history follows the order of edits by everyone. When a copy
 cannot be confirmed, check Files before trying again.
+
+### Make a part and keep two thicknesses
+
+Try “Create an 80 × 50 mm rectangle on the XY plane in SolidCraft.
+Extrude it 8 mm. Show front and isometric views, measure the part,
+then save it as Documents/Plate.sc. Reopen it and save a separate
+10 mm thick copy as Documents/Plate 10.sc. Leave the first file intact.
+Ask me if either destination exists.”
+
+The editor and qcodex share the view and undo history. After you make
+a change, ask qcodex to check the part before it continues. A confirmed
+save ends the design link. Open the saved file again to edit or measure
+it. Check Files first if a save could not be confirmed.
 
 ### Try a drawing or spreadsheet
 

@@ -46,7 +46,18 @@ class WordCraft(TestCase):
     def test_wordcraft_descriptors_require_the_wordcraft_namespace(self):
         for ns in ('mcp__deckcraft', 'mcp__pdfcraft', 'mcp__solidcraft', 'mcp__gridcraft'):
             self.refused([group(ns)])
-            self.refused([], pair('execute', 'ok', ns))
+            self.refused([], pair('save_document', 'ok', ns))
+            if ns != 'mcp__solidcraft':
+                self.refused([], pair('execute', 'ok', ns))
+
+    def test_execute_requires_an_exact_wordcraft_or_solidcraft_pair(self):
+        solid = 'mcp__solidcraft'
+        history = pair('execute', 'updated', NS, 'word') + pair('execute', 'measured', solid, 'part')
+        self.send([], history)
+        for row, wrong in ((1, solid), (3, NS)):
+            mixed = [dict(item) for item in history]
+            mixed[row]['namespace'] = wrong
+            self.refused([], mixed)
 
     def test_unrelated_scalar_commands(self):
         local = member('exec_command')

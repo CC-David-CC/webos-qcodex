@@ -207,3 +207,11 @@ test('a PPTX request keeps the complete name, separates locations and refuses al
     'Do not open Monday.pptx', 'Open Friday.docx instead of Monday.pptx'])
     assert.deepEqual(replyTarget(text),{});
 });
+
+test('part names preserve spaces and reject multiple targets',()=>{
+  assert.deepEqual(replyTarget('Open "First plate.SC" in SolidCraft.'),{name:'First plate.SC'});
+  assert.deepEqual(replyTarget('Show me "First plate.sc" from Production'),
+    {name:'First plate.sc',directory:'Production'});
+  assert.deepEqual(replyTarget('Open First.sc and Second.sc'),{});
+  assert.deepEqual(replyTarget('Open First.sc instead of First.pdf'),{});
+});

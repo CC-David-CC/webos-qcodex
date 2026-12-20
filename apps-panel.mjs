@@ -260,18 +260,19 @@ export function appsPanel(host,signal,{focus,hideCosts,documents}) {
     if(selected)places.textContent=selected;
     location.textContent=linked?linked.name+' · '+linked.path:paths?'Files':forecast||choices||selected?'Weather':'Checking desktop…';
     location.title=linked?'Window '+linked.window+' · '+linked.path:'';
-    const deck=linked?.app==='deckcraft',pdf=linked?.app==='pdfcraft';
+    const deck=linked?.app==='deckcraft',pdf=linked?.app==='pdfcraft',solid=linked?.app==='solidcraft';
     const editorName={wordcraft:'WordCraft',gridcraft:'GridCraft',deckcraft:'DeckCraft'}[linked?.app];
-    view.title=pdf?'Show the linked PDF':linked?.separateCursor&&editorName?'Show '+editorName+' and keep editing together':'Show the linked editor';
+    view.title=solid?'Show the linked SolidCraft design':pdf?'Show the linked PDF':linked?.separateCursor&&editorName?'Show '+editorName+' and keep editing together':'Show the linked editor';
     activity.textContent=forecast?'Getting the forecast…':!linked&&choices?'':notice;
     view.hidden=!linked;
-    undo.hidden=redo.hidden=!linked||deck;
-    undo.disabled=redo.disabled=busy||deck;
+    undo.hidden=redo.hidden=!linked||deck||solid;
+    undo.disabled=redo.disabled=busy||deck||solid;
     undo.title=pdf?'Undo a qcodex edit in Separate mode or the latest PDF edit in Shared mode':'Undo the last change by you or qcodex';
     redo.title=pdf?'Redo a qcodex edit in Separate mode or the latest PDF edit in Shared mode':'Redo the last change';
     if(panel.hidden)return;
     guidance.hidden=!linked;
-    const tip=pdf?'You share the page view. PDF text and previews can go to the model and saved chat. Check Undo in PdfCraft for the history setting. ':
+    const tip=solid?'You share the view and history. Use Undo and Redo in SolidCraft. Saving through qcodex ends the link. ':
+      pdf?'You share the page view. PDF text and previews can go to the model and saved chat. Check Undo in PdfCraft for the history setting. ':
       deck?'You and qcodex have separate cursors. Use Undo in DeckCraft to check the history setting. ':
       linked?.app==='gridcraft'&&linked.separateCursor?'Your cell selection is separate. AutoSave can update this workbook. ':
       linked?.app==='wordcraft'&&linked.separateCursor?'You can type while qcodex works at the flag. ':'';

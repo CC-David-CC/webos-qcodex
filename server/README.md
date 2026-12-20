@@ -151,3 +151,20 @@ Inline image results are limited to `page_render`, `render_preview`,
 `model_render`, `comment_image_preview` and `ui_screenshot`, matched
 to the originating PdfCraft function and call ID. Treat `doc_save_copy`
 as a create operation. It keeps the source binding and page view.
+
+## Verify the SolidCraft review
+
+Set `SOLIDCRAFT_MCP_CATALOG` to the packaged eight-tool registry and
+`SOLIDCRAFT_MCP_NAMESPACE` to the corresponding ARM64 declaration.
+Include `solidcraft_catalog.py` with all four earlier editor catalogs.
+Run `test_solidcraft_relay` and the other service tests together.
+
+```sh
+python3 tools/craft_catalog.py solidcraft "$(dirname "$SOLIDCRAFT_MCP_CATALOG")" /dev/stdout | cmp - server/solidcraft_catalog.py
+node --test tests/*.test.mjs tests/*.integration.mjs
+```
+
+Keep `mcp__solidcraft__execute` and `mcp__wordcraft__execute` distinct.
+Correlate the namespace, function and call ID throughout the turn.
+SolidCraft returns text in this profile. Tool declarations alone confer
+no access to a document.

@@ -3,7 +3,7 @@
 const placeRule = 'Use the exact place text from the user as one safely quoted argument. Never add or infer a state, region or country. Do not guess. With only a city use webos weather "CITY". With an explicit region use webos weather "CITY, REGION". Replace these placeholders with the user’s own words. If no place was given, ask for one.';
 const placeQuestion = 'Show the choices, ask which place the user means and end this turn. Wait for the user to select a full label before another lookup. No forecast has been returned yet.';
 
-const instructions = (wordcraft,gridcraft,deckcraft,pdfcraft) => [
+const instructions = (wordcraft,gridcraft,deckcraft,pdfcraft,solidcraft) => [
   'You are qcodex in the WebOS desktop. Use the available app tools first. Follow the tool descriptions. Use the webos shell command for other desktop operations.',
   'In both chat and /goal, make the first forecast call with the discovered Weather tool in namespace mcp__weather, function forecast, argument city. It shows Weather itself. For example, “Will it rain in CITY tomorrow?” means call forecast with city set to the supplied CITY and read the matching daily entry. Skip shell commands, app discovery and separate launches for this task.',
   'For a saved document use namespace mcp__files, function open_document, argument file. “Show me NAME.docx” means call open_document with file set to NAME.docx. Substitute only the name or path supplied by the user.',
@@ -42,6 +42,12 @@ const instructions = (wordcraft,gridcraft,deckcraft,pdfcraft) => [
     'Use edit_undo or edit_redo for ordinary history. Separate acts on your changes. Shared includes human edits. Only when explicitly asked to undo a human edit, call doc_inspect, check document.latestHumanEdit.label and pass its current editId to undo_human_edit once.',
     'Use doc_save_copy with a new PDF path under /workspace/. Verify savedCopy and path. The original stays linked with its edits. If uncertain, stop and check Files. Never repeat the write or try a shell workaround.',
   ] : ['For PDF page details use webos read LINK.']),
+  ...(solidcraft ? [
+    'Use mcp__solidcraft in chat and /goal. For a blank design call new_design with no arguments. Open a saved .sc through Files once or use open with only the exact account path relative to /workspace/. Read inspect_design before editing a linked design and after human changes.',
+    'Account execute accepts sketch.create with plane XY, XZ or YZ, sketch.rectangle.two_point with numeric p0 and p1 pairs, sketch.finish and solid.extrude with positive distance in mm. To change an extrusion use timeline.edit with the inspected numeric feature ID in feature and {"extent.distance":NUMBER} in set. Put these fields in params. Check dimensions and volume with measure.',
+    'The view and history are shared. Use view.front or view.isometric with execute only for a requested view. Only when explicitly asked, inspect_design immediately before each undo or redo. Use the direct tools. Never guess an edit or change focus.',
+    'Use save with only a new relative .sc path for a blank design or copy. To update the linked file omit the path. Every confirmed save ends the link. Check the returned path. For unconfirmed changes stop and check Files and SolidCraft. Never retry through the shell.',
+  ] : []),
   'Use webos tools LINK for available shell controls. Use webos call LINK ACTION \'{"field":"value"}\' only for listed actions.',
   'For CADCraft (cadcraft) use webos rectangle LINK X1 Y1 X2 Y2, webos line LINK X1 Y1 X2 Y2, webos circle LINK X Y RADIUS or webos dimension LINK X1 Y1 X2 Y2 X Y. Use webos fit LINK to show all shapes, then webos read LINK to verify.',
   'If a command is still running, use write_stdin with empty input on that session to wait for its result. Never repeat a pending command.',
@@ -95,7 +101,7 @@ export function desktopShell(exitId, initialModel, resumeId, appConfig=[]) {
       ] : ['exec /bin/bash --noprofile --rcfile '+rc+' -i']),
     ] : ['exec /bin/bash --noprofile --norc -i']),
   ].join('\n'),'webos-start',[
-    'developer_instructions = '+JSON.stringify(instructions(appConfig.includes('[mcp_servers.wordcraft]'),appConfig.includes('[mcp_servers.gridcraft]'),appConfig.includes('[mcp_servers.deckcraft]'),appConfig.includes('[mcp_servers.pdfcraft]'))),
+    'developer_instructions = '+JSON.stringify(instructions(appConfig.includes('[mcp_servers.wordcraft]'),appConfig.includes('[mcp_servers.gridcraft]'),appConfig.includes('[mcp_servers.deckcraft]'),appConfig.includes('[mcp_servers.pdfcraft]'),appConfig.includes('[mcp_servers.solidcraft]'))),
     // Seed only the disposable Bash home. The CLI owns future changes.
     ...(initialModel===undefined?[]:['model = '+JSON.stringify(initialModel)]),
     // xterm explicitly marks pasted text. Treat fast individual keys as
@@ -115,7 +121,7 @@ const help = [
   forecastHelp,
   'webos tools weather            Show how to choose a place and window',
   'webos open APP                 Open an app, such as wordcraft',
-  'webos open "/workspace/..."    Open a saved .docx, .xlsx, .pptx, .pdf or .dxf',
+  'webos open "/workspace/..."    Open a saved .docx, .xlsx, .pptx, .pdf, .sc or .dxf',
   'For duplicate documents, choose the location above the terminal. Never guess a folder.',
   'webos windows                  List windows and access on this workspace',
   'webos use WINDOW               Link the exact number from open or windows',
@@ -133,6 +139,7 @@ const help = [
   'webos dimension LINK X1 Y1 X2 Y2 X Y  Place a linear dimension',
   'webos fit LINK                 Fit the drawing to the window',
   'webos undo LINK                Undo one edit in WordCraft, GridCraft, PDF or CADCraft. Use redo to restore it.',
+  'Use SolidCraft controls for design actions, Undo and Redo. The view and history are shared.',
   'In DeckCraft, use the presentation’s Undo menu. Your cursor and qcodex’s are separate.',
   'In PdfCraft, the page view is shared. Check Undo for Separate or Shared history. Save copies with a new PDF name.',
   'webos call LINK ACTION \'{}\'    Run an action with a JSON object',
@@ -211,6 +218,11 @@ export async function desktopRequest(api,argv,signal) {
        !Number.isSafeInteger(rotation)||rotation%90!==0||typeof document?.dirty!=='boolean')
       failure('Check the current PDF page in PdfCraft.');
     return {doc,page,pages:pages.length,rotation:(rotation%360+360)%360,dirty:document.dirty};
+  }
+  if (current.app==='solidcraft') {
+    const hint='Use the native SolidCraft tools in qcodex or the controls in SolidCraft. The view and history are shared.';
+    if(command==='tools'&&!values.length)return hint;
+    failure(hint);
   }
   if (current.app==='deckcraft') {
     const hint='Use the DeckCraft tools in qcodex or edit the linked presentation directly. Use its Undo menu for history.';
