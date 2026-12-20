@@ -19,6 +19,22 @@ const messages = {
   503:'The model is unavailable. Check your request history before trying again.',
 };
 
+// The signed relay provides a bounded location code, never provider text.
+function validationHint(value) {
+  const match = /^(input|chat)\.(0|[1-9][0-9]{0,3})\.(message|reasoning|assistant|(?:function|custom_tool)_call(?:_output)?)(\.call_id)?$/.exec(value ?? '');
+  if (!match || match[0] !== value || Number(match[2]) >= 4096) return null;
+  const [,boundary,index,kind,field] = match;
+  if (boundary === 'chat') {
+    if (kind !== 'assistant' || field) return null;
+    return `An earlier reply was incomplete. Check the conversation before retrying. (Chat Completions messages[${index}].assistant)`;
+  }
+  if (kind === 'assistant' || (field && (kind === 'message' || kind === 'reasoning'))) return null;
+  const reason = field ? 'A tool call and its result could not be matched.'
+    : kind === 'reasoning' ? 'A reasoning step could not be read.'
+    : kind === 'message' ? 'A message could not be read.' : 'A tool step could not be read.';
+  return `${reason} Check the conversation before retrying. (Responses input[${index}].${kind}${field ?? ''})`;
+}
+
 function readStream(stream, signal) {
   const reader = stream.getReader();
   const cancel = () => { reader.cancel().catch(() => {}); };
@@ -94,7 +110,7 @@ export function webosCommand({selected=MODEL, route, files, run, valid, lifetime
       await sink.write(JSON.stringify(obj)+'\n');
       check();
     };
-    let started = false, admitted = false, keyLimit = false, call, status = 400;
+    let started = false, admitted = false, keyLimit = false, hint, call, status = 400;
     try {
       const item = await input(stdin,combined);
       check();
@@ -127,7 +143,9 @@ export function webosCommand({selected=MODEL, route, files, run, valid, lifetime
       if (response.status !== 200 || !response.body ||
           !/^text\/event-stream(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) {
         status = Object.hasOwn(messages,response.status) ? response.status : 503;
-        keyLimit = status === 429 && response.headers.get('X-WebOS-Qcodex-Error') === 'key-limit';
+        const code = response.headers.get('X-WebOS-Qcodex-Error');
+        keyLimit = status === 429 && code === 'key-limit';
+        if (status === 400) hint = validationHint(code);
         await response.body?.cancel();
         throw new Error();
       }
@@ -160,7 +178,7 @@ export function webosCommand({selected=MODEL, route, files, run, valid, lifetime
         return 1;
       }
       try {
-        const message = keyLimit ? 'You have 20 active API keys. Check API keys in Account Management.' : messages[status];
+        const message = keyLimit ? 'You have 20 active API keys. Check API keys in Account Management.' : hint ?? messages[status];
         progress(message);
         await write({status});
         await write({data:encode(encoder.encode(JSON.stringify({error:{message}})))});

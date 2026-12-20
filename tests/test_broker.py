@@ -272,6 +272,8 @@ class Proxy(unittest.IsolatedAsyncioTestCase):
                 if rid:
                     headers['X-Request-ID']=rid
                 return web.json_response({'error':{'code':code}},status=429,headers=headers)
+            if hasattr(self,'validation'):
+                return web.Response(status=400,**self.validation)
             if self.status != 200:
                 return web.Response(status=self.status,text='private upstream detail')
             resp=web.StreamResponse(headers={'Content-Type':'text/event-stream','X-Request-ID':self.rid})
@@ -387,6 +389,41 @@ class Proxy(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.post(PATH,data=self.raw+b' ',headers=headers)).status,400)
         self.assertEqual((await self.client.post(PATH,data=self.raw,headers=headers)).status,403)
         self.assertEqual(self.calls,[])
+
+    async def test_validation_hint_is_a_location_only(self):
+        template = 'Responses input[11].custom_tool_call_output.call_id does not match a pending call. Correct the item before retrying.'
+        details = {'message':template,'type':'invalid_request_error','code':'webos_invalid_request'}
+        hint = 'input.11.custom_tool_call_output.call_id'
+        def problem(text=template, **opts):
+            return json.dumps({'error':{**details,'message':text,**opts}}).encode()
+        for raw,kind,encoding,expected in (
+                (problem(),'application/json',None,hint),
+                (problem('Responses input[0].reasoning has no reasoning text. Correct the item before retrying.'),'application/json',None,'input.0.reasoning'),
+                (problem('Chat Completions messages[4095].assistant has no text, reasoning or tool calls.'),'application/json',None,'chat.4095.assistant'),
+                (problem(template.replace('[11]', '[4096]')),'application/json',None,None),
+                (problem(template.replace('[11]', '[01]')),'application/json',None,None),
+                (problem(template.replace('custom_tool_call_output','message')),'application/json',None,None),
+                (problem(template+' private'),'application/json',None,None),
+                (problem(template.replace('does not match a pending call','private')),'application/json',None,None),
+                (problem(code='other'),'application/json',None,None),
+                (problem(type='other'),'application/json',None,None),
+                (problem(),'text/plain',None,None),
+                (problem(),'application/json','identity',None),
+                (problem()+b' '*4096,'application/json',None,None),
+                (b'{"error":null,'+problem()[1:],'application/json',None,None),
+                (b'{"error":null}','application/json',None,None),
+                (b'\xff','application/json',None,None)):
+            with self.subTest(raw=raw[:80],kind=kind,encoding=encoding):
+                head = {'Content-Encoding':encoding} if encoding else {}
+                self.validation = dict(body=raw,content_type=kind,headers=head)
+                headers=self.issue()
+                before=len(self.calls)
+                async with self.client.post(PATH,data=self.raw,headers=headers) as response:
+                    self.assertEqual(response.status,400)
+                    self.assertEqual(response.headers.get('X-WebOS-Qcodex-Error'),expected)
+                    self.assertEqual(await response.json(),{'error':'The request could not be completed.'})
+                    self.assertEqual(len(self.calls),before+1)
+                self.assertEqual(self.use('receipt',run=self.run,call=self.call),dict(pending=False,cc=0))
 
     async def test_busy_and_credit_errors_have_no_hidden_retry(self):
         for status in (402,429):

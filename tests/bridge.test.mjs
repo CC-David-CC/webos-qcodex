@@ -84,6 +84,33 @@ test('exact digest and byte stream, one charge lookup per request, no guest gran
   assert.equal(h.sent.length,1);
   assert.equal(h.receipts.length,1);
 });
+test('only known validation locations reach the terminal, never upstream text', async()=>{
+  const generic = 'This request is unsupported. Check the model and prompt.';
+  for (const [code,location] of [
+    ['input.5.function_call_output.call_id','Responses input[5].function_call_output.call_id'],
+    ['input.0.reasoning','Responses input[0].reasoning'],
+    ['input.4095.message','Responses input[4095].message'],
+    ['input.7.custom_tool_call','Responses input[7].custom_tool_call'],
+    ['chat.8.assistant','Chat Completions messages[8].assistant'],
+    ['input.8.message.call_id',null],['input.0001.message',null],['input.4096.message',null],
+    ['chat.4.function_call',null],['input.1.assistant',null],['input.2.secret',null],
+    ['input.3.function_call_output.call_id, input.3.message',null],['key-limit',null],['',null],
+  ]) {
+    const headers = code ? {'X-WebOS-Qcodex-Error':code} : {};
+    const h=host({reply:()=>new Response('private upstream detail',{status:400,headers})});
+    const p=packet(), io=pipes(line(p));
+    assert.equal(await h.invoke(io),0);
+    assert.equal(io.lines[0].status,400);
+    const message=JSON.parse(atob(io.lines[1].data)).error.message;
+    assert.equal(h.messages.at(-1),message);
+    assert.ok(!message.includes('private upstream') && !message.includes('secret'));
+    if (location) assert.ok(message.includes(location),message);
+    else assert.equal(message,generic);
+    assert.equal(h.sent.length,1);
+    assert.deepEqual(h.receipts,[p.requestId]);
+  }
+});
+
 test('a full account key list is distinguishable from the GPU being busy',async()=>{
   for (const full of [true,false]) {
     const h=host({reply:()=>new Response(null,{status:429,
