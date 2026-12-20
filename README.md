@@ -300,3 +300,25 @@ This is a separate WebOS app. Terminal (ARM64) remains available on its own. Bot
 Only public software goes into the app download cache. Saved chats live in your account. Your files stay on the Files drive. If WebOS offers an update, wait for your conversation to finish saving before you reload. See the [WebOS edition and cache guide](https://github.com/CC-David-CC/WebOS/blob/webos/qcodex-credit/deploy/PUBLIC-APP-CACHE.md).
 
 See [building the Linux guest](guest/GUEST.md), [the local bridge](guest/BRIDGE.md), [service setup and verification](server/README.md) and [how the Responses API handles chat names](https://github.com/CC-David-CC/litellm/blob/90df145d78b7229726e85afe3f9003830447953c/webos/README.md#structured-answers-and-qcodex-chat-names).
+
+### Flip a PNG in PhotoCraft
+
+> Flip /workspace/Pictures/Board.png horizontally and save as Mirror.png.
+
+Give both names in the same request, including the folder of the original.
+Quote names containing spaces. The browser opens an independent PhotoCraft
+project, flips the full canvas, verifies the pixels and checks the saved PNG
+in Files. An existing destination stays untouched. A separate project file
+is only needed if you also want to preserve editable layers or undo history.
+Use Save As in PhotoCraft for that.
+
+The signed browser registers `mcp__photocraft__flip_copy` when both
+PhotoCraft and Files are available. Supported inputs are still 8-bit
+RGB and RGBA PNGs up to 16 MiB, 4,096 pixels per side and 4,194,304
+pixels total. Embedded profiles are limited to the verified editor profile.
+If a save is uncertain, check Files before requesting another copy.
+The operation cannot edit an existing project or follow another window.
+
+The browser review used Chromium with software rendering at desktop
+and emulated phone widths. The model and account storage were simulated.
+An actual ARM64 session, real billing and a physical phone still need checks.

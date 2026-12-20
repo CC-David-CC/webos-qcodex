@@ -432,6 +432,29 @@ class Protocol(unittest.TestCase):
         with self.assertRaises(web.HTTPBadRequest):
             check([group],tool_choice=dict(type='function',name='open_document'))
 
+    def test_photocraft_copy_preserves_identity_and_requires_one_text_return(self):
+        flip = dict(type='function',name='flip_copy',parameters=dict(type='object',
+                    properties=dict(file=dict(type='string'),output=dict(type='string')),
+                    required=['file','output'],additionalProperties=False))
+        group = dict(type='namespace',name='mcp__photocraft',tools=[flip])
+        call = dict(type='function_call',namespace=group['name'],name=flip['name'],call_id='photo1',
+                    arguments='{"file":"/workspace/Pictures/Board.png","output":"Mirror.png"}')
+        output = dict(type='function_call_output',call_id='photo1',output='Saved a PNG copy')
+        def verify(tools,events):
+            msg=packet()
+            msg['body'].update(tools=tools,input=events)
+            self.assertEqual(json.loads(decode(json.dumps(msg).encode(),msg['requestId'])),msg['body'])
+        verify([group],[call,output])
+        verify([],[call,output])
+        for tools in [[flip],[dict(group,tools=[flip,flip])],[dict(group,name='mcp__files')],
+                      [dict(group,tools=[dict(flip,name='save')])]]:
+            with self.assertRaises(web.HTTPBadRequest):
+                verify(tools,[])
+        for events in [[call],[call,output,call,output],[dict(call,namespace='mcp__files'),output],
+                       [call,dict(output,call_id='photo2')],[call,dict(output,output=[picture()])]]:
+            with self.assertRaises(web.HTTPBadRequest):
+                verify([group],events)
+
     def test_audio_conversion_accepts_complete_files_group_and_previous_open_only(self):
         original = dict(type='function',name='open_document',parameters=dict(type='object'))
         convert = dict(type='function',name='convert_audio',parameters=dict(type='object',

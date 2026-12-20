@@ -1,3 +1,4 @@
+import {photoOperands} from './photocraft-mcp.mjs';
 import {appServer,refused,result} from './app-mcp.mjs';
 
 // The client checks this out-of-band signal on a live Files result. Never
@@ -108,7 +109,7 @@ function audioOperands(text) {
 // Ordinary multi-step work remains with QCodex. Comparing a complete
 // operand matters here ("Team Brief.docx" is not "Brief.docx").
 export function replyTarget(text) {
-  const operands=audioOperands(text);
+  const operands=photoOperands(text)??audioOperands(text);
   if(operands)return operands;
   if(!text||text.length>2059||/[\r\n]/u.test(text))return;
   const quoted=value=>/^"[^"]+"$/u.test(value)?value.slice(1,-1):value;
@@ -176,7 +177,10 @@ export function fileAnswers(api,history,signal) {
   function begin(last,thread,turn,objective) {
     const pick=beginChoice(last,thread,turn,objective);
     const part=last?.role==='user'&&last.type==='message'&&last.content?.length===1?last.content[0]:null;
-    const bound=audioOperands(objective?.output??(part?.type==='input_text'?part.text:null));
+    const text=objective?.output??(part?.type==='input_text'?part.text:null);
+    const photo=photoOperands(text);
+    if(photo)return {...pick,photo:photo.photo??{}};
+    const bound=audioOperands(text);
     return bound?{...pick,recording:bound.audio??{}}:pick;
   }
   function beginChoice(last,thread,turn,objective) {
@@ -192,7 +196,7 @@ export function fileAnswers(api,history,signal) {
     // input below may consume a selection or start a new search.
     if(!fresh)return waiting||explicit?{waiting,selectionOnly:explicit}:undefined;
     const {ticket,after,restored}=fresh;
-    if(restored||(!explicit&&audioOperands(text))){
+    if(restored||(!explicit&&(audioOperands(text)||photoOperands(objective?.output??text)))){
       // Require the same fresh keyboard witness for a direct recording pair
       // in a new chat. Earlier restrictions still require a fresh user turn.
       // No text is read from saved answers or from the display hint.

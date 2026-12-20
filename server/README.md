@@ -182,3 +182,12 @@ completion and tool receipt. Count a conversion as confirmed only
 after the browser verifies the stored copy. The signed inference
 service has no FFmpeg job and receives no audio payload from this
 tool. The usual account file service handles reading and saving.
+
+### PhotoCraft PNG copies
+
+The complete `mcp__photocraft` group offers `flip_copy`. Bind the native
+function call to the namespace, operation and exact arguments using the
+same browser dispatch as Files. The return is one text receipt. The signed
+relay has no image bytes, editor handles, browser storage credentials or
+permission to carry out the edit itself. Update the viewer and editor with
+the approved declaration before accepting new production work.
