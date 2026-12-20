@@ -6,8 +6,10 @@ mkdir -p home cargo target rustup tmp
 source env.sh
 test ! -e source && test ! -e lock-audit || exit 2
 touch build.vars
-rev=b3aa7ab058be7d3a3b7978c421dcc4cd25954d67
-git -c credential.helper= clone --depth 1 --no-tags -b webos/browser-179-native-b3aa7ab0 https://github.com/CC-David-CC/codex.git source
+rev=3e0f7999a06db1dc2715f9eb9032b3a161c477c0
+# A checked local clone can supply an unpublished review branch.
+repo=${QCODEX_NATIVE_REPO:-https://github.com/CC-David-CC/codex.git}
+git -c credential.helper= clone --depth 1 --no-tags -b webos/179-pause-qualification "$repo" source
 if [ "$(git -C source rev-parse HEAD)" != "$rev" ];then
  git -C source -c credential.helper= fetch --depth 1 origin "$rev"
  git -C source checkout --detach "$rev"

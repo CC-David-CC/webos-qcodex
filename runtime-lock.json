@@ -1,17 +1,17 @@
 {
   "model": "qwen4-llm-49-gpu",
   "runtime": "3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56",
-  "cli": "b3aa7ab058be7d3a3b7978c421dcc4cd25954d67",
+  "cli": "3e0f7999a06db1dc2715f9eb9032b3a161c477c0",
   "notices": {
     "bytes": 3531921,
-    "sha256": "3767ee0dc04a1ce9ae1582b1fdd4f664d8a6b9a2194cc2158fb75dd96b2326d0"
+    "sha256": "0842ce7222122c6f88e73d900f30dc94ea1548aff6876abcd16166df6e71b4bc"
   },
   "supplement": {
     "bytes": 38612,
     "sha256": "ae941fed9dfb1db06aabedbfb38c0c49e924a129de9f296005cdb930e3def30d"
   },
   "disk": {
-    "bytes": 383524864,
-    "sha256": "d44e74c50a64e1055b8b08d7061922a63a33e2feefea5a30cad0dd96ec2c4262"
+    "bytes": 383651840,
+    "sha256": "bf9bcefba971ee74ae095105a5790f4c9ea9aa0ee9b9b376153111b5508176ff"
   }
 }

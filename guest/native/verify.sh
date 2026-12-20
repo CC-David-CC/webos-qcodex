@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 source env.sh
 python3 check-lock.py
 for tree in source lock-audit; do
-  test "$(git -C "$tree" rev-parse HEAD)" = b3aa7ab058be7d3a3b7978c421dcc4cd25954d67
+  test "$(git -C "$tree" rev-parse HEAD)" = 3e0f7999a06db1dc2715f9eb9032b3a161c477c0
   changes=$(git --no-optional-locks -C "$tree" status --porcelain --untracked-files=all)
   test -z "$changes"
 done

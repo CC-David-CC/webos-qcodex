@@ -265,7 +265,7 @@ The 128 MiB limit covers one encoded request, including the conversation, tools 
 
 ## Stay in control
 
-- Type `/goal` to check the goal. `/goal pause` stops future turns. The current turn can finish and use more credits. Use `/goal resume`, `/goal edit` or `/goal clear` to manage it while qcodex is running.
+- Type `/goal` to check the goal. `/goal pause` stops new tool calls and model follow-ups for that goal. A request or tool already running may finish and use credits. A late reply cannot complete a goal you paused. The goal budget tracks uncached input and output used for the goal, including a request already in progress when you paused. Reporting the result after completion can use additional credits. Use `/goal resume`, `/goal edit` or `/goal clear` to manage it while qcodex is running.
 - Press **Esc** while **Working** to interrupt the current turn. **End session** stops the Linux guest. Completed file writes and charges remain. Check Files before retrying any interrupted request.
 - For an ordinary question, type it at the qcodex prompt. Use `/quit` to return to Bash. Reopen the app for a fresh terminal after ending the session.
 - If a file has changed in another app, check the latest copy in Files. Reopen qcodex before trying to edit it again.
