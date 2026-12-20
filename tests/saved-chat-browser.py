@@ -12,6 +12,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument('--runtime', type=Path, required=True, help='Packaged qcodex immutable runtime and Linux disk')
 parser.add_argument('--bundle', type=Path, required=True, help='Packaged qcodex browser app directory')
 parser.add_argument('--phone', action='store_true')
+parser.add_argument('--shortcut', action='store_true', help='Also verify the native codex resume shortcut')
 opts = parser.parse_args()
 here = Path(__file__).resolve().parent
 origin = 'https://guest.invalid'
@@ -70,6 +71,54 @@ def serve(route):
     return route.fulfill(path=item, headers=headers, content_type=mime)
 
 
+def submit(page,value):
+    page.keyboard.type(value)
+    if opts.phone:
+        page.get_by_role('button',name='Enter',exact=True).tap()
+    else:
+        page.keyboard.press('Enter')
+
+
+def shortcut(page,from_hint):
+    # The fixture identity is fixed. Never turn text from the display into a command.
+    target = '019b019f-ae81-7c62-b098-000000000003'
+    bash = "check.text().trimEnd().endsWith('/workspace/Documents/project1 $')"
+    if from_hint:
+        text = page.evaluate('check.text()').replace('\n','')
+        assert re.search(r'codex resume\s*'+target,text)
+    else:
+        submit(page, 'cd Documents/project1')
+        page.wait_for_function(bash)
+    before = page.evaluate('check.state().reads')
+    submit(page, "codex resume 'wrong; echo invalid'")
+    page.wait_for_function("check.text().includes('Run qcodex --help') && " + bash)
+    assert not re.search(r'^invalid$',page.evaluate('check.text()'),re.M)
+    submit(page, 'codex resume 019b019f-ae81-7c62-b098-000000000099')
+    page.wait_for_function("check.text().includes('No matching conversations') && " + bash)
+    submit(page, 'codex resume')
+    page.wait_for_function("check.text().includes('Number to resume')")
+    assert 'Grove 1' in page.evaluate('check.text()')
+    page.keyboard.press('Control+c')
+    page.wait_for_function(bash)
+    assert page.evaluate('check.state().reads') == before
+    submit(page, 'codex resume '+target)
+    page.wait_for_function("check.text().includes('Ask Codex') && check.text().replaceAll('\\n','').includes('orange trees in row 3')",timeout=120000)
+    submit(page, '/model')
+    page.wait_for_function("check.text().replaceAll('\\n','').includes('nemochonk-llm-60-gpu (current)')")
+    assert 'qwen4-r730-gpu' in page.evaluate('check.text()')
+    page.keyboard.press('Escape')
+    page.wait_for_function("check.text().includes('Ask Codex')")
+    page.keyboard.type('cancel-only')
+    page.wait_for_function("check.text().includes('cancel-only')")
+    page.keyboard.press('Control+c')
+    page.wait_for_function("check.text().includes('Ask Codex') && !check.text().includes('cancel-only')")
+    submit(page, '/exit')
+    page.wait_for_function(bash,timeout=60000)
+    assert page.evaluate('check.state().reads') == [3]
+    assert page.evaluate('check.state().requests') == 0
+    print('PASS shortcut', 'printed' if from_hint else 'ordinary', 'invalid input, absent ID, menu, selected chat, NemoChonk, Ctrl+C, cwd')
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(args=['--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND'])
     size = {'width':390,'height':844} if opts.phone else {'width':1366,'height':810}
@@ -78,12 +127,24 @@ with sync_playwright() as pw:
     context.route_web_socket('**/*', lambda sock: (errors.append('socket'), sock.close()))
     print('disk',digest,'bundle',opts.bundle.name,'width',size['width'])
     try:
-        for scenario in ('swap', 'stale', 'cancel', 'race', 'open'):
+        scenarios = ('swap', 'stale', 'cancel', 'race', 'open')
+        for scenario in scenarios + (('ordinary',) if opts.shortcut else ()):
             page = context.new_page()
             page.on('pageerror', lambda error: errors.append(str(error)))
             page.goto(origin)
             page.wait_for_function('!!window.check')
             page.get_by_role('combobox').select_option('nemochonk-llm-60-gpu')
+            if scenario == 'ordinary':
+                page.get_by_role('button',name='Open terminal').click()
+                # The independent Python indicator can finish long before qcodex.
+                page.get_by_text('Ready · Type qcodex or qcodex resume',exact=True).wait_for(timeout=330000)
+                shortcut(page,False)
+                page.get_by_role('button',name='End session').click()
+                page.wait_for_function('check.state().stops===1')
+                assert not errors, errors
+                print('PASS',scenario,page.evaluate('check.state()'))
+                page.close()
+                continue
             page.get_by_role('button',name='Manage saved chats').click()
             panel = page.locator('.qcodex-chats')
             rows = panel.locator('li')
@@ -148,28 +209,23 @@ with sync_playwright() as pw:
                 assert 'orange trees in row 3' in text and 'orange trees in row 1' not in text
                 assert page.evaluate('check.state()') == {'starts':1,'stops':0,'requests':0,'reads':[3]}
 
-                def submit(value):
-                    page.keyboard.type(value)
-                    if opts.phone:
-                        page.get_by_role('button',name='Enter',exact=True).tap()
-                    else:
-                        page.keyboard.press('Enter')
-
-                submit('/model')
+                submit(page,'/model')
                 page.wait_for_function("check.text().replaceAll('\\n','').includes('nemochonk-llm-60-gpu (current)')",timeout=30000)
                 page.keyboard.press('Escape')
                 page.wait_for_function("check.text().includes('Ask Codex')")
-                submit('/exit')
+                submit(page,'/exit')
                 bash = "check.text().trimEnd().endsWith('/workspace/Documents/project1 $')"
                 page.wait_for_function(bash,timeout=60000)
                 assert 'did not open' not in page.locator('.terminal-startup').inner_text()
-                submit('qcodex resume')
+                if opts.shortcut:
+                    shortcut(page,True)
+                submit(page,'qcodex resume')
                 page.wait_for_function("check.text().includes('Number to resume')",timeout=60000)
                 choice = re.search(r'(\d+)\. Grove 1\b',page.evaluate('check.text()'))
                 assert choice
-                submit(choice[1])
+                submit(page,choice[1])
                 page.wait_for_function("check.text().includes('Ask Codex') && check.text().replaceAll('\\n','').includes('orange trees in row 1')",timeout=120000)
-                submit('/exit')
+                submit(page,'/exit')
                 page.wait_for_function(bash,timeout=60000)
                 page.get_by_role('button',name='End session').click()
                 page.wait_for_function('check.state().stops===1')

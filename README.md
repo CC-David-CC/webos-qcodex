@@ -161,7 +161,7 @@ To choose a chat from Bash, select **Open terminal** and run one of the followin
 | `qcodex resume --all` | Chats from other folders too. |
 | `qcodex resume --last` | The newest chat from this folder. |
 | `qcodex resume --all --last` | The newest chat across folders. |
-| `qcodex resume ID` | The conversation with that ID. The native `codex resume ID` shortcut printed on exit also works in this terminal. |
+| `qcodex resume ID` | The conversation with that ID. The native `codex resume ID` shortcut printed on exit uses the same resume command, folder and model settings in this terminal. |
 | `qcodex --help` | The commands supported by the WebOS wrapper. |
 
 The list uses titles, folders and dates. A new device fetches the full saved conversation only after you choose it. Type `/rename Garden project` in the conversation to choose a name yourself. Listing conversations, opening one and assigning your own name use no model credits.

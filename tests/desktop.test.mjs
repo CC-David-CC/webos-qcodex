@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
 import {desktopShell,desktopRequest,desktopCommand} from '../desktop.mjs';
 
 function fixture(app='wordcraft') {
@@ -224,4 +225,27 @@ test('windows describes capabilities and never exports unlinked paths, document 
   assert.deepEqual(result.windows.map(w=>w.access),['read-write','read','none']);
   assert.equal(result.windows[2].reason,'In use elsewhere');
   assert.doesNotMatch(JSON.stringify(result),/Sensitive|secret|Private/);
+});
+
+test('the printed codex resume command forwards literal arguments to the terminal profile only for resume',()=>{
+  const thread='019b019f-ae81-7c62-b098-000000000003';
+  const source=desktopShell(thread,'nemochonk-llm-60-gpu')[3];
+  const definition=source.split('\n').find(line=>line.startsWith('codex() {')).split("' > ")[0];
+  // Test the actual Bash definition. Both destinations only report argv.
+  const script=[
+    'qcodex() { printf "%s\\0" qcodex "$@"; return 17; }',
+    'command() { printf "%s\\0" command "$@"; return 18; }',
+    definition,
+    'codex "$@"',
+  ].join('\n');
+  for(const argv of [['resume',thread],['resume'],['resume','--all','--last'],
+    ['resume','bad argument; echo bad','$(printf unexpected)','*',''],
+    [],['--version'],['exec','A literal prompt'],['resume-later']]){
+    const {status,stdout,stderr}=spawnSync('/bin/bash',['--noprofile','--norc','-c',script,'test',...argv],
+      {encoding:'utf8',env:{PATH:'/empty'}});
+    const resume=argv[0]==='resume';
+    assert.equal(stderr,'');
+    assert.equal(status,resume?17:18);
+    assert.deepEqual(stdout.split('\0'),[...(resume?['qcodex']:['command','codex']),...argv,'']);
+  }
 });
