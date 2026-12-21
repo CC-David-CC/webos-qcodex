@@ -5,6 +5,7 @@ import {MODEL,webosCommand} from '../bridge.mjs';
 import {appMcp} from '../app-mcp.mjs';
 import {desktopShell} from '../desktop.mjs';
 import {photoMcp,vectorMcp,photoOperands} from '../photocraft-mcp.mjs';
+import {fileAnswers} from '../files-mcp.mjs';
 
 const conversion={file:'/workspace/Pictures/Team Board.png',output:'New Board.png'};
 const command='flip_copy',namespace='mcp__photocraft';
@@ -121,4 +122,56 @@ test('the two flip_copy tools require different file types and exact namespaces'
     assert.equal(reply.result.isError,true);
   }
   lifetime.abort();
+});
+
+test('horizontal copy goals accept a named copy and reporting instructions without changing either name',()=>{
+  for(const [editor,key,ext] of [['PhotoCraft','photo','png'],['VectorCraft','vector','svg']]){
+    const file='/workspace/Documents/Flag.'+ext, output='FlagCopy.'+ext;
+    const start='In '+editor+' mirror '+file+' horizontally';
+    const named=start+' into a new copy named '+output;
+    const instructions='. Keep the source unchanged. Use the editor tools and report the saved name and image dimensions. Leave the result open.';
+    for(const ask of [
+      named+ ' in the same folder'+instructions,
+      named+'. Keep the original intact.',
+      start+' and save a copy named '+output+'. Leave the copy open.',
+      'Please flip horizontally "'+file+'" to a copy called "'+output+'". Report the dimensions.',
+      'Mirror "'+file+'" horizontally and export the copy as "'+output+'". Do not change the source.',
+      named+' in the original folder. Keep the source file untouched. Report the saved filename and dimensions.',
+    ])assert.deepEqual(photoOperands(ask),{[key]:{file,output}},ask);
+    for(const text of [
+      named+' or Other.'+ext, named+' in a different folder', named+' and send it',
+      named+'. Keep the source unchanged unless specified.', named+'. Leave the result open and delete its source.',
+      named+'. Report the saved name and dimensions. Then upload everything.',
+      named.replace('horizontally','vertically'), named.replace('horizontally','diagonally'),
+      named.replace('horizontally','horizontally and vertically'),named.replace('horizontally',''),
+      'Do not '+named, named+'. Wait for confirmation.', named+'. '+instructions+'\n'+named,
+      named.replace(output,'/workspace/Documents/'+output), named.replace(output,'folder/'+output),
+      named.replace(output,'FlagCopy.'+(ext==='png'?'svg':'png')),
+      named.replace(output,'"'+output), named.replace(file,'/workspace/'+file),
+      named.replace(editor,editor==='PhotoCraft'?'VectorCraft':'PhotoCraft'),
+      named+instructions+' Or use Another.'+ext, named+'. Do not save the copy.'
+    ])assert.deepEqual(photoOperands(text),{},text);
+  }
+});
+test('the exact copy request stays bound to the current signed goal or ordinary input',t=>{
+  const thread=randomUUID(),turn=randomUUID(),file='/workspace/Images/Two Blocks.svg',output='Flipped Blocks.svg';
+  const ask='Mirror "'+file+'" horizontally into a new copy named "'+output+'" in the same folder. Leave the result open.';
+  for(const kind of ['goal','text','missing']){
+    const lifetime=new AbortController(),signal=lifetime.signal,checks=[];
+    t.after(()=>lifetime.abort());
+    const last={type:'message',role:'user',id:randomUUID(),content:[{type:'input_text',text:kind==='text'?ask:'Context'}]};
+    const objective=kind==='text'?undefined:{id:randomUUID(),output:ask};
+    const history={submittedInput(){return {intent(t,u,text,id,o){
+      checks.push([t,u,text,id,o]);return kind==='missing'?false:kind;
+    }}}};
+    const files=fileAnswers({beginFileInput(){return {verify(s){assert.equal(s,signal)}}}},history,signal);
+    files.submitted();
+    const pick=files.begin(last,thread,turn,objective);
+    assert.deepEqual(pick.vector,{file,output});
+    const target=pick.limit.check(signal);
+    assert.deepEqual(target,kind==='missing'?undefined:kind==='text'?{vector:{file,output}}:{ordinary:true});
+    assert.deepEqual(checks,[[thread,turn,last.content[0].text,last.id,objective]]);
+    lifetime.abort();
+    assert.equal(pick.limit.check,undefined);
+  }
 });
