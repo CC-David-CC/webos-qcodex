@@ -31,10 +31,25 @@ def encode_mcp(data):
 
 ${commandTimeout}
 
+def repeatable_read(tool):
+    # Read tools need no write hints. Only use the installed tools/list. The host
+    # still verifies the exact tool, arguments and call ID for each request.
+    h=tool.get('annotations')
+    return (isinstance(h,dict) and h.get('readOnlyHint') is True and
+            h.get('idempotentHint',True) is True and h.get('destructiveHint',False) is False and
+            h.get('openWorldHint') is False)
+
+# Three reads can each take several seconds in an emulated guest. Waiting
+# consumes the caller's normal command deadline. Never extend that deadline.
+READ_QUEUE_SECONDS=12
+MAX_QUEUED_READS=3
+
 class AppChannel:
     def __init__(self, app):
         self.app=app
-        self.lock=threading.Lock()
+        self.lock=threading.Condition()
+        self.reads=set()
+        self.waiting={}
         self.listing=self.link=self.pending=None
         self.closed=False
 
@@ -45,6 +60,40 @@ class AppChannel:
             if self.pending and (ident is None or self.pending[0]==ident):
                 self.pending[1].kill()
                 self.pending=None
+                self.waiting.clear()
+            if ident is None:
+                self.waiting.clear()
+            else:
+                self.waiting.pop(ident,None)
+            self.lock.notify_all()
+
+    def admit(self,ident,read,connection):
+        if not self.pending and not self.waiting:
+            return True
+        # The model can send a burst of independent lookups. Serialize a
+        # small number on the original link. Never queue a write, a listing,
+        # a duplicate ID or a call behind a command that might change state.
+        if (not read or len(self.waiting)>=MAX_QUEUED_READS or ident in self.waiting or
+                self.pending and (not self.pending[2] or ident==self.pending[0] or read==self.pending[2]) or
+                any(t[0]==read for t in self.waiting.values())):
+            return False
+        ticket=(read,object())
+        self.waiting[ident]=ticket
+        self.lock.notify_all()
+        end=time.monotonic()+READ_QUEUE_SECONDS
+        try:
+            while self.waiting.get(ident) is ticket:
+                left=end-time.monotonic()
+                if left<=0 or self.closed or select.select([connection],[],[],0)[0]:
+                    return False
+                if not self.pending and next(iter(self.waiting))==ident:
+                    return True
+                self.lock.wait(min(0.1,left))
+            return False
+        finally:
+            if self.waiting.get(ident) is ticket:
+                del self.waiting[ident]
+                self.lock.notify_all()
 
     def request(self,ident,method,params,connection):
         # RPC identifiers belong to a single namespace on this listener. No
@@ -61,9 +110,10 @@ class AppChannel:
         with self.lock:
             if self.closed:
                 raise ValueError
-            if self.pending:
-                return dict(error=dict(code=-32001,message='Wait for the pending operation.'))
+            busy=dict(error=dict(code=-32001,message='Wait for the pending operation.'))
             packet=dict(method=method)
+            read=None
+            started=time.monotonic()
             request=None
             if method=='tools/call':
                 name=params['name']
@@ -72,22 +122,30 @@ class AppChannel:
                         name not in catalog_source.get(self.app,{}) or
                         not isinstance(meta,dict) or not isinstance(meta.get('callId'),str)):
                     raise ValueError
+                if name in self.reads:
+                    read=meta['callId']
                 request=dict(operation='op_'+secrets.token_hex(16),tool='mcp__'+self.app+'__'+name)
                 packet.update(params=dict(name=name,arguments=params.get('arguments',{})),
                     providerCall=meta['callId'],request=request,listing=self.listing,link=self.link)
             else:
+                if self.pending or self.waiting:
+                    return busy
                 self.listing=None
+                self.reads.clear()
                 catalog_source.pop(self.app,None)
             data=encode_mcp(packet)+b'\n'
             if len(data)>32768:
                 raise ValueError
+            if not self.admit(ident,read,connection):
+                return busy
             p=subprocess.Popen(['/run/kw/bin/'+self.app+'_mcp'],stdin=subprocess.PIPE,
                                stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
-            current=(ident,p)
+            current=(ident,p,read)
             self.pending=current
+        confirmed=False
         try:
             timeout=command_timeout(packet,self.app)
-            deadline=None if timeout is None else time.monotonic()+timeout
+            deadline=None if timeout is None else started+timeout
             while True:
                 try:
                     out,_=p.communicate(data,timeout=0.5)
@@ -111,8 +169,11 @@ class AppChannel:
                     if (len(source)!=len(tools) or not isinstance(reply.get('listing'),str)
                             or not 1<=len(tools)<=256):
                         raise ValueError
+                    self.reads={t['name'] for t in tools if repeatable_read(t)}
                     catalog_source[self.app]=source
                     self.listing=reply['listing']
+                confirmed=(isinstance(reply['result'],dict) and not reply['result'].get('isError')
+                           and reply.get('link',self.link)==self.link)
                 if 'link' in reply:
                     self.link=reply['link']
                 return dict(result=reply['result'])
@@ -122,7 +183,10 @@ class AppChannel:
                 p.wait()
             with self.lock:
                 if self.pending is current:
+                    if not confirmed:
+                        self.waiting.clear()
                     self.pending=None
+                    self.lock.notify_all()
 
 class AppHandler(BaseHTTPRequestHandler):
     def log_message(self,*args):

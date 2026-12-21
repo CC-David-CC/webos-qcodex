@@ -1,5 +1,11 @@
 # Browser QCodex 0.179.0 and the signed service
 
+## When two inspections arrive together
+
+QCodex can request more than one inspection in the same turn. Each terminal runs those requests in arrival order for the same app. A lookup can wait if the installed MCP tool describes a read within the app and the active command is also a read. The browser still checks each call and its original document. Up to three lookups may wait for up to 12 seconds within their normal time limit.
+
+A write that overlaps a command returns a busy response. If the document changes, the connection closes or the preceding result cannot be confirmed, check the linked document again before continuing. A queued lookup cannot move to the newly focused window. Each result has its own call ID.
+
 ## Signed browser check on 21 December 2026
 
 [ksu.codes](https://ksu.codes/) · browser QCodex 0.179.0 · viewer `daa756588e8b`
