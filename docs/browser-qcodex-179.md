@@ -1,5 +1,32 @@
 # Browser QCodex 0.179.0 and the signed service
 
+## Save a named copy in a fresh goal
+
+[ksu.codes](https://ksu.codes/) · viewer `d78b3f5937ca` · [client source](https://github.com/CC-David-CC/webos-qcodex/tree/a17d08e9e452b0e14d689216e13a00fb0c6158282cc0d936e3d83180ad3d24f8) · [WebOS pin](https://github.com/CC-David-CC/WebOS/blob/b12339ab1fb5fcc5c516cd336b260c5f9b25ed89/component-sources.json)
+
+Upload a simple SVG made of rectangles in **Files → Documents**. Start a fresh chat in browser QCodex. For example, if the file is called `Flag.svg` and the destination name is free, try this request.
+
+> `/goal In VectorCraft mirror /workspace/Documents/Flag.svg horizontally into a new copy named FlagCopy.svg in the same folder. Keep the source unchanged. Use the editor tools only and report the saved name and image dimensions. Leave the result open.`
+
+Check that the editor opens, QCodex reports the dimensions, the goal finishes and Files shows both files. For a PNG, use PhotoCraft with a different pair of PNG names. The two apps share the operation name `flip_copy`. Their full model names are `mcp__vectorcraft__flip_copy` and `mcp__photocraft__flip_copy`.
+
+On `ef3230fe1e92`, Qwen4 on R730 saved a valid copy through each editor. The SVG run also listed the two files and read 300 bytes from the copy through the terminal. A PNG attempt took too long to start the copy and wrote nothing. In the successful PNG run, QCodex followed the copy with three unavailable reads and two terminal commands despite an editor-only instruction. A fresh login reopened each pair without a model request. We compared the original bytes, all 6,144 PNG pixels and all 16,000 positions in the SVG fixture. This covers a horizontal mirror of these inputs. Complex SVG editing needs separate checks.
+
+On `d78b3f5937ca` each signed Qwen4 chat used only the editor’s `flip_copy` and `goals__update_goal`. PhotoCraft mirrored a 96 by 64 PNG. VectorCraft mirrored a 160 by 100 SVG made of four rectangles. A fresh browser reopened each pair without another model call. The source files stayed byte-identical and the independent checks matched all 6,144 pixels and 16,000 SVG sample positions.
+
+| Signed goal | Earlier requests | New requests | Earlier reply time | New reply time | Earlier CC | New CC |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| PhotoCraft | 10 | 4 | 312.53 seconds | 105.30 seconds | 14,655 | 4,929 |
+| VectorCraft | 5 | 4 | 135.24 seconds | 143.84 seconds | 6,448 | 9,409 |
+
+Each row compares one saved result per build on R730. Requests include title generation. PhotoCraft reused 12,439 prompt tokens on both first turns. VectorCraft’s earlier first turn reused 8,566 tokens. The later one started cold. The filenames and instructions also varied. These examples show which calls the model made and how much each run cost. They cannot predict a typical speedup.
+
+One free reopen per editor recorded a background HTTP 403 while signing out, after the files passed inspection. Two additional readbacks opened the SVG correctly but timed out waiting for a quiet browser. All sessions signed out with no model work pending. Keep file checks and sign-out checks separate.
+
+Earlier viewer `68b3a3382c01` could reject a correctly named copy at the start of a goal. The browser now recognizes “into a new copy named” and checks the current native goal, turn and file names together. Regression tests include mismatched turns, ambiguous names and changed goals. The editor builds and the tool menu stayed the same.
+
+Run `node --test tests/file-answers.test.mjs tests/photocraft-mcp.integration.mjs tests/photo-editor-mcp.integration.mjs` with the matching WebOS dependencies. The [menu checks](#quick-check-without-inference) test selection separately.
+
 ## Signed nine-editor menu on 21 December 2026
 
 [ksu.codes](https://ksu.codes/) · viewer `68b3a3382c01` · ARM64 QCodex 0.179.0 · [client source](https://github.com/CC-David-CC/webos-qcodex/tree/1e02122944d0be52568eac90230e95078f833d7c6c116ea99db30b36ea5e180b)
