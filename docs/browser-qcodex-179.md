@@ -1,5 +1,17 @@
 # Browser QCodex 0.179.0 and the signed service
 
+## Check a saved WordCraft document
+
+On 21 December 2026 [ksu.codes](https://ksu.codes/) viewer `91fb2f8d9600` updated the [WordCraft engine](https://github.com/CC-David-CC/wordcraft/tree/f55f762561cdc9efe24d5d7d2dcd27eff6d5cbf7) in [WebOS](https://github.com/CC-David-CC/WebOS/commit/c3b35415d26e7ba35bc918e69b18cafed5cfe88b). The [browser client](https://github.com/CC-David-CC/webos-qcodex/tree/a17d08e9e452b0e14d689216e13a00fb0c6158282cc0d936e3d83180ad3d24f8), ARM64 guest and signed service stayed the same. The nine-editor menu still offers 45 functions when only WordCraft is added, including all 20 WordCraft tools.
+
+Use a fresh filename. Try this in a browser chat.
+
+> /goal Create a WordCraft document with “Team Update” as a bold Heading 1 title. Add “12 orders shipped on Monday.” and “3 orders remain.” as separate plain paragraphs. Save as Documents/Team Update.docx. Never overwrite an existing file. Reopen the saved copy, select the title and then the last paragraph, and tell me the style and bold setting of each.
+
+The [WordCraft guide](https://github.com/CC-David-CC/wordcraft/blob/ae74dc249cd313dd1699bd5ada171423672e31ba/docs/browser-qcodex-179.md) shows how to check the current agent selection. Call `mcp__wordcraft__select_text` and then `mcp__wordcraft__execute` with `{"command":"format.state","params":{}}`. Repeat for the other selection. In a signed Qwen4 test on R730, the heading returned `Heading1` and bold. The last paragraph returned `Normal` and plain. Two fresh browsers reopened the same bytes. LibreOffice and python-docx independently confirmed the file.
+
+The test also asked the model to use only WordCraft tools. It made 17 WordCraft calls, opened the copy with `mcp__files__open_document` and ran two read-only shell checks. The saved file passed. The model missed the tools-only instruction. The goal took 1,029.67 seconds and 57,341 CC for 21 requests including the title.
+
 ## Save a named copy in a fresh goal
 
 [ksu.codes](https://ksu.codes/) · viewer `d78b3f5937ca` · [client source](https://github.com/CC-David-CC/webos-qcodex/tree/a17d08e9e452b0e14d689216e13a00fb0c6158282cc0d936e3d83180ad3d24f8) · [WebOS pin](https://github.com/CC-David-CC/WebOS/blob/b12339ab1fb5fcc5c516cd336b260c5f9b25ed89/component-sources.json)

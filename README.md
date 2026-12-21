@@ -70,7 +70,7 @@ Find WordCraft in WebOS. Open a new WordCraft window, write "A picnic by the lak
 4. Click **×** on the link bar or type `/exit` in qcodex to disconnect the editor. Shell commands can still use Files until you end the terminal session.
 5. Check the result in the editor. Save a new document there and verify it in Files. An open draft can be unsaved. GridCraft can AutoSave an existing workbook.
 
-Signed viewer `d78b3f5937ca` offers tools for WordCraft, GridCraft, DeckCraft, PdfCraft, SolidCraft, PhotoCraft, VectorCraft, CADCraft and OpenCADStudio. Each app has its own controls. VectorCraft offers one operation to mirror a simple SVG into a new copy. Other launchers may have no tools at all. If an action stops halfway through, check the document and Files before continuing.
+Signed viewer `91fb2f8d9600` offers tools for WordCraft, GridCraft, DeckCraft, PdfCraft, SolidCraft, PhotoCraft, VectorCraft, CADCraft and OpenCADStudio. Each app has its own controls. VectorCraft offers one operation to mirror a simple SVG into a new copy. Other launchers may have no tools at all. If an action stops halfway through, check the document and Files before continuing.
 
 For a new PNG or simple SVG copy, give the app name, source path and a different output name in the same request. The [fresh goal example](docs/browser-qcodex-179.md#save-a-named-copy-in-a-fresh-goal) shows how to verify both files.
 
@@ -130,6 +130,11 @@ WordCraft build, Desktop, signed service and guest are installed. A review
 branch alone does not change a live session. The tools run in the browser.
 Chat requests still use your account credits. Page renders, screenshots and
 text requested from the linked document can become part of your chat.
+
+After saving, ask QCodex to reopen the copy, select the title and the last
+paragraph in turn, and check each with `format.state`. The [signed formatting
+test](docs/browser-qcodex-179.md#check-a-saved-wordcraft-document) shows what
+the agent could verify.
 
 Try this with a disposable filename.
 
