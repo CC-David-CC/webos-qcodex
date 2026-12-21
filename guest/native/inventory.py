@@ -4,7 +4,7 @@ import json, re, hashlib, tomllib
 root=Path.cwd()
 out=root/'provenance';out.mkdir(exist_ok=True)
 files=out/'notices';files.mkdir(exist_ok=True)
-pin='3e0f7999a06db1dc2715f9eb9032b3a161c477c0'
+pin='a45bf2301525ef0082872c6338d8f2b9b9cf011c'
 base='https://github.com/CC-David-CC/codex'
 pkgs=json.loads(Path('metadata.json').read_text())['packages']
 lock=tomllib.loads(Path('lock-audit/codex-rs/Cargo.lock').read_text())['package']

@@ -1,3 +1,5 @@
+import {appTransport} from './app-transport.mjs';
+import {catalogProfile} from './catalog-profile.mjs';
 import {goalProfile} from './goal-profile.mjs';
 export const MODEL = 'qwen4-llm-49-gpu';
 export const profiles = new Map([
@@ -64,7 +66,7 @@ def frames(client, line):
 guest['frames'] = frames
 `;
 
-export async function installProfile(vm, id, signal) {
+export async function installProfile(vm, id, signal, apps=[], registrations=[]) {
   if (!profiles.has(id)) throw Error('Unknown model');
   const script = `#!/usr/bin/python3 -I
 import json, os, runpy, sys, tomllib, types
@@ -76,10 +78,11 @@ guest['MODEL'] = selected
 allowed = ${JSON.stringify([...profiles.keys()])}
 # Use the signed disk's exact envelope validator with a per-call model binding.
 # No process-wide switch, reserialization or second parse of image requests.
-validate = guest['envelope']
+${catalogProfile(apps,registrations)}validate = guest['envelope']
 def envelope(data, headers):
     body = guest['parse'](data)
     guest['require'](isinstance(body, dict) and body.get('model') in allowed)
+    select_catalog(body,len(data))
     def parse(raw):
         return body if raw is data else guest['parse'](raw)
     env = dict(guest, MODEL=body['model'], parse=parse)
@@ -101,7 +104,7 @@ def selected_history(*args, **kwargs):
         saved_profile = (args[1], profile)
     return value
 guest['history'] = selected_history
-${finishResponse}original = guest['native_command']
+${finishResponse}${appTransport}original = guest['native_command']
 def launch(launcher, port, home, args):
     interactive = not args or guest['resume_options'](args)
     try:
@@ -176,12 +179,15 @@ def launch(launcher, port, home, args):
     # warm.mjs consumes this terminal title before forwarding screen output.
     if not sys.argv[1:] and os.environ.get('WEBOS_QCODEX_WARM') == '1':
         argv.extend(['-c', 'tui.terminal_title=["activity","thread-title","project-name"]'])
+    attach_apps(argv,settings)
     return argv
 ${goalProfile}
 try:
     sys.exit(main(sys.argv[1:]))
 except KeyboardInterrupt:
     sys.exit(130)
+finally:
+    detach_apps()
 `;
   const result = await vm.exec('/bin/bash', ['-c',
     'umask 077; /bin/mkdir -p "$1" && printf "%s" "$2" > "$1/qcodex" && /bin/chmod 700 "$1/qcodex"',

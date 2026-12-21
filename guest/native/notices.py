@@ -13,7 +13,7 @@ import sys
 if not __debug__:
     raise SystemExit("Run without Python optimization.")
 
-PIN = "3e0f7999a06db1dc2715f9eb9032b3a161c477c0"
+PIN = "a45bf2301525ef0082872c6338d8f2b9b9cf011c"
 CODEX = f"https://github.com/CC-David-CC/codex/tree/{PIN}"
 RUST = Path("rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/share/doc/rust")
 NOTICES = Path("provenance/notices")

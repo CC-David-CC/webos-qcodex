@@ -48,6 +48,14 @@ The assistant can run programs, read terminal output and use files. It can also 
 
 On all three GPUs, the model normally decides when to finish. Your prompt, conversation history, tool results, reasoning and reply share a 400,000-token window. The client starts shortening older context around 320,000 tokens. Available credits can shorten a reply. While a request runs, the service may temporarily reserve most of your available CC. You pay for work completed, including work done before an interruption. Unused credit is released at settlement. A goal can make several requests. Automatic chat titles get at most 512 output tokens. Open **CC** to check the charges before retrying.
 
+## Find an app or compare its tools
+
+Try asking **Which WebOS apps can edit presentations? List the ones with tools and tell me what they can do.** The directory includes launchable apps that have no MCP tools. A listing alone does not open an app.
+
+For a normal chat, the model sees the directory and common actions first. Naming an editor or a supported file extension adds the editor’s tools. For example, **Compare all WordCraft and GridCraft tools** loads both groups. **Compare every app and tool** requests a complete menu. If the definitions exceed the request budget, the model gets a read-only reference or instructions for paging through the catalog.
+
+You can open a second QCodex terminal to work in another app. Both terminals use the same browser directory while each keeps its own Linux guest, conversation and linked editor. Closing one terminal ends its control of the editor. The other terminal can keep working. Both terminals still see the same account’s Files, so use distinct filenames when working in parallel.
+
 ## Work beside a document
 
 Try this at the interactive qcodex prompt.
@@ -267,7 +275,7 @@ The 128 MiB limit covers one encoded request, including the conversation, tools 
 
 ## Stay in control
 
-- Type `/goal` to check the goal. `/goal pause` stops new tool calls and model follow-ups for that goal. A request or tool already running may finish and use credits. A late reply cannot complete a goal you paused. The goal budget tracks uncached input and output used for the goal, including a request already in progress when you paused. Reporting the result after completion can use additional credits. Use `/goal resume`, `/goal edit` or `/goal clear` to manage it while qcodex is running.
+- Type `/goal` to check the goal. `/goal pause` stops new tool calls and model follow-ups for that goal. A request or tool already running may finish and use credits. A late reply cannot complete a goal you paused. The goal budget tracks uncached input and output used for the goal, including a request already in progress when you paused. The request that completes a goal counts toward its budget even when the terminal usage event follows the tool call. Reporting the result after completion can use additional credits. Use `/goal resume`, `/goal edit` or `/goal clear` to manage it while qcodex is running.
 - Press **Esc** while **Working** to interrupt the current turn. **End session** stops the Linux guest. Completed file writes and charges remain. Check Files before retrying any interrupted request.
 - For an ordinary question, type it at the qcodex prompt. Use `/quit` to return to Bash. Reopen the app for a fresh terminal after ending the session.
 - If a file has changed in another app, check the latest copy in Files. Reopen qcodex before trying to edit it again.

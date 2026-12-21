@@ -199,7 +199,8 @@ def _local_input(items):
 
 # Only reviewed local application tools may cross the signed relay.
 # Their schemas come from the app. This allowlist grants no browser access.
-_APP_TOOLS = {'mcp__wordcraft': WORDCRAFT, 'mcp__gridcraft': GRIDCRAFT,
+_APP_TOOLS = {'mcp__catalog': frozenset({'app_index', 'find_tools', 'describe_tool', 'load_apps'}),
+              'mcp__wordcraft': WORDCRAFT, 'mcp__gridcraft': GRIDCRAFT,
               'mcp__deckcraft': DECKCRAFT, 'mcp__pdfcraft': PDFCRAFT,
               'mcp__solidcraft': SOLIDCRAFT, 'mcp__photocraft': PHOTOCRAFT,
               'mcp__vectorcraft': frozenset({'flip_copy'}),

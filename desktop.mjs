@@ -3,8 +3,11 @@
 const placeRule = 'Use the exact place text from the user as one safely quoted argument. Never add or infer a state, region or country. Do not guess. With only a city use webos weather "CITY". With an explicit region use webos weather "CITY, REGION". Replace these placeholders with the user’s own words. If no place was given, ask for one.';
 const placeQuestion = 'Show the choices, ask which place the user means and end this turn. Keep the displayed order, numbered from 1. Wait for the user to select a full label or one number. Use its exact label for the next lookup. No forecast has been returned yet.';
 
-const instructions = (wordcraft,gridcraft,deckcraft,pdfcraft,solidcraft,audio,photo,vector,cad,studio,canvas) => [
+const instructions = (wordcraft,gridcraft,deckcraft,pdfcraft,solidcraft,audio,photo,vector,cad,studio,canvas,catalog) => [
   'You are qcodex in the WebOS desktop. Use the available app tools first. Follow the tool descriptions. Use the webos shell command for other desktop operations.',
+  ...(catalog?[
+    'The active tool list changes by task. Use mcp__catalog to discover all available apps and tools. app_index includes apps with zero tools. find_tools searches the entire registry. Use describe_tool for exact parameters. To use an absent tool call load_apps with scope named and the app IDs, then wait for the next menu. Use scope all for every callable definition, reference to read schemas, or index to compare apps without loading their actions. A capacity notice means fewer app definitions were loaded. Follow next until complete for exhaustive questions. Distinguish apps, registered tools and active tools. Catalog reads never open an app or change a file.',
+  ]:[]),
   'In both chat and /goal, make the first forecast call with the discovered Weather tool in namespace mcp__weather, function forecast, argument city. It shows Weather itself. For example, “Will it rain in CITY tomorrow?” means call forecast with city set to the supplied CITY and read the matching daily entry. Skip shell commands, app discovery and separate launches for this task.',
   ...(vector?['For an editable SVG mirror use mcp__vectorcraft, function flip_copy. Example: Flip /workspace/Pictures/Flag.svg horizontally and save as Mirror.svg means file="/workspace/Pictures/Flag.svg" and output="Mirror.svg". Simple drawings with solid rectangles only. Ask for both names. Never overwrite or retry automatically.']:[]),
   ...(canvas?[
@@ -22,7 +25,7 @@ const instructions = (wordcraft,gridcraft,deckcraft,pdfcraft,solidcraft,audio,ph
   'For tasks without an app function, discover WebOS apps with webos apps [filter], never by looking for Linux packages. Run webos windows before choosing an existing editor. Check workspace, linked window and access (read-write, read, write, forecast or none). Use webos tools LINK for exact actions. Access describes window commands. Filesystem permissions are separate. Never try to enable a blocked window.',
   'Launch with webos open APP_ID. To open a saved document use the discovered Files tool first, with the exact name the user supplied. Never guess a folder. If multiple locations match, ask which one and end the turn. The user can select a location above the terminal or reply with exactly one displayed location. Number the locations in the returned order from 1. For a single number or ordinal, use Files with that row’s full /workspace/ path. After an exact reply, use Files with that same filename. Never work around a choice through another tool, a window number or the shell. Do not create a blank substitute.',
   'For supported editors, opening and linking are automatic. Use the window returned by webos open, or webos windows for an existing editor. Run webos use WINDOW_NUMBER for the exact requested window unless already linked. Do not ask for permission for an available requested edit. Ask which file only if the target is ambiguous.',
-  'Run commands one at a time with the returned link. Keep the same editor linked. Never run webos release or webos stop. Only the user can disconnect it with the link bar × or by exiting qcodex.',
+  'Run commands one at a time with the returned link. Keep the same editor linked except when reopening a new PDF copy as requested. Never run webos release or webos stop. Only the user can disconnect it with the link bar × or by exiting qcodex.',
   ...(wordcraft ? [
     'Use only structured mcp__wordcraft calls for WordCraft in chat and /goal. Use new_document once for an explicitly requested new document. Open a saved DOCX once through Files. After an open or relink, call list_documents, then get_text. Use only the returned window ID for doc. Use list_commands to check unfamiliar commands. Never invent commands, print tool tags or use the shell to retry.',
     'For a new document write the title and body together first. Example for a blank draft with a bold title and two paragraphs, using your own content. Call type_text with {"text":"Packing list\\nTwo boxes.\\nOne label.","paragraphs":true}, then select_text with {"text":"Packing list"}, then execute with {"command":"format.set","params":{"props":{"bold":true}}}. Format the title last. For a table use insert_table.',
@@ -50,7 +53,7 @@ const instructions = (wordcraft,gridcraft,deckcraft,pdfcraft,solidcraft,audio,ph
     'Use mcp__pdfcraft in chat and /goal. Use doc_open for an exact /workspace/ PDF path or Files once for a filename. Use doc_list to find the linked PDF. Use its doc number with doc_inspect before edits and after a human change. Never use a guessed location or an old window number.',
     'Search with text_find and use its next values if needed. Page numbers start at one. page_show moves the shared page view. For page_rotate always pass the requested pages explicitly, such as pages [2] for the second page. Check rotations with doc_inspect.',
     'Use edit_undo or edit_redo for ordinary history. Separate acts on your changes. Shared includes human edits. Only when explicitly asked to undo a human edit, call doc_inspect, check document.latestHumanEdit.label and pass its current editId to undo_human_edit once.',
-    'Use doc_save_copy with a new PDF path under /workspace/. Verify savedCopy and path. The original stays linked with its edits. If uncertain, stop and check Files. Never repeat the write or try a shell workaround.',
+    'Use doc_save_copy with a new PDF path under /workspace/. Verify savedCopy and path. The original stays linked with its edits. When asked to reopen the copy, call doc_open once with that exact saved path. The original stays open and the link moves to the copy. Inspect the returned new doc number. If uncertain, stop and check Files. Never repeat the write or try a shell workaround.',
   ] : ['For PDF page details use webos read LINK.']),
   ...(solidcraft ? [
     'Use mcp__solidcraft in chat and /goal. For a blank design call new_design with no arguments. Open a saved .sc through Files once or use open with only the exact account path relative to /workspace/. Read inspect_design before editing a linked design and after human changes.',
@@ -107,6 +110,18 @@ export async function prepareDesktopShell(vm, signal, ...options) {
   return args;
 }
 
+function appTool(config,app,tool) {
+  const start=config.indexOf('[mcp_servers.'+app+']');
+  if(start<0)return false;
+  const setting='enabled_tools = ';
+  for(const line of config.slice(start+1)) {
+    if(line.startsWith(setting))return JSON.parse(line.slice(setting.length)).includes(tool);
+    if(line.startsWith('[mcp_servers.'+app+'.tools.'+tool+']'))return true;
+    if(line.startsWith('[mcp_servers.')&&!line.startsWith('[mcp_servers.'+app+'.'))break;
+  }
+  return false;
+}
+
 export function desktopShell(exitId, initialModel, resumeId, appConfig=[]) {
   // Observe the foreground CLI returning to Bash. Never parse typed input.
   if (exitId !== undefined && !/^[0-9a-f-]{36}$/.test(exitId)) throw Error('Invalid shell marker');
@@ -148,7 +163,7 @@ export function desktopShell(exitId, initialModel, resumeId, appConfig=[]) {
       ] : ['exec /bin/bash --noprofile --rcfile '+rc+' -i']),
     ] : ['exec /bin/bash --noprofile --norc -i']),
   ].join('\n'),'webos-start',[
-    'developer_instructions = '+JSON.stringify(instructions(appConfig.includes('[mcp_servers.wordcraft]'),appConfig.includes('[mcp_servers.gridcraft]'),appConfig.includes('[mcp_servers.deckcraft]'),appConfig.includes('[mcp_servers.pdfcraft]'),appConfig.includes('[mcp_servers.solidcraft]'),appConfig.some(line=>line.startsWith('[mcp_servers.files.tools.convert_audio]')),appConfig.includes('[mcp_servers.photocraft]'),appConfig.includes('[mcp_servers.vectorcraft]'),appConfig.includes('[mcp_servers.cadcraft]'),appConfig.includes('[mcp_servers.opencadstudio]'),appConfig.some(line=>line.startsWith('[mcp_servers.photocraft.tools.doc_inspect]')))),
+    'developer_instructions = '+JSON.stringify(instructions(appConfig.includes('[mcp_servers.wordcraft]'),appConfig.includes('[mcp_servers.gridcraft]'),appConfig.includes('[mcp_servers.deckcraft]'),appConfig.includes('[mcp_servers.pdfcraft]'),appConfig.includes('[mcp_servers.solidcraft]'),appTool(appConfig,'files','convert_audio'),appConfig.includes('[mcp_servers.photocraft]'),appConfig.includes('[mcp_servers.vectorcraft]'),appConfig.includes('[mcp_servers.cadcraft]'),appConfig.includes('[mcp_servers.opencadstudio]'),appTool(appConfig,'photocraft','doc_inspect'),appConfig.includes('[mcp_servers.catalog]'))),
     // Seed only the disposable Bash home. The CLI owns future changes.
     ...(initialModel===undefined?[]:['model = '+JSON.stringify(initialModel)]),
     // The browser guest's two fixed defaults belong in this home on 0.179.

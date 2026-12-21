@@ -437,3 +437,19 @@ test('a cancelled late writer cannot retire a newly listed workbook',async t=>{
   assert.equal(h.writes.length,1);
   assert.equal(h.writes[0].link,h.state.linked.link);
 });
+
+test('a one-cell read accepts equivalent A1 endpoints and retains the original writer',async t=>{
+  const h=await fixture(t),f=await writer(h);
+  await h.call('new_workbook');
+  const linked=h.state.linked;
+  const read=args=>h.call('read_range',args);
+  assert.equal((await read({range:'B3:B3',window:Number(linked.window),formatted:true})).isError,false);
+  assert.equal((await read({range:'B3'})).isError,false);
+  assert.equal((await read({range:'B3:C3',formulas:true})).isError,false);
+  assert.equal(h.state.linked,linked);
+  assert.deepEqual(f.actions.map(call=>call.arguments),[
+    {range:'B3',formatted:true},{range:'B3'},{range:'B3:C3',formulas:true},
+  ]);
+  assert.ok((await read({range:'B3:B3',window:Number(linked.window)+1})).isError);
+  assert.equal(f.actions.length,3);
+});

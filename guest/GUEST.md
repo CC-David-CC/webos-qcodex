@@ -30,7 +30,7 @@ Use the same fork revision for the launcher, CLI and Bubblewrap helper. The 0.17
 
 Record the fork commit in `../runtime-lock.json` under `cli`. The disk byte count and SHA-256 must match in both locks. Record the two notice digests and byte counts in the runtime lock. Keep the guest recipe, locks and app pin together in review. A change to the browser package or signed broker also needs its own tests.
 
-Use the [native conversation checks](https://github.com/CC-David-CC/codex/tree/3e0f7999a06db1dc2715f9eb9032b3a161c477c0/qcodex/tests/conversation) with a local service. Then test the finished Linux image in Chromium. Start a goal with two identical file names in different folders, then another with two places named Portland. Each should ask once and wait. Check for zero extra model calls while waiting, including after a restart. Reply with a full path or a full place name and verify the selected target. A restored conversation can explain the pending question. It cannot reopen a file, restore a choice or restart a goal on its own.
+Use the [native conversation checks](https://github.com/CC-David-CC/codex/tree/a45bf2301525ef0082872c6338d8f2b9b9cf011c/qcodex/tests/conversation) with a local service. Then test the finished Linux image in Chromium. Start a goal with two identical file names in different folders, then another with two places named Portland. Each should ask once and wait. Check for zero extra model calls while waiting, including after a restart. Reply with a full path or a full place name and verify the selected target. A restored conversation can explain the pending question. It cannot reopen a file, restore a choice or restart a goal on its own.
 
 ## Assemble the WebOS viewer
 

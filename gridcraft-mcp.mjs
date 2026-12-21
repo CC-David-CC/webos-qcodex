@@ -120,6 +120,13 @@ function server(api,answers,registry) {
     async gridcraft(link,name,args,signal,request){
       const before=current();
       if(!same(issued,before)||link!==before.link)throw Error('Workbook changed');
+      // Excel also spells a one-cell read B3:B3. After the full call
+      // and window match, use the linked writer's canonical B3 spelling.
+      // Preserve multi-cell rectangles, sheet checks and all write arguments.
+      if(name==='read_range'&&typeof args.range==='string'){
+        const cell=/^([A-Z]{1,3}[1-9][0-9]{0,6}):\1$/.exec(args.range);
+        if(cell&&cell[0]===args.range)args={...args,range:cell[1]};
+      }
       const answer=await api.gridcraft(link,name,args,signal,request);
       signal.throwIfAborted();
       const after=current();

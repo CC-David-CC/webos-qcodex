@@ -96,7 +96,7 @@ function checkedResult(answer,name,args,target){
 }
 
 function server(api,answers,tools){
-  let issued;
+  let issued,saved;
   function current(){
     const g=api.state().linked;
     return g?.app==='pdfcraft'&&g.sharedView===true&&!g.separateCursor&&typeof g.link==='string'&&g.link&&
@@ -105,7 +105,7 @@ function server(api,answers,tools){
       {app:g.app,link:g.link,window:g.window,path:g.path}:null;
   }
   function stale(){
-    issued=undefined;
+    saved=issued=undefined;
     return {link:null,result:refused('Check the linked PDF with doc_list and doc_inspect. Check Files for any copy. Never repeat an unconfirmed write.')};
   }
   async function send(link,name,args,signal,request){
@@ -115,6 +115,30 @@ function server(api,answers,tools){
     signal.throwIfAborted();
     if(issued!==target||!same(target,current()))throw Error('PDF changed');
     return checkedResult(answer,name,args,target);
+  }
+
+  // A second doc_open is a separate authenticated operation. The host
+  // alone can reopen a copy for which it still holds the Files version.
+  async function reopen(args,link,signal,request){
+    const before=current();
+    if(!saved||!same(saved.source,before)||!same(issued,before)||before.link!==link||
+       saved.path!==args.path||!validPath(args.path))
+      return {result:refused('Keep the linked editor connected. Only its new saved PDF copy can be reopened by exact path.')};
+    saved=undefined;
+    try {
+      const response=await api.pdfcraft(link,'doc_open',args,signal,request);
+      signal.throwIfAborted();
+      const next=current();
+      if(!next||next.link===link||next.window===before.window||'/workspace/'+next.path!==args.path||
+         !same(issued,before))return stale();
+      const summary=checkedResult(response,'doc_open',args,next);
+      if(summary.applied===false||summary.isError||!next.local)return stale();
+      issued=next;
+      return {link:next.link,result:result({doc:Number(next.window),path:args.path})};
+    }catch{
+      signal.throwIfAborted();
+      return stale();
+    }
   }
 
   // Files already opened and linked this exact revision. Do not run a
@@ -145,7 +169,8 @@ function server(api,answers,tools){
       if(!request||!Object.isFrozen(request)||request.tool!==qualified('pdfcraft',name))
         return {result:refused('Use the registered PdfCraft tool.')};
       if(name==='doc_open'){
-        if(api.state().linked)return {result:refused('Keep the linked editor connected. Use doc_list to check the linked PDF.')};
+        if(api.state().linked)return reopen(args,link,signal,request);
+        saved=undefined;
         if(link!=null)return stale();
         if(!validPath(args.path))return {result:refused('Choose an exact PDF path under /workspace/.')};
         return openSavedDocument(api,answers,args.path,signal,w=>opened(w,args,signal,request));
@@ -168,9 +193,15 @@ function server(api,answers,tools){
       if(name==='undo_human_edit'&&(!editId||args.editId!==editId))
         return {result:refused('Only when explicitly asked to undo a human edit, inspect the latest change with doc_inspect first.')};
       try{
+        if(name==='doc_save_copy')saved=undefined;
         const reply=await dispatch(name,args,target.link,signal,request);
         signal.throwIfAborted();
         if(reply.link!==target.link||!same(target,current()))return stale();
+        if(name==='doc_save_copy'&&!reply.result.isError){
+          const copy=JSON.parse(reply.result.content[0].text);
+          if(copy.savedCopy===true&&copy.path===args.path&&copy.doc===Number(target.window))
+            saved={source:target,path:args.path};
+        }
         if(name==='doc_inspect'&&!reply.result.isError){
           const data=JSON.parse(reply.result.content[0].text);
           const doc=(args.doc===undefined?data.documents[0]:data).document;

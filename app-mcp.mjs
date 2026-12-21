@@ -1,6 +1,8 @@
 import {appCalls} from './mcp-calls.mjs';
+import {commandTimeout} from './app-transport.mjs';
 
-// One local stdio server and one guest command per registered browser app.
+// Standalone stdio callers and the shared browser transport both dispatch
+// through the same per-app guest commands.
 // The host selects providers before the VM starts. A tool call cannot switch apps.
 const stdio = String.raw`
 import json, secrets, subprocess, sys, threading
@@ -14,23 +16,7 @@ listing = None
 def reply(id, **body):
     print(json.dumps(dict(jsonrpc="2.0", id=id, **body), separators=(",",":")), flush=True)
 
-def command_timeout(packet):
-    # Startup belongs to the original editor window. Desktop observes mount,
-    # failure and close. MCP cancellation and stdin EOF still kill this child.
-    params = packet.get("params", {})
-    name = params.get("name")
-    args = params.get("arguments")
-    if isinstance(args, dict):
-        if app == "wordcraft" and name in ("new_document", "open_document"):
-            return None
-        if app == "desktop" and name == "launch_app" and args.get("app") == "wordcraft":
-            return None
-        file = args.get("file")
-        if app == "files" and name == "open_document" and isinstance(file, str) and file.lower().endswith(".docx"):
-            return None
-    return 125
-
-def finish(id, proc, packet, request, timeout):
+${commandTimeout}def finish(id, proc, packet, request, timeout):
     global pending, link, listing
     try:
         out, _ = proc.communicate(packet, timeout=timeout)
@@ -96,7 +82,7 @@ for raw in sys.stdin.buffer:
                 proc = subprocess.Popen(["/run/kw/bin/"+app+"_mcp"],stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
                 pending = (id, proc)
-                threading.Thread(target=finish,args=(id,proc,data,request,command_timeout(packet)),daemon=True).start()
+                threading.Thread(target=finish,args=(id,proc,data,request,command_timeout(packet,app)),daemon=True).start()
             else:
                 reply(id, error=dict(code=-32601,message="Unknown method"))
     except (ValueError, KeyError, TypeError, OSError):
@@ -113,13 +99,22 @@ export const result=value=>({content:[{type:'text',text:JSON.stringify(value)}],
 
 // Only app assets supply these values. Never generate config from guest input.
 // The signed-in desktop owns access. The CLI should not prompt a second time.
-function mcpConfig(app,tools) {
+function mcpConfig(app,tools,transport) {
   if (!tools.length||tools.length>256||
       !tools.every(t=>t.inputSchema?.type==='object'&&typeof t.description==='string')) throw Error('Invalid app tools');
   const prefix='mcp_servers.'+app;
   // The native client requires a finite per-server timeout. Give editor
   // startup a full day while retaining short per-command limits above.
   const mayLaunchWordCraft=['wordcraft','desktop','files'].includes(app);
+  if (transport==='loopback') {
+    // A closed URL is replaced at launch in this VM only. The CLI restricts
+    // automatic approval to the predeclared names in this server's allowlist.
+    return ['['+prefix+']','url = "http://127.0.0.1:1/webos"',
+      'bearer_token_env_var = "QCODEX_LOCAL_TOKEN"',
+      'startup_timeout_sec = 120','tool_timeout_sec = '+(mayLaunchWordCraft?86400:130),
+      'enabled_tools = '+JSON.stringify(tools.map(t=>t.name)),
+      'default_tools_approval_mode = "approve"'];
+  }
   return ['['+prefix+']','command = "/usr/bin/python3"',
     'args = '+JSON.stringify(['-I','-c',stdio,app]),
     'startup_timeout_sec = 30','tool_timeout_sec = '+(mayLaunchWordCraft?86400:130),
@@ -271,14 +266,19 @@ function mcpCommand(app,server,calls,alive,lifetime,answers) {
 
 // Registrations come only from trusted application imports. Nothing from a
 // model, guest or saved session can add a server or a command here.
-export function appMcp(registrations,alive,lifetime,answers) {
-  const commands={},config=[];
+export function appConfig(registrations,transport='stdio') {
+  return registrations.flatMap(({app,tools})=>mcpConfig(app,tools,transport));
+}
+
+export function bindApps(registrations,alive,lifetime,answers) {
+  const commands={};
   lifetime.throwIfAborted();
   const calls=appCalls(registrations,lifetime);
-  for (const {app,tools,server} of registrations) {
-    const command=app+'_mcp';
-    config.push(...mcpConfig(app,tools));
-    commands[command]=mcpCommand(app,server,calls,alive,lifetime,answers);
-  }
-  return {commands,config,calls};
+  for (const {app,server} of registrations)
+    commands[app+'_mcp']=mcpCommand(app,server,calls,alive,lifetime,answers);
+  return {commands,calls};
+}
+
+export function appMcp(registrations,alive,lifetime,answers) {
+  return {...bindApps(registrations,alive,lifetime,answers),config:appConfig(registrations)};
 }

@@ -312,7 +312,7 @@ async function writer(h){
       if(copies.has(path))throw Error('Copy exists');
       copies.set(path,value.copy);
       if(model.lost)throw Error('never sent');
-      return 137;
+      return {bytes:137,sha256:'a'.repeat(64),acceptedRevision:'01234567-89ab-4cde-8000-111111111111.1'};
     }
   });
   const active=await open(h.signal,()=>!!h.state.linked,()=>{});

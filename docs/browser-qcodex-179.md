@@ -1,22 +1,64 @@
 # Browser QCodex 0.179.0 and the signed service
 
-**20 December 2026** · [Browser source de18716d](https://github.com/CC-David-CC/webos-qcodex/tree/de18716d6ec49d66dcc00c91184d7ac40e89d58c1914970efd3f06015f979597) · [WebOS pins](https://github.com/CC-David-CC/WebOS/blob/12f69a08059add02c2d55c896c86af15d8858b2f/component-sources.json) · [Native ARM64 source 3e0f7999](https://github.com/CC-David-CC/codex/tree/3e0f7999a06db1dc2715f9eb9032b3a161c477c0)
+## One catalog for the signed-in desktop
 
-## Five editors in one chat
+This branch uses [native ARM64 revision a45bf230](https://github.com/CC-David-CC/codex/commit/a45bf2301525ef0082872c6338d8f2b9b9cf011c). The guest waits for final usage before completing a goal. A scripted pause and restart with a delayed terminal response recorded 40 tokens before resume and 80 after completion. The regression uses a 2.5 second delay and zero-cost synthetic turns.
 
-The five-editor WebOS profile offers 236 app functions across eight namespaces. WordCraft has 20, GridCraft 23, DeckCraft 27, PdfCraft 150 and SolidCraft 8. Desktop, Files and Weather supply eight more. The 13 native terminal functions are counted separately. Older signed profiles below describe earlier releases.
+The five-editor profile registers **240 app functions across nine namespaces**. The model also sees 13 native terminal functions. A terminal connects to one editor at a time. Asking about several editors does not attach them.
+
+| Request in the five-editor profile | App functions offered | Total including terminal functions |
+| --- | ---: | ---: |
+| Ordinary chat | 12 | 25 |
+| WordCraft | 32 | 45 |
+| GridCraft | 35 | 48 |
+| DeckCraft | 39 | 52 |
+| PdfCraft | 162 | 175 |
+| SolidCraft | 20 | 33 |
+| WordCraft and GridCraft | 55 | 68 |
+| All five editors | 240 | 253 |
+
+The common twelve are five Desktop tools, two Files tools, one Weather tool and four catalog tools. The complete registry can differ by deployment. The isolated browser profile listed 161 launchable apps and two services. Some apps can be opened but have no callable functions.
+
+| Function | What it returns |
+| --- | --- |
+| `mcp__catalog__app_index` | Launchable apps and services, including entries with no tools |
+| `mcp__catalog__find_tools` | Matching fully qualified function names and optional short summaries |
+| `mcp__catalog__describe_tool` | The provider’s exact definition, including its input schema |
+| `mcp__catalog__load_apps` | A confirmed preference for subsequent requests in this task |
+
+Use `scope` of `named` with an `apps` list of IDs, `all` for every callable group that can fit together, `reference` for read-only definitions or `index` for a compact listing. Follow each returned `next` offset until `complete`. For a fragmented definition, concatenate the returned text in offset order and parse it as JSON. Search and description work even when an editor is absent from the current model request.
+
+[The connector](../app-connector.mjs) shares a directory and config only for identical app and schema sets on the same desktop session. Each guest uses [one private loopback listener](../app-transport.mjs) for all its MCP namespaces. Its host command routes, call receipts, selections, editor links and cancellation state are bound to that terminal. Different terminals can use the same call ID without sharing a result. Files belong to the account. Workspace separation does not create a separate filesystem.
+
+[The profile](../catalog-profile.mjs) selects whole groups before the guest signs the request. The browser registers the providers locally at startup. The changing menu reduces what travels to the model. A signed request can contain up to 1,024 functions including native tools. The directory indexes up to 32,768 app functions plus the four directory functions, with up to 256 per provider. The server also checks each provider and tool against its own approved registry. Adding a provider requires registering it there and including its trusted app adapter in the browser.
+
+The profile budgets the menu using an estimate of three bytes per token against the 320,000-token compaction point. Model formatting, language, history, images and the actual tokenizer affect capacity. A broad request that exceeds either budget falls back to a read-only reference with complete schemas, descriptions or names, in that order of preference. If the names do not fit, the response directs the model to page through the directory. The server still applies the model’s context and credit checks.
+
+### Reproducing the smaller checks
+
+Run `node --test tests/app-connector.test.mjs tests/catalog-mcp.test.mjs tests/app-mcp.test.mjs` and `python3 -m unittest discover -s tests -p test_app_transport.py` from this checkout. The tests use synthetic inputs and no paid model. The connector test pairs four terminals with four app targets in two workspaces. It closes one during a command and checks that a neighbor continues. See [the profile tests](../tests/test_catalog_profile.py) for prompt selection and [the signed relay tests](../tests/test_catalog_relay.py) for the server’s catalog names.
+
+A separate Chromium check used the ARM64 client with 100 synthetic providers of 20 functions each. It verified all 2,000 definitions in the read-only reference, including numeric constraints, and a return to the compact menu. This measures directory coverage. It does not qualify 100 integrated editors or permit 2,000 simultaneous callable definitions.
+
+Two isolated Chromium runs mounted two native ARM64 terminals on one signed-in test desktop. The first used one workspace. The second used two. The scripted provider deliberately reused the same call IDs on both terminals. WordCraft opened a draft, entered a phrase and read it back. GridCraft entered different text in B3. After the WordCraft terminal closed, GridCraft read the exact value using the one-cell range spelling. Each run had two stored chat threads, six editor calls, two final answers and two automatic titles. Ten requests matched ten zero-cost receipts. These checks exercised real app windows and a disposable PostgreSQL database with scripted replies.
+
+### Large streamed responses
 
 A provider can repeat every tool definition in the opening, in-progress and final response events. With these five editors, a synthetic replay of the signed menu produced a final event of about 200 KB. The previous 64 KiB event limit rejected the stream before any editor could confirm a call. This revision processes large response envelopes within the 32 MiB stream limit and keeps a separate limit on each call. The provider ID, namespace, arguments, final completion and one-use checks still have to match. The client never adds a function from echoed metadata.
 
 Run `node --test tests/app-mcp.test.mjs tests/bridge.test.mjs`. The checks include fragmented UTF-8, a large repeated menu, missing confirmations, changed arguments, replay and the cumulative byte limit. A live save still requires checking the stored file.
 
-## 21 December 2026 browser changes in review
+## 21 December 2026 editor changes
 
 - WordCraft accepts `Documents/Example.docx` as shown in Files and `/workspace/Documents/Example.docx` as shown in the guest. The browser expands the first spelling only after matching the exact provider call. Both go through the normal account, path, window and revision checks. The old draft remains available when an existing name stops a save. Choose a fresh name and ask again.
 - The browser saves the fixed search and summary settings in the disposable guest home. A fresh ARM64 session showed **No warnings** on F2. A modified or older profile retains the explicit launch options when those settings differ. A saved model selection can still require its own temporary command-line settings. The native launcher and disk are unchanged.
 - The PdfCraft test writer reads the revision just like the production writer. The change affects tests only.
 
 The 0.179.0 browser tests used a scripted provider. In two fresh browser processes, a late completion preserved a confirmed pause, blank Enter and `/goal` stayed idle and `/goal resume` continued once. A desktop viewport and a 390-pixel touch viewport each exercised all 20 WordCraft tools with the packaged editor, temporary storage and independent DOCX checks. A delayed startup of 132 seconds kept keyboard focus in another field. The 302 JavaScript tests and 97 WordCraft checks passed. The 110 Python tests passed on both PostgreSQL 16 and 18. A physical phone and a signed retest of these changes are still pending.
+
+- A verified PdfCraft save-copy result can open that same copy when the source, link and stored file revision are still current. The original document stays open. Changed versions require a fresh selection.
+- GridCraft accepts both `B3` and `B3:B3` for a one-cell read after the request and workbook match. The pinned sheet writer receives `B3`.
+- DeckCraft recognizes a save that AutoSave has already completed for the same draft and file revision. It checks the stored revision before confirming success.
 
 ## Start a session
 
@@ -41,6 +83,8 @@ Type the note in WordCraft. If a selection goes stale, ask for a fresh read and 
 - `/goal` shows status. `/goal resume` continues a paused goal. `/goal edit` changes the objective and `/goal clear` removes it. A saved file or place question needs a fresh answer. Use the exact path or label if the list is gone.
 
 ## Earlier profile on 20 December 2026
+
+**20 December 2026** · [Browser source de18716d](https://github.com/CC-David-CC/webos-qcodex/tree/de18716d6ec49d66dcc00c91184d7ac40e89d58c1914970efd3f06015f979597) · [WebOS pins](https://github.com/CC-David-CC/WebOS/blob/12f69a08059add02c2d55c896c86af15d8858b2f/component-sources.json) · [Native ARM64 source 3e0f7999](https://github.com/CC-David-CC/codex/tree/3e0f7999a06db1dc2715f9eb9032b3a161c477c0)
 
 Signed viewer `e0108600` offered **28 app functions** plus 13 CLI tools. The [relay catalog](../server/__init__.py) contains **274 app functions across 12 namespaces**, including those 28. The additional editor providers were under isolated review. Discovery and successful execution are separate checks.
 

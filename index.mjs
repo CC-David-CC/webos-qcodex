@@ -5,7 +5,7 @@ import {vectorMcp} from './photocraft-mcp.mjs';
 import {linkedPhotoMcp} from './photo-editor-mcp.mjs';
 import {fileAnswers,filesMcp} from './files-mcp.mjs';
 import {descriptor as forecast} from '../pohoda/lib/client/forecast-command.ts';
-import {appMcp} from './app-mcp.mjs';
+import {appConnector} from './app-connector.mjs';
 import {desktopMcp} from './desktop-mcp.mjs';
 import {weatherMcp} from './weather-mcp.mjs';
 import {wordcraftMcp} from './wordcraft-mcp.mjs';
@@ -467,7 +467,10 @@ export function mount(host) {
       const device = projectFs(home,{valid,signal,notifyError:() => {
         if (valid()) host.ui.feedback('Could not save a file. Check for changes in Files.');
       }});
-      const guest=appMcp([...weatherMcp(desktop,forecast),...filesMcp(desktop,documentTool,answers,{audioTool,audioFailure}),...photocraft,...vectorMcp(desktop),...desktopMcp(desktop),...wordcraft,...gridcraft,...deckcraft,...pdfcraft,...solidcraft,...cadcraftMcp(desktop,answers),...opencadstudioMcp(desktop,answers)],()=>valid()&&!closing,turns.signal,answers);
+      const providers=[...weatherMcp(desktop,forecast),...filesMcp(desktop,documentTool,answers,{audioTool,audioFailure}),...photocraft,...vectorMcp(desktop),...desktopMcp(desktop),...wordcraft,...gridcraft,...deckcraft,...pdfcraft,...solidcraft,...cadcraftMcp(desktop,answers),...opencadstudioMcp(desktop,answers)];
+      const guest=appConnector(account).connect({
+        desktop,providers,alive:()=>valid()&&!closing,signal:turns.signal,answers,
+      });
       const command = webosCommand({selected,route,appCalls:guest.calls,files:ctx.files,run,valid:()=>(!initial||submitted())&&valid()&&!closing,lifetime:turns.signal,model:desktop?.model,
         choice:answers.begin,
         progress:message=>{ if (valid() && !closing) state('ready',message); },mark,bill:receipt});
@@ -513,7 +516,7 @@ export function mount(host) {
           ...(desktop?{webos:desktopCommand(desktop,valid,turns.signal,exitId,()=>{guest.calls.reset();answers.reset();reminder.clear();desktop.leaveModel?.();})}:{})},
       });
       if (!valid() || closing) { vm.stop(); return; }
-      await installProfile(vm,selected,signal);
+      await installProfile(vm,selected,signal,guest.apps,providers);
       async function open(args){
         const config=options();
         if (initial) config.cwd=await resumeDirectory(initial,device);

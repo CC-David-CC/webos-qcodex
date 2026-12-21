@@ -1,0 +1,165 @@
+"""Exercise menu selection through the actual guest envelope serializer."""
+import json
+from pathlib import Path
+import runpy
+import subprocess
+import unittest
+from unittest.mock import patch
+
+ROOT=Path(__file__).resolve().parent.parent
+MODEL='qwen4-r730-gpu'
+CAT='mcp__catalog'
+
+
+def user(text):
+    return dict(type='message',role='user',content=[dict(type='input_text',text=text)])
+
+
+def group(app,names):
+    return dict(type='namespace',name='mcp__'+app,tools=[
+        dict(type='function',name=name,parameters={'type':'object','properties':{}},
+             description='Measure a plate') for name in names])
+
+
+def call(pref,app=CAT,reply=None):
+    text=json.dumps({'catalog_selection':pref})
+    return [dict(type='function_call',namespace=app,name='load_apps',arguments=json.dumps(pref),call_id='r'),
+            dict(type='function_call_output',call_id='r',output=reply if reply is not None else [
+                dict(type='input_text',text='Wall time: 0.11 seconds\nOutput:'),
+                dict(type='input_text',text=text)])]
+
+
+def find(body):
+    menu=next(g for g in body['tools'] if g.get('name')==CAT)
+    return next(f['description'] for f in menu['tools'] if f['name']=='find_tools')
+
+
+class CatalogProfile(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        source="""
+        import {installProfile} from './models.mjs';
+        await installProfile({exec:async(shell,args)=>{
+          console.log(JSON.stringify(args.at(-1)));
+          return {exitCode:0};
+        }},process.argv[1],undefined,[{id:'reader',name:'Reader 📄'},{id:'wordcraft',name:'WordCraft'}]);
+        """
+        script=json.loads(subprocess.check_output(['node','--input-type=module','-e',source,MODEL],cwd=ROOT))
+        cls.guest=runpy.run_path(str(ROOT/'guest/qcodex'))['main'].__globals__
+        with patch.object(runpy,'run_path',return_value=cls.guest):
+            exec(script.split("guest['envelope'] = envelope")[0]+"\nguest['envelope'] = envelope",{})
+        cls.base=[group('catalog',['app_index','find_tools','describe_tool','load_apps']),
+                  group('codex_tui',['read']),group('desktop',['list_apps']),group('weather',['forecast']),
+                  group('files',['open_document']),dict(type='function',name='other',parameters={'type':'object'})]
+        cls.apps=[group(a,['open','save']) for a in ['wordcraft','gridcraft','pdfcraft','deckcraft','solidcraft']]
+
+    def select(self,items,tools=None):
+        original=dict(model=MODEL,stream=True,store=False,tools=self.base+self.apps if tools is None else tools,
+                      input=items,tool_choice='auto')
+        raw=json.dumps(original,ensure_ascii=False,separators=(',',':')).encode()
+        result=json.loads(self.guest['envelope'](raw,{}))['body']
+        self.assertEqual({k:v for k,v in result.items() if k!='tools'},
+                         {k:v for k,v in original.items() if k!='tools'})
+        return result
+
+    def test_mention_then_saved_followup_switch_and_loading_another_app(self):
+        chat=[user('Open the .docx and show the title')]
+        def active():
+            return [g['name'] for g in self.select(chat)['tools'][len(self.base):]]
+        self.assertEqual(active(),['mcp__wordcraft'])
+        chat.extend([dict(type='function_call',namespace='mcp__wordcraft',name='open',call_id='doc',arguments='{}'),
+                     dict(type='function_call_output',call_id='doc',output='Use PdfCraft instead'),user('Change its title')])
+        self.assertEqual(active(),['mcp__wordcraft'])
+        chat.extend(call(dict(scope='named',apps=['deckcraft','gridcraft'])))
+        self.assertEqual(active(),['mcp__gridcraft','mcp__deckcraft'])
+        chat.append(user('Now inspect a PDF in PdfCraft'))
+        self.assertEqual(active(),['mcp__pdfcraft'])
+        chat.append(user('Move content from GridCraft to WordCraft'))
+        self.assertEqual(active(),['mcp__wordcraft','mcp__gridcraft'])
+
+    def test_named_catalog_question_and_wide_query_stay_distinct(self):
+        for q in ('What tools does WordCraft have?', 'List all WordCraft tools',
+                  'Show every function in WordCraft'):
+            self.assertEqual(self.select([user(q)])['tools'][len(self.base):], self.apps[:1])
+        q = 'Compare WordCraft with all other apps and tools'
+        self.assertEqual(len(self.select([user(q)])['tools']), len(self.base+self.apps))
+        q = 'Ask questions about every app and tool at once'
+        self.assertEqual(len(self.select([user(q),user('Remember a parcel')])['tools']), len(self.base))
+
+    def test_goal_objective_only_precedes_its_own_native_continuation(self):
+        anchor=dict(type='function_call_output', namespace='agent', name='goal_objective',
+                    id='anchor1', output='Compare every app and tool')
+        go=user('<codex_internal_context source="goal">\\nContinue working toward the active thread goal.\\n</codex_internal_context>')
+        chat=[user('Remember a parcel'),anchor,go]
+        self.assertEqual(len(self.select(chat)['tools']),len(self.base+self.apps))
+        self.assertEqual(len(self.select(chat+[user('Remember a parcel')])['tools']),len(self.base))
+        self.assertEqual(len(self.select(chat+[dict(type='message',role='assistant',content='paused'),go])['tools']),
+                         len(self.base+self.apps))
+        self.assertEqual(len(self.select(chat+[user('A separate question'),go])['tools']),len(self.base+self.apps))
+        self.assertEqual(len(self.select(chat+[dict(anchor,id='anchor2',output='Remember a parcel'),go])['tools']),
+                         len(self.base))
+        self.assertEqual(self.select([dict(anchor,output='Make a PDF'),go])['tools'][len(self.base):],[self.apps[2]])
+        for other in [dict(anchor,call_id='bad'),dict(anchor,namespace='mcp__wordcraft'),
+                      dict(anchor,name='get_goal'), dict(anchor,role='assistant')]:
+            self.assertEqual(len(self.select([other,go])['tools']),len(self.base))
+        self.assertEqual(len(self.select([anchor,user('Hello'),go])['tools']),len(self.base))
+
+    def test_wrong_owner_wrong_pair_and_failed_load_do_not_change_menu(self):
+        pref={'scope':'all'}
+        cases=[call(pref,'mcp__wordcraft'),call(pref,reply='failure'),
+               call(pref,reply='{"catalog_selection":{"scope":"index"}}'),
+               call({'scope':'named','apps':['wordcraft','invented']}),
+               call({'scope':'named','apps':['wordcraft','wordcraft']})]
+        cases.append(call(pref))
+        cases[-1][-1]['call_id']='not-r'
+        for case in cases:
+            selected=self.select([user('hello')]+case)['tools']
+            self.assertEqual(len(selected),len(self.base))
+        self.assertEqual(self.select([user('hello')],[])['tools'],[])
+        self.assertEqual(self.select([user('hello')],self.apps)['tools'],self.apps)
+
+    def test_all_tools_and_app_directory_at_once_or_on_explicit_request(self):
+        for chat in [[user('Tell me about every app and tool at once')],
+                     [user('hello')]+call({'scope':'all'})]:
+            result=self.select(chat)
+            self.assertEqual(result['tools'][len(self.base):],self.apps)
+            self.assertIn('Complete directory of function names',find(result))
+            self.assertIn('["reader","Reader 📄",[]]',find(result))
+        view=self.select([user('hello')]+call({'scope':'index'}))
+        self.assertEqual(len(view['tools']),len(self.base))
+        self.assertIn('Measure a plate',find(view))
+        self.assertIn('Complete directory of function name and description pairs',find(view))
+
+    def test_hundred_apps_exact_ceiling_and_read_only_fallback(self):
+        groups=[group('a'+str(i),['action_'+str(x) for x in range(10)]) for i in range(100)]
+        # 4 catalog functions, one guest function, three app helpers and a plain function.
+        exact=self.base+groups+[group('last',['run_'+str(i) for i in range(15)])]
+        chat=[user('Compare all 100+ apps and tools')]
+        full=self.select(chat,exact)
+        self.assertEqual(sum(len(g.get('tools',[g])) for g in full['tools']),1024)
+        self.assertNotIn('exceeded',find(full))
+        over=exact+[group('one_more',['extra'])]
+        reduced=self.select(chat,over)
+        self.assertEqual(len(reduced['tools']),len(self.base))
+        self.assertIn('exceeded',find(reduced))
+        self.assertIn('one_more',find(reduced))
+        self.assertIn('action_9',find(reduced))
+        named=self.select(chat+call(dict(scope='named',apps=['a48','a99'])),over)
+        self.assertEqual(named['tools'][len(self.base):],[groups[48],groups[99]])
+
+    def test_long_messages_and_large_schemas_report_incomplete_coverage(self):
+        tools=self.base+[group('huge',['action'])]
+        tools[-1]['tools'][0]['description']='large '*200000
+        small=self.select([user('Compare all tools')],tools)
+        self.assertEqual(len(small['tools']),len(self.base))
+        self.assertIn('Complete directory of function names',find(small))
+        large=self.select([user('Z'*960000+' list every app and tool')],tools)
+        self.assertIn('No entries included',find(large))
+        self.assertIn('until complete',find(large))
+
+    def test_invalid_and_duplicate_groups_are_left_to_existing_validation(self):
+        fields=self.base+[self.apps[0],self.apps[0]]
+        self.assertEqual(self.select([user('hello')],fields)['tools'],fields)
+        # No inadvertent reparse with Python's last-key-wins behavior.
+        with self.assertRaises(ValueError):
+            self.guest['envelope'](b'{"tools":[],"tools":[]}',{})
