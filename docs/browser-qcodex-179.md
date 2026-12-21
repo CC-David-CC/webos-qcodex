@@ -2,6 +2,14 @@
 
 **20 December 2026** · [Browser source de18716d](https://github.com/CC-David-CC/webos-qcodex/tree/de18716d6ec49d66dcc00c91184d7ac40e89d58c1914970efd3f06015f979597) · [WebOS pins](https://github.com/CC-David-CC/WebOS/blob/12f69a08059add02c2d55c896c86af15d8858b2f/component-sources.json) · [Native ARM64 source 3e0f7999](https://github.com/CC-David-CC/codex/tree/3e0f7999a06db1dc2715f9eb9032b3a161c477c0)
 
+## 21 December 2026 browser changes in review
+
+- WordCraft accepts `Documents/Example.docx` as shown in Files and `/workspace/Documents/Example.docx` as shown in the guest. The browser expands the first spelling only after matching the exact provider call. Both go through the normal account, path, window and revision checks. The old draft remains available when an existing name stops a save. Choose a fresh name and ask again.
+- The browser saves the fixed search and summary settings in the disposable guest home. A fresh ARM64 session showed **No warnings** on F2. A modified or older profile retains the explicit launch options when those settings differ. A saved model selection can still require its own temporary command-line settings. The native launcher and disk are unchanged.
+- The PdfCraft test writer reads the revision just like the production writer. The change affects tests only.
+
+The 0.179.0 browser tests used a scripted provider. In two fresh browser processes, a late completion preserved a confirmed pause, blank Enter and `/goal` stayed idle and `/goal resume` continued once. A desktop viewport and a 390-pixel touch viewport each exercised all 20 WordCraft tools with the packaged editor, temporary storage and independent DOCX checks. A delayed startup of 132 seconds kept keyboard focus in another field. The 302 JavaScript tests and 97 WordCraft checks passed. The 110 Python tests passed on both PostgreSQL 16 and 18. A physical phone and a signed retest of these changes are still pending.
+
 ## Start a session
 
 Sign in to WebOS. Choose **Apps → Programming → qcodex**, select the starting model and choose **Open terminal**. Bash opens while Python and QCodex load. Try `pwd` or `ls`. Run `qcodex` when ready. An early launch returns to Bash. Use `/model` and check the footer before sending a request. The [model menu](../models.mjs) starts on Qwen4 49 by default. The R730 and NemoChonk options accept text only.
@@ -54,7 +62,7 @@ Additional review namespaces are `mcp__gridcraft` (23), `mcp__deckcraft` (27), `
 | Live `e0108600` on SwiftShader | Minimize, restore, tab and workspace switches, Esc, Ctrl+C, disconnect and reconnect passed without generation. |
 | Isolated ARM64 | Seven scripted WordCraft goals paired 125 commands with results, including an occupied name and a separate saved copy. |
 
-The [PdfCraft integration test](../tests/pdfcraft-mcp.integration.mjs) has a known fixture failure with [PdfCraft 59374100](https://github.com/CC-David-CC/pdfcraft/blob/59374100c14f22543ca8e5d08d63dacad339df72/webos/index.mjs). In the changed-revision and human Undo case, the test writer omits `readRevision`. The browser writer supplies it. A temporary fixture correction passed in isolation and is absent from this review.
+The [PdfCraft integration test](../tests/pdfcraft-mcp.integration.mjs) had a fixture failure in the preceding review with [PdfCraft 59374100](https://github.com/CC-David-CC/pdfcraft/blob/59374100c14f22543ca8e5d08d63dacad339df72/webos/index.mjs). In the changed-revision and human Undo case, the test writer omitted `readRevision`. The browser writer supplies it. This review adds the callback to the fixture and retests the changed revision and human Undo.
 
 The live filename check kept the draft open, asked for another name and saved the copy on the next turn. Its 15 signed requests cost 14,496 CC. A second joint edit on RTX 3070 graphics passed separate Undo and Redo, direct DOCX inspection and a fresh SwiftShader reopen. Ten requests cost 9,717 CC. A separate Esc during a read-only response recorded one cancellation, no editor calls, and an unchanged file. The work already performed and the title cost 1,956 CC.
 

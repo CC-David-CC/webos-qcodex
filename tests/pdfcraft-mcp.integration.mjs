@@ -269,6 +269,7 @@ async function writer(h){
   const image={base64:pixel,width:1,height:1};
   const open=pdfWriter({
     read:async()=>structuredClone(state),context:()=>state,
+    readRevision:async doc=>{assert.equal(String(doc),state.owner.documentId);return state.revision;},
     authorize:async(candidate,target)=>target.documentId==='42'&&target.operation==='pdfcraft-mcp'&&
       target.resourceId===state.owner.resourceId&&grants.delete(candidate),
     async dispatch(call){

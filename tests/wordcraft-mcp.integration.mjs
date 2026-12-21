@@ -423,3 +423,47 @@ test('only a verified read refresh of the same linked WordCraft document can upd
     assert.doesNotMatch(JSON.stringify(answer),/never sent/);
   }
 });
+
+test('WordCraft uses the Documents label shown in Files without changing the provider request',async t=>{
+  const h=await fixture(t);
+  const target='Documents/Team notes/Équipe 1.docx',absolute='/workspace/'+target;
+  assert.deepEqual(await h.call('open_document',{path:target}),result({id:8,active:true,path:absolute}));
+  assert.deepEqual(h.opens,[absolute]);
+  const names=['Documents/Team Update.docx','Documents/Team Copy.docx'],seen=[];
+  h.api.wordcraft=async(link,name,args,signal,request)=>{
+    assert.equal(name,'save_document');
+    assert.equal(args.doc,8);
+    assert.equal(args.path,'/workspace/'+names[seen.length]);
+    assert.equal(request.tool,'mcp__wordcraft__save_document');
+    assert.ok(Object.isFrozen(request));
+    seen.push(request.operation);
+    if(seen.length===1)return refused('That file already exists. Choose a different name.');
+    h.state.linked=null;
+    return {...result({saved:true,path:args.path}),status:'saved',savedPath:args.path.slice(11)};
+  };
+  const pending=await h.select('save_document',{path:names[0],doc:8});
+  assert.equal(await h.invoke({...pending,params:{...pending.params,
+    arguments:{path:'/workspace/'+names[0],doc:8}}}),null);
+  assert.deepEqual(seen,[]);
+  const first=await h.call('save_document',{path:names[0],doc:8});
+  assert.equal(first.isError,true);
+  assert.match(first.content[0].text,/already exists/);
+  assert.equal(h.state.linked.path,target);
+  const second=await h.call('save_document',{path:names[1],doc:8});
+  assert.deepEqual(second,result({saved:true,path:'/workspace/'+names[1]}));
+  assert.equal(new Set(seen).size,2);
+  assert.equal(h.state.linked,null);
+});
+
+test('the Files label retains all DOCX path checks and only applies to the Documents folder',async t=>{
+  const h=await fixture(t);
+  const invalid=['Team.docx','documents/Team.docx','Unknown/Team.docx','/Documents/Team.docx',
+    'Documents/','Documents//Team.docx','Documents/../Team.docx','Documents/.draft.docx',
+    'Documents/ Team.docx','Documents/Team.docx ','Documents/Team.xlsx','Documents/Team\\X.docx',
+    'Documents/x\u0000.docx','Documents/\u202eteam.docx','Documents/'+('a'.repeat(2040))+'.docx'];
+  for(const f of invalid)assert.equal((await h.call('open_document',{path:f})).isError,true);
+  assert.equal(h.opens.length,0);
+  await h.call('new_document');
+  for(const f of invalid)assert.equal((await h.call('save_document',{path:f})).isError,true);
+  assert.equal(h.writes.length,0);
+});

@@ -60,6 +60,12 @@ function wordcraftServer(api,answers,tools) {
     // Never expose this adapter through an uncorrelated shell shortcut.
     if(!request||!Object.isFrozen(request)||request.tool!==qualified('wordcraft',name))
       return {result:refused('Use the registered WordCraft tool.')};
+    // At this point the browser has matched the exact provider arguments.
+    // Files displays Documents/… while the guest mounts it under /workspace.
+    // Expand only that literal prefix, then run the usual path and link checks.
+    if((name==='open_document'||name==='save_document')&&
+        typeof args.path==='string'&&args.path.startsWith('Documents/'))
+      args={...args,path:'/workspace/'+args.path};
     if(name==='agent_folders')
       return {result:result({read_folder:'/workspace',write_folder:'/workspace'})};
     const g=current();

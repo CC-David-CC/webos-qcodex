@@ -151,6 +151,9 @@ export function desktopShell(exitId, initialModel, resumeId, appConfig=[]) {
     'developer_instructions = '+JSON.stringify(instructions(appConfig.includes('[mcp_servers.wordcraft]'),appConfig.includes('[mcp_servers.gridcraft]'),appConfig.includes('[mcp_servers.deckcraft]'),appConfig.includes('[mcp_servers.pdfcraft]'),appConfig.includes('[mcp_servers.solidcraft]'),appConfig.some(line=>line.startsWith('[mcp_servers.files.tools.convert_audio]')),appConfig.includes('[mcp_servers.photocraft]'),appConfig.includes('[mcp_servers.vectorcraft]'),appConfig.includes('[mcp_servers.cadcraft]'),appConfig.includes('[mcp_servers.opencadstudio]'),appConfig.some(line=>line.startsWith('[mcp_servers.photocraft.tools.doc_inspect]')))),
     // Seed only the disposable Bash home. The CLI owns future changes.
     ...(initialModel===undefined?[]:['model = '+JSON.stringify(initialModel)]),
+    // The browser guest's two fixed defaults belong in this home on 0.179.
+    'web_search = "disabled"',
+    'model_reasoning_summary = "none"',
     // xterm explicitly marks pasted text. Treat fast individual keys as
     // typing so the CLI does not wait for a possible unmarked paste.
     ...appConfig,

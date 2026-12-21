@@ -53,6 +53,8 @@ class ModelProfile(unittest.TestCase):
                 self.assertEqual(entry['max_output_tokens'],400000)
             self.assertFalse(any('max_output_tokens=' in flag for flag in flags))
             prefix = [binary, '-c', 'model_provider=webos', '-c', 'model_catalog_json=' + str(catalog)]
+            prefix.extend(['-c', 'web_search="disabled"', '-c', 'show_raw_agent_reasoning=true',
+                           '-c', 'hide_agent_reasoning=false', '-c', 'model_reasoning_summary="none"'])
             pair = ['-c', 'model=' + json.dumps(chosen), '-m', chosen]
             return prefix + (pair if not changed_launcher else []) + flags
 
@@ -159,6 +161,36 @@ class ModelProfile(unittest.TestCase):
         self.assertEqual(state, [])
         reply.close()
         self.assertEqual(state, ['closed'])
+
+    def test_browser_defaults_migrate_without_changing_launch_policy(self):
+        for model, (_, seed) in self.initial.items():
+            settings = tomllib.loads(seed)
+            self.assertEqual(settings['web_search'], 'disabled')
+            self.assertEqual(settings['model_reasoning_summary'], 'none')
+            for args, saved in [((), ...), (('resume', THREAD), ...),
+                                (('resume', THREAD), dict(model=R730, effort='xhigh'))]:
+                with self.subTest(model=model, args=args, saved=saved):
+                    argv, _ = self.launch(model, args=args, selected=saved)
+                    self.assertNotIn('web_search="disabled"', argv)
+                    self.assertNotIn('model_reasoning_summary="none"', argv)
+                    for arg in ('hide_agent_reasoning=false', 'show_raw_agent_reasoning=true'):
+                        self.assertEqual(argv[argv.index(arg)-1], '-c')
+                    self.assertIn('model_provider=webos', argv)
+                    self.assertIn('--no-daemon', argv)
+
+    def test_preserve_explicit_launcher_policy_for_older_or_modified_settings_and_exec(self):
+        base = f'model = "{QWEN}"\n'
+        for settings in (base, base+'web_search = "live"\nmodel_reasoning_summary = "none"',
+                         base+'web_search = "disabled"\nmodel_reasoning_summary = "auto"'):
+            with self.subTest(settings=settings):
+                argv, _ = self.launch(QWEN, settings)
+                self.assertIn('web_search="disabled"', argv)
+                self.assertIn('model_reasoning_summary="none"', argv)
+        prompt = 'web_search="disabled"'
+        argv, _ = self.launch(QWEN, args=('exec',prompt))
+        self.assertEqual(argv[-2:], ['--',prompt])
+        self.assertEqual(argv.count(prompt), 2)
+        self.assertIn('model_reasoning_summary="none"', argv)
 
     def test_starting_model_is_local_and_picker_writes_win(self):
         for model, (_, seed) in self.initial.items():

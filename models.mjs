@@ -164,6 +164,14 @@ def launch(launcher, port, home, args):
                 argv[start+len(expected)-1] = 'model_reasoning_effort=' + json.dumps(effort)
         else:
             del argv[start:start+len(expected)]
+        # Retire the two deprecated -c options only when the guest home
+        # already has both values. Keep explicit policy in an older or
+        # edited home. Never filter literal prompt text or exec arguments.
+        defaults = ['-c', 'web_search="disabled"', '-c', 'show_raw_agent_reasoning=true',
+                    '-c', 'hide_agent_reasoning=false', '-c', 'model_reasoning_summary="none"']
+        if (settings.get('web_search') == 'disabled' and settings.get('model_reasoning_summary') == 'none'
+                and start >= len(defaults) and argv[start-len(defaults):start] == defaults):
+            argv[start-len(defaults):start] = defaults[2:-2]
     # A fresh, unnamed session emits its thread ID only after configuration.
     # warm.mjs consumes this terminal title before forwarding screen output.
     if not sys.argv[1:] and os.environ.get('WEBOS_QCODEX_WARM') == '1':
