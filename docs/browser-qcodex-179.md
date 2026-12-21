@@ -1,5 +1,21 @@
 # Browser QCodex 0.179.0 and the signed service
 
+## Signed browser check on 21 December 2026
+
+[ksu.codes](https://ksu.codes/) · browser QCodex 0.179.0 · viewer `daa756588e8b`
+
+The signed client asked `mcp__catalog__app_index` for two pages on the same account. All 184 entries matched the signed launcher list and tool registry. There were 182 launchable apps and two services. Seven apps supplied tools. The other launchers offered no editing commands in this profile.
+
+A second check searched all 240 registered functions, inspected the GridCraft `read_range` schema, compared two editors and loaded the full menu. QCodex identified the save or save-copy command for each of the five editors. The requests exposed 25, 48, 68 and 253 functions as the tasks changed. Each total includes 13 terminal functions.
+
+### What reusing a menu saves
+
+The R730 test worker read 74,631 prompt tokens in 368.7 seconds on its first full-menu call. Its next request reused 74,973 of 75,041 tokens, including earlier conversation text. Prompt processing took 2.8 seconds. The entire second request took 75.7 seconds, including generation and a 34.9-second checkpoint save.
+
+A fresh chat on the same worker and account reused 67,736 of 70,845 tokens with identical tool definitions. One later PdfCraft call spent 32.6 of its 35.8 seconds saving state. Keep the menu focused for normal work. A full comparison remains useful when you need to choose between apps. These measurements describe individual Qwen4 requests and depend on worker placement and prior context.
+
+The two-page check settled at 9,301 CC across four requests. The separate five-turn comparison settled at 79,521 CC across ten requests. Both totals include the chat title. We checked tool declarations and sample calls, with no claim that all 240 functions have run end to end.
+
 ## One catalog for the signed-in desktop
 
 This branch uses [native ARM64 revision a45bf230](https://github.com/CC-David-CC/codex/commit/a45bf2301525ef0082872c6338d8f2b9b9cf011c). The guest waits for final usage before completing a goal. A scripted pause and restart with a delayed terminal response recorded 40 tokens before resume and 80 after completion. The regression uses a 2.5 second delay and zero-cost synthetic turns.
