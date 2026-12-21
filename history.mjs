@@ -155,12 +155,16 @@ function savedQuestion(thread) {
   function context(p, meta, next) {
     const kinds = meta.content_item_kinds, info = meta.content_item_metadata;
     if (!Array.isArray(kinds) || !Array.isArray(info) || !Array.isArray(p.content) ||
-        kinds.length !== info.length || kinds.length !== p.content.length || kinds.length > 2 ||
+        kinds.length !== info.length || kinds.length !== p.content.length || kinds.length > 3 ||
         !p.content.every(part => part?.type === 'input_text' && typeof part.text === 'string')) return false;
     if (next === 'objective' && p.role === 'developer') {
-      return kinds.length === 2 && kinds[0] === 'host_skills.instructions' &&
-        kinds[1] === 'permissions.instructions' && info[0]?.provenance?.type === 'skills' &&
-        info[1]?.provenance?.type === 'harness';
+      // Native QCodex may include the host developer entry on the first turn.
+      const offset = kinds.length === 3 ? 1 : 0;
+      if (offset && (kinds[0] !== 'generic.developer_instructions' ||
+          info[0]?.provenance?.type !== 'developer_instructions')) return false;
+      return kinds.length === offset + 2 && kinds[offset] === 'host_skills.instructions' &&
+        kinds[offset+1] === 'permissions.instructions' && info[offset]?.provenance?.type === 'skills' &&
+        info[offset+1]?.provenance?.type === 'harness';
     }
     return p.role === 'user' && kinds.length === 1 && info[0]?.provenance?.type === 'harness' &&
       ((next === 'objective' && kinds[0] === 'environments.environment_context') ||
@@ -813,7 +817,9 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
   // Reuse the normal structural checks for a goal turn. A continuation,
   // clear, pause, or a message quoting a slash command is insufficient.
   function startsGoal(rows,thread,turn,text,id,objective) {
-    let at=0;
+    // validate() permits session_meta only at byte zero. A fresh thread
+    // can write its header after Enter, before the first startup records.
+    let at=rows[0]?.type==='session_meta'&&rows[0].payload.id===thread?1:0;
     while(rows[at]?.type==='event_msg'&&rows[at].payload.type==='thread_settings_applied')at++;
     const user=rows[at++], p=user?.payload, meta=p?.internal_chat_message_metadata_passthrough;
     const update=rows[at], start=rows[at+1];
@@ -827,13 +833,26 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
        update?.type!=='event_msg'||update.payload.type!=='thread_goal_updated'||
        start?.type!=='event_msg'||start.payload.type!=='task_started')return false;
     const goal=savedQuestion(thread);
-    let context=false,matched=false,internal=false;
+    let context=false,matched=false,internal=false,reasoned=false;
     for(let i=at;i<rows.length;++i){
       const row=rows[i], item=row.payload;
       if(i>at+1&&row.type==='event_msg'&&['thread_goal_updated','task_started'].includes(item.type))return false;
       if(row.type==='turn_context'){
         if(context||item.turn_id!==turn||item.root_turn_id!=null&&item.root_turn_id!==turn)return false;
         context=true;
+      }
+      // A reasoning item may precede the first call. Match only the two
+      // native envelopes and their IDs. Never interpret their contents.
+      if(internal&&row.type==='event_msg'&&item.type==='item_completed'&&item.item?.type==='Reasoning'){
+        const reply=rows[i+1], detail=reply?.payload, key=item.item.id;
+        if(reasoned||!goal.starting(turn)||item.thread_id!==thread||item.turn_id!==turn||
+           item.error!=null||item.item.error!=null||typeof key!=='string'||!key||
+           reply?.type!=='response_item'||detail?.type!=='reasoning'||detail.id!==key||
+           detail.internal_chat_message_metadata_passthrough?.turn_id!==turn||
+           detail.error!=null||detail.status!=null&&detail.status!=='completed')return false;
+        reasoned=true;
+        ++i;
+        continue;
       }
       if(row.type==='response_item'){
         if(item.type==='function_call_output'){

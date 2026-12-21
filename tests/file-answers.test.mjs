@@ -19,7 +19,7 @@ const complete=(text,turn_id,thread_id)=>['event_msg',{type:'item_completed',tur
 const descriptor={id:'open_document',description:'Test',parameters:{type:'object',required:['file'],
   properties:{file:{type:'string',minLength:1,maxLength:2059}},additionalProperties:false}};
 
-async function fixture(t,documents) {
+async function fixture(t,documents,newChat=false) {
   const thread=randomUUID(), turn=randomUUID(),life=new AbortController(),{signal}=life;
   const log=[];
   t.after(()=>life.abort());
@@ -36,7 +36,7 @@ async function fixture(t,documents) {
     size+=await file.write(size,new TextEncoder().encode(data));
   }
   const prior=randomUUID();
-  await append(['session_meta',{id:thread}],start(prior),context(prior),message(exact,prior),complete(exact,prior,thread),finish());
+  if(!newChat)await append(['session_meta',{id:thread}],start(prior),context(prior),message(exact,prior),complete(exact,prior,thread),finish());
   const api={
     catalog:()=>[{id:'files'}],
     state:()=>({documents}),
@@ -482,5 +482,63 @@ for(const app of ['weather','files']){
         'not completed','thread','blur','renewed','aborted','expired','stale offer','bad option','bad schema',
         'old thread','extra message','invalid ticket',...(app==='weather'?['other window','bad window']:['wrong digit'])])
       await numberedReply(t,app,mode);
+  });
+}
+
+// The first /goal in a new native client carries one more developer item
+// than a goal in an existing thread. A model can also emit a reasoning pair.
+for (const mode of ['first goal','no reasoning','wrong scope','wrong turn','wrong provenance',
+  'missing pair','wrong pair','late call','changed objective','ordinary text','retained turn','repeated pair']) {
+  test('first artwork request with native startup records, '+mode,async t=>{
+    const {thread,turn,append,history,life}=await fixture(t,undefined,true);
+    const file='/workspace/Documents/Flag.svg', output='FlagCopy.svg';
+    const text='In VectorCraft mirror '+file+' horizontally into a new copy named '+output+' in the same folder. Keep the source unchanged.';
+    const a=fileAnswers({beginFileInput:()=>({verify(cancel,id,next){
+      cancel.throwIfAborted();
+      assert.deepEqual([id,next],[thread,turn]);
+    }})},history,life.signal);
+    a.submitted();
+    const root={turn_id:turn,root_turn_id:turn};
+    const meta={internal_chat_message_metadata_passthrough:{turn_id:turn}};
+    const harness=(kind,value)=>({...user(value),id:randomUUID(),internal_chat_message_metadata_passthrough:{
+      turn_id:turn,content_item_kinds:[kind],content_item_metadata:[{provenance:{type:'harness'}}]}});
+    const last=harness('goal.internal_context','Current goal');
+    const objective={id:randomUUID(),output:text};
+    const dev=['response_item',{type:'message',role:'developer',id:randomUUID(),
+      content:['Client','Skills','Profile'].map(text=>({type:'input_text',text})),
+      internal_chat_message_metadata_passthrough:{turn_id:turn,
+        content_item_kinds:['generic.developer_instructions','host_skills.instructions','permissions.instructions'],
+        content_item_metadata:[mode==='wrong provenance'?'user':'developer_instructions','skills','harness'].map(type=>({provenance:{type}}))}}];
+    const id=randomUUID();
+    const reasoning=[
+      ['event_msg',{type:'item_completed',thread_id:mode==='wrong scope'?randomUUID():thread,
+        turn_id:turn,item:{type:'Reasoning',id,raw_content:[],summary_text:[]}}],
+      ['response_item',{type:'reasoning',id:mode==='wrong pair'?randomUUID():id,summary:[],
+        internal_chat_message_metadata_passthrough:{turn_id:mode==='wrong turn'?randomUUID():turn}}]
+    ];
+    const call=['response_item',{type:'function_call',namespace:'mcp__vectorcraft',name:'flip_copy',call_id:randomUUID(),...meta}];
+    const rows=[
+      ['session_meta',{id:thread}],['event_msg',{type:'thread_settings_applied'}],
+      ['response_item',harness('user.goal',text)],
+      ['event_msg',{type:'thread_goal_updated',threadId:thread,goal:{threadId:thread,status:'active',objective:text}}],
+      ['event_msg',{type:'task_started',...root,turn_attribution:{...root,turn_trigger:'goal'}}],
+      dev,['response_item',harness('environments.environment_context','Workspace')],['world_state',{}],
+      context(turn),['event_msg',{type:'thread_settings_applied'}],
+      ['response_item',{type:'function_call_output',namespace:'agent',name:'goal_objective',...objective,...meta}],
+      ['world_state',{}],['response_item',last],
+      ...(mode==='no reasoning'?[]:mode==='missing pair'?[reasoning[0]]:reasoning),
+      ...(mode==='repeated pair'?reasoning:[]),
+      ...(mode==='ordinary text'?[message(text,turn)]:[]),
+      call,['token_usage_record',{turn_id:turn}]
+    ];
+    if(mode==='late call')rows.push(call);
+    await append(...rows);
+    if(mode==='changed objective')objective.output=text.replace('FlagCopy','OtherCopy');
+    if(mode==='retained turn')a.submitted();
+    const pick=a.begin(last,thread,turn,objective);
+    const valid=mode==='first goal'||mode==='no reasoning';
+    if(valid)assert.deepEqual(pick.vector,{file,output});
+    assert.deepEqual(pick.limit.check(life.signal),valid?{ordinary:true}:undefined);
+    assert.equal(pick.limit.check(life.signal),undefined);
   });
 }
