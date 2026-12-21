@@ -1,12 +1,54 @@
 # Browser QCodex 0.179.0 and the signed service
 
+## Signed nine-editor menu on 21 December 2026
+
+[ksu.codes](https://ksu.codes/) · viewer `68b3a3382c01` · ARM64 QCodex 0.179.0 · [client source](https://github.com/CC-David-CC/webos-qcodex/tree/1e02122944d0be52568eac90230e95078f833d7c6c116ea99db30b36ea5e180b)
+
+Name the editor you want. An ordinary chat starts with 25 functions. Ask for **every app and tool** to compare the entire directory. The two-page signed check used `mcp__catalog__app_index` with the small menu. It matched all 184 entries, in pages of 105 and 79, and answered correctly. Four requests including the title cost 9,862 CC.
+
+Of 182 launchers, 11 offered tools. Nine editors provided 266 functions. Files and Weather supplied three more. The two services, Desktop and Catalog, supplied nine. That makes 278 registered functions in 13 groups. The QCodex terminal contributes another 13.
+
+| Request example | App and service functions | Including the terminal |
+| --- | ---: | ---: |
+| Ordinary chat | 12 | 25 |
+| Use WordCraft | 32 | 45 |
+| Use GridCraft | 35 | 48 |
+| Use DeckCraft | 39 | 52 |
+| Use PdfCraft | 162 | 175 |
+| Use SolidCraft | 20 | 33 |
+| Use PhotoCraft | 39 | 52 |
+| Use VectorCraft | 13 | 26 |
+| Name one drawing editor without a file extension | 17 | 30 |
+| Ask about a DXF | 22 | 35 |
+| Use WordCraft and GridCraft | 55 | 68 |
+| Compare every app and tool | 278 | 291 |
+
+These are menu sizes for specific prompts. A follow-up can keep an earlier selection. Including `.dxf` can load both drawing providers. Choose a provider by its complete name, for example `mcp__opencadstudio__inspect_drawing`. The same short name in CADCraft targets a different editor. A menu lists available operations. Each operation still checks the document and access at execution time.
+
+### Reusing the 291-function menu
+
+Two questions in the same browser chat compared the counts, the two `flip_copy` functions and eight editor save commands. A new browser process asked for the two `inspect_drawing` functions in a fresh chat. The answers were correct. During the first question the model also called `mcp__catalog__find_tools` once despite a request to use only the supplied menu. It read the directory without opening or changing any files. The strict no-call check therefore failed. The ordered tool declarations had the same digest in all four model requests.
+
+| Full menu on R730 | Prompt tokens | Reused | New | Prompt time | Generation | Checkpoint save | Worker total | Browser turn |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First question, initial request | 77,041 | 0 | 77,041 | 383.64 s | 16.00 s | 33.64 s | 433.3 s | Included below |
+| First question, directory result | 79,806 | 77,386 | 2,420 | 13.92 s | 17.71 s | 35.35 s | 67.1 s | 526.3 s |
+| Second question in the same chat | 80,259 | 80,182 | 77 | 1.61 s | 8.87 s | 34.64 s | 45.2 s | 56.6 s |
+| New chat in a fresh browser | 77,021 | 73,321 | 3,700 | 20.80 s | 5.91 s | 32.54 s | 59.3 s | 81.4 s |
+
+Both full-menu questions in one chat cost 51,732 CC across 4 requests. The separate chat cost 2,595 CC across 2 requests. These totals include generated titles. The timing rows omit titles. The first browser turn spans the first two requests and its title. Browser turns include the user-visible wait. The worker saves state at the end of the request. Cache hits depend on the token prefix, worker and account. They can include earlier conversation text as well as definitions.
+
+### Quick check without inference
+
+From the repository root run `python3 -IB -m unittest discover -s tests -p test_catalog_profile.py` with Node on the path. The test uses the guest’s own request serializer with synthetic definitions. It covers word and file hints, switching among nine editors, tool loading, adding a tool and preserving the same definitions on a follow-up. Run `node --test tests/catalog-mcp.test.mjs tests/app-connector.test.mjs` for the directory and shared connection. These checks do not measure model decisions or file persistence.
+
 ## When two inspections arrive together
 
 QCodex can request more than one inspection in the same turn. Each terminal runs those requests in arrival order for the same app. A lookup can wait if the installed MCP tool describes a read within the app and the active command is also a read. The browser still checks each call and its original document. Up to three lookups may wait for up to 12 seconds within their normal time limit.
 
 A write that overlaps a command returns a busy response. If the document changes, the connection closes or the preceding result cannot be confirmed, check the linked document again before continuing. A queued lookup cannot move to the newly focused window. Each result has its own call ID.
 
-## Signed browser check on 21 December 2026
+## Earlier five-editor check on 21 December 2026
 
 [ksu.codes](https://ksu.codes/) · browser QCodex 0.179.0 · viewer `daa756588e8b`
 
@@ -22,7 +64,7 @@ A fresh chat on the same worker and account reused 67,736 of 70,845 tokens with 
 
 The two-page check settled at 9,301 CC across four requests. The separate five-turn comparison settled at 79,521 CC across ten requests. Both totals include the chat title. We checked tool declarations and sample calls, with no claim that all 240 functions have run end to end.
 
-## One catalog for the signed-in desktop
+## How the five-editor profile selected tools
 
 This branch uses [native ARM64 revision a45bf230](https://github.com/CC-David-CC/codex/commit/a45bf2301525ef0082872c6338d8f2b9b9cf011c). The guest waits for final usage before completing a goal. A scripted pause and restart with a delayed terminal response recorded 40 tokens before resume and 80 after completion. The regression uses a 2.5 second delay and zero-cost synthetic turns.
 
@@ -108,7 +150,7 @@ Type the note in WordCraft. If a selection goes stale, ask for a fresh read and 
 
 **20 December 2026** · [Browser source de18716d](https://github.com/CC-David-CC/webos-qcodex/tree/de18716d6ec49d66dcc00c91184d7ac40e89d58c1914970efd3f06015f979597) · [WebOS pins](https://github.com/CC-David-CC/WebOS/blob/12f69a08059add02c2d55c896c86af15d8858b2f/component-sources.json) · [Native ARM64 source 3e0f7999](https://github.com/CC-David-CC/codex/tree/3e0f7999a06db1dc2715f9eb9032b3a161c477c0)
 
-Signed viewer `e0108600` offered **28 app functions** plus 13 CLI tools. The [relay catalog](../server/__init__.py) contains **274 app functions across 12 namespaces**, including those 28. The additional editor providers were under isolated review. Discovery and successful execution are separate checks.
+Signed viewer `e0108600` offered **28 app functions** plus 13 CLI tools. The relay catalog for that source review contained **274 app functions across 12 namespaces**, including those 28. The additional editor providers were under isolated review. Discovery and successful execution are separate checks.
 
 | Signed namespace | Count | Functions |
 | --- | --- | --- |
@@ -117,7 +159,7 @@ Signed viewer `e0108600` offered **28 app functions** plus 13 CLI tools. The [re
 | `mcp__weather` | 1 | `forecast` |
 | `mcp__wordcraft` | 20 | [Full list](../server/wordcraft_catalog.py), including `get_text`, `select_text`, `type_text`, `inspect_document` and `save_document` |
 
-Additional review namespaces are `mcp__gridcraft` (23), `mcp__deckcraft` (27), `mcp__pdfcraft` (150), `mcp__solidcraft` (8), `mcp__photocraft` (27), `mcp__vectorcraft` (1), `mcp__cadcraft` (5) and `mcp__opencadstudio` (5).
+Additional review namespaces were `mcp__gridcraft` (23), `mcp__deckcraft` (27), `mcp__pdfcraft` (150), `mcp__solidcraft` (8), `mcp__photocraft` (27), `mcp__vectorcraft` (1), `mcp__cadcraft` (5) and `mcp__opencadstudio` (5).
 
 [WebOS naming](https://github.com/CC-David-CC/WebOS/blob/12f69a08059add02c2d55c896c86af15d8858b2f/docs/mcp-tools.md) combines the namespace and function as `mcp__wordcraft__save_document`. A structured call must match the model response and app. Linked edits also check the current window and revision. The browser performs the app action. The signed service checks calls and results and relays model requests to the separate Responses service.
 

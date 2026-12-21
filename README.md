@@ -1,6 +1,6 @@
 # qcodex for WebOS
 
-[Browser QCodex 0.179 and the signed service](docs/browser-qcodex-179.md) covers startup, goals, editor controls, offered tools and release evidence.
+[Browser QCodex 0.179 and the signed service](docs/browser-qcodex-179.md) covers startup, goals, editor controls and the 291-function menu. An ordinary chat starts with 25 functions. The page includes measured prompt reuse on R730.
 
 Use the interactive qcodex CLI in a separate ARM64 Linux terminal in your browser. You can start in a project, ask for work in plain language, watch the commands run and return to the conversation later.
 
@@ -70,7 +70,7 @@ Find WordCraft in WebOS. Open a new WordCraft window, write "A picnic by the lak
 4. Click **×** on the link bar or type `/exit` in qcodex to disconnect the editor. Shell commands can still use Files until you end the terminal session.
 5. Check the result in the editor. Save a new document there and verify it in Files. An open draft can be unsaved. GridCraft can AutoSave an existing workbook.
 
-The menu lists launchable WebOS apps. WordCraft, GridCraft, CADCraft and PdfCraft offer live editing here. The review build also connects DeckCraft and SolidCraft. Each app has specific controls. You can also open a saved .docx, .xlsx, .pptx, .sc, .dxf or .pdf from Files. If a call stops halfway through, check what already changed before continuing.
+Signed viewer `68b3a3382c01` offers tools for WordCraft, GridCraft, DeckCraft, PdfCraft, SolidCraft, PhotoCraft, VectorCraft, CADCraft and OpenCADStudio. Each app has its own controls. VectorCraft offers one operation to mirror a simple SVG into a new copy. Other launchers may have no tools at all. If an action stops halfway through, check the document and Files before continuing.
 
 A linked document can send text, cell values or drawing details to the model and saved chat. WordCraft text can include hidden writing. Click **×** if the wrong window is linked. Use a separate account for work you want to keep out of reach of the terminal.
 
@@ -123,7 +123,7 @@ another conversion.
 
 ### Create and check a DOCX with WordCraft
 
-This review adds 20 WordCraft tools to the browser terminal when the matching
+The browser terminal loads 20 WordCraft tools when the matching
 WordCraft build, Desktop, signed service and guest are installed. A review
 branch alone does not change a live session. The tools run in the browser.
 Chat requests still use your account credits. Page renders, screenshots and
@@ -166,7 +166,7 @@ If WebOS cannot confirm a change, it stops live editing. Check the document befo
 
 ### Check an invoice with GridCraft
 
-The review build adds 23 GridCraft tools to browser qcodex. It needs the
+The browser offers 23 GridCraft tools. It needs the
 matching editor, Desktop, signed service and guest. Try the following in
 a fresh workspace.
 
@@ -186,7 +186,7 @@ result with the path.
 
 ### Edit two slides and keep the original
 
-The review build adds 27 DeckCraft tools for a linked presentation.
+The browser offers 27 DeckCraft tools for a linked presentation.
 With the matching editor, terminal, Desktop and signed service, try this
 in a fresh workspace.
 
@@ -205,7 +205,7 @@ check the current edit first. If the presentation changes, check it again.
 
 ### Find a page and rotate it in a copy
 
-In the PdfCraft review build, try asking “Find ‘Violet Orchard 427’ in
+In PdfCraft, try asking “Find ‘Violet Orchard 427’ in
 Documents/Report.pdf and show me the page. Rotate only page 2 clockwise
 by 90 degrees and save a new copy as Documents/Turned.pdf. Leave the
 original file alone. If that name is taken, ask me for another.”
@@ -243,7 +243,7 @@ Start with one of these requests. Leave qcodex in front while it works.
 
 Check the result beside qcodex. **Undo** removes the last change and **Redo** restores it. Click **View** to show the editor. Save your drawing as a DXF or your workbook as an XLSX in the editor. Use **×** before linking another editor.
 
-CADCraft works in model space. It can draw lines, circles, rectangles and linear dimensions, fit the view, and report the count and up to five topmost objects. A rectangle appears as a closed polyline. This check shares limited 2D geometry. Finish any active drawing command before connecting. CADCraft file operations stay in the editor.
+CADCraft works in model space. It can draw lines, circles, rectangles and linear dimensions, fit the view, and report the count and up to five topmost objects. A rectangle appears as a closed polyline. This check shares limited 2D geometry. Finish any active drawing command before connecting. Ask QCodex to save a new DXF with a relative name such as `Documents/Panel.dxf`. For `mcp__files__open_document`, use the full `/workspace/Documents/Panel.dxf` path.
 
 ### Try it yourself in Bash
 
@@ -341,9 +341,7 @@ pixels total. Embedded profiles are limited to the verified editor profile.
 If a save is uncertain, check Files before requesting another copy.
 The operation cannot edit an existing project or follow another window.
 
-The browser review used Chromium with software rendering at desktop
-and emulated phone widths. The model and account storage were simulated.
-An actual ARM64 session, real billing and a physical phone still need checks.
+The [signed browser checks](docs/browser-qcodex-179.md) used a real ARM64 guest, model and account. The PhotoCraft checks verified a mirrored 96 × 64 PNG, a separate two-layer project and the project’s exported preview. Physical phones still need testing.
 
 ## VectorCraft horizontal SVG copies
 
@@ -389,9 +387,7 @@ The tool definitions in `cadcraft-tools.json` are the five selected
 entries in native order from CADCraft `2877c11c`, in
 `crates/mcp/src/tools.rs`. Compare the generated tools/list with this
 file when changing that pin. Standalone descriptions cover additional
-commands and formats that the browser declines. Browser tests use a
-scripted provider, temporary storage and software rendering. A live
-ARM64 session with CC settlement remains a separate check.
+commands and formats that the browser declines. The isolated tests use a scripted provider and temporary files. Signed ARM64 checks separately created a measured DXF, undid and redid the circle, saved once and reopened the file. A new chat measured both shapes without writing.
 
 ## OpenCADStudio in the browser
 

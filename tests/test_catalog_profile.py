@@ -86,6 +86,53 @@ class CatalogProfile(unittest.TestCase):
         q = 'Ask questions about every app and tool at once'
         self.assertEqual(len(self.select([user(q),user('Remember a parcel')])['tools']), len(self.base))
 
+    def test_nine_editor_menus_are_stable_and_follow_the_user(self):
+        # Synthetic names overlap on purpose. Changing the number of tools in
+        # an app must not require editing a global total or a selection list.
+        apps = self.apps + [group('photocraft', ['flip_copy', 'doc_save']),
+                            group('vectorcraft', ['flip_copy']),
+                            group('cadcraft', ['open', 'inspect_drawing', 'save']),
+                            group('opencadstudio', ['open', 'inspect_drawing', 'save'])]
+        menu = self.base + apps
+
+        def check(messages, expected):
+            tools = self.select(messages, menu)['tools']
+            self.assertEqual(tools[len(self.base):], expected)
+            return json.dumps(tools, ensure_ascii=False, separators=(',', ':')).encode()
+
+        check([user('Hello')], [])
+        check([user('Open Panel.dxf')], apps[-2:])
+        check([user('Open Flag.svg')], [apps[-3]])
+        check([user('Compare every app and tool')], apps)
+        for app in apps:
+            name = app['name'].removeprefix('mcp__')
+            start = [user('Open ' + name)]
+            with self.subTest(editor=name):
+                # The provider definitions stay byte-stable on a follow-up.
+                # Actual prefix reuse still depends on the inference worker.
+                snapshot = check(start, [app])
+                self.assertEqual(check(start + [user('Inspect it again')], [app]), snapshot)
+                for next_app in apps:
+                    target = next_app['name'].removeprefix('mcp__')
+                    with self.subTest(target=target):
+                        check(start + [user('Now use ' + target)], [next_app])
+                        check(start + call(dict(scope='named', apps=[target])), [next_app])
+
+    def test_new_definition_is_offered_only_with_its_namespace(self):
+        # Simulate a new tools/list result while another provider has a
+        # function with the same name. No model request is necessary.
+        previous = group('photocraft', ['flip_copy'])
+        other = group('vectorcraft', ['flip_copy'])
+        updated = group('photocraft', ['flip_copy', 'new_registered_action'])
+        for photo in (previous, updated):
+            registry = self.base + [photo, other]
+            for prompt, want in [('Use PhotoCraft', [photo]), ('Use VectorCraft', [other]),
+                                 ('Compare all apps and tools', [photo, other])]:
+                with self.subTest(prompt=prompt, size=len(photo['tools'])):
+                    actual = self.select([user(prompt)], registry)['tools'][len(self.base):]
+                    self.assertEqual(actual, want)
+
+
     def test_goal_objective_only_precedes_its_own_native_continuation(self):
         anchor=dict(type='function_call_output', namespace='agent', name='goal_objective',
                     id='anchor1', output='Compare every app and tool')
