@@ -486,3 +486,54 @@ test('a cancelled or undelivered forecast leaves no buttons from that call',asyn
     assert.equal(dismissed,way==='new-offer'||way==='delivered'?0:1,way);
   }
 });
+
+test('a large echoed catalog preserves the exact final command and one use across chunk boundaries',async()=>{
+  const item=call(),tools=[group,{type:'namespace',name:'mcp__editor',
+    tools:Array.from({length:150},(_,i)=>({type:'function',name:'edit_'+i,
+      description:'Résumé 🌱 '.repeat(150),parameters:{type:'object'}}))}];
+  const response={id:'r_large',tools};
+  const body=stream('response.created',null,{response})+
+    stream('response.in_progress',null,{response})+done(item)+
+    stream('response.completed',null,{response:{...response,status:'completed',output:[item]}});
+  for(const step of [8192,23,65536,body.length*4]) {
+    const h=await fixture();
+    const flow=h.guest.calls.start([group]);
+    const data=bytes(step===8192?body.replaceAll('\r\n','\n'):body);
+    for(let i=0;i<data.length;i+=step)flow.push(data.subarray(i,i+step));
+    assert.ok(await h.invoke(h.packet()));
+    assert.equal(await h.invoke(h.packet()),null);
+    assert.equal(h.calls.length,1);
+  }
+});
+
+test('large response metadata never authorizes an unlisted, incomplete or changed call',async()=>{
+  const item=call(),response={status:'completed',tools:[{...group,description:'m'.repeat(200000)}]};
+  const finish=output=>stream('response.completed',null,{response:{...response,output}});
+  const header=stream('response.created',null,{response});
+  const changed={...item,arguments:JSON.stringify({...sample,window:8})};
+  for(const [body,offered] of [
+    [header+done(item),[group]],
+    [header+done(item)+finish([changed]),[group]],
+    [header+done(item)+finish([item]),[]],
+    [header+done(item)+finish([item,item]),[group]],
+    [header+done(item)+finish([item]).replace('event: response.completed','event: response.in_progress'),[group]],
+    [header+stream('response.failed',null,{response})+full(item),[group]],
+    [header+done({...item,arguments:' '.repeat(65537)+item.arguments})+
+      finish([{...item,arguments:' '.repeat(65537)+item.arguments}]),[group]],
+  ]) {
+    const h=await fixture(),flow=h.guest.calls.start(offered);
+    flow.push(bytes(body));
+    assert.equal(await h.invoke(h.packet()),null);
+    assert.equal(h.calls.length,0);
+  }
+});
+
+test('the verifier retains the byte limit for the response as a whole',async()=>{
+  const h=await fixture(),flow=h.guest.calls.start([group]);
+  const block=bytes(':'+ ' '.repeat(65533)+'\n\n');
+  assert.equal(block.byteLength,65536);
+  for(let i=0;i<512;i++)flow.push(block);
+  flow.push(bytes(full(call())));
+  assert.equal(await h.invoke(h.packet()),null);
+  assert.equal(h.calls.length,0);
+});

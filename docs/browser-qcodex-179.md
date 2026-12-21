@@ -2,6 +2,14 @@
 
 **20 December 2026** · [Browser source de18716d](https://github.com/CC-David-CC/webos-qcodex/tree/de18716d6ec49d66dcc00c91184d7ac40e89d58c1914970efd3f06015f979597) · [WebOS pins](https://github.com/CC-David-CC/WebOS/blob/12f69a08059add02c2d55c896c86af15d8858b2f/component-sources.json) · [Native ARM64 source 3e0f7999](https://github.com/CC-David-CC/codex/tree/3e0f7999a06db1dc2715f9eb9032b3a161c477c0)
 
+## Five editors in one chat
+
+The five-editor WebOS profile offers 236 app functions across eight namespaces. WordCraft has 20, GridCraft 23, DeckCraft 27, PdfCraft 150 and SolidCraft 8. Desktop, Files and Weather supply eight more. The 13 native terminal functions are counted separately. Older signed profiles below describe earlier releases.
+
+A provider can repeat every tool definition in the opening, in-progress and final response events. With these five editors, a synthetic replay of the signed menu produced a final event of about 200 KB. The previous 64 KiB event limit rejected the stream before any editor could confirm a call. This revision processes large response envelopes within the 32 MiB stream limit and keeps a separate limit on each call. The provider ID, namespace, arguments, final completion and one-use checks still have to match. The client never adds a function from echoed metadata.
+
+Run `node --test tests/app-mcp.test.mjs tests/bridge.test.mjs`. The checks include fragmented UTF-8, a large repeated menu, missing confirmations, changed arguments, replay and the cumulative byte limit. A live save still requires checking the stored file.
+
 ## 21 December 2026 browser changes in review
 
 - WordCraft accepts `Documents/Example.docx` as shown in Files and `/workspace/Documents/Example.docx` as shown in the guest. The browser expands the first spelling only after matching the exact provider call. Both go through the normal account, path, window and revision checks. The old draft remains available when an existing name stops a save. Choose a fresh name and ask again.
@@ -32,7 +40,7 @@ Type the note in WordCraft. If a selection goes stale, ask for a fresh read and 
 - **Use saved model and reasoning on resume** restores the chat’s settings. If unavailable, choose a starting model and clear the checkbox. Check `/model` again. A new chat uses its starting settings.
 - `/goal` shows status. `/goal resume` continues a paused goal. `/goal edit` changes the objective and `/goal clear` removes it. A saved file or place question needs a fresh answer. Use the exact path or label if the list is gone.
 
-## Which MCP functions were offered?
+## Earlier profile on 20 December 2026
 
 Signed viewer `e0108600` offered **28 app functions** plus 13 CLI tools. The [relay catalog](../server/__init__.py) contains **274 app functions across 12 namespaces**, including those 28. The additional editor providers were under isolated review. Discovery and successful execution are separate checks.
 

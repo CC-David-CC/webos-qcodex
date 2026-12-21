@@ -4,6 +4,12 @@ const appPattern=/^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/;
 const localPattern=/^[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*$/;
 const callPattern=/^[A-Za-z0-9_.:-]{1,256}$/;
 const confirmationTimeout=5000;
+// The provider can echo the full tool menu in each response envelope.
+// This matches the guest, bridge and relay stream ceiling. A large response
+// never increases the size of a permissible command or its arguments.
+const streamLimit=32<<20,callLimit=65536;
+const envelopes=new Set(['response.created','response.in_progress','response.completed',
+  'response.incomplete','response.failed','response.cancelled']);
 export function qualified(app,name) {
   const key='mcp__'+app+'__'+name;
   if (typeof app!=='string'||!appPattern.test(app)||typeof name!=='string'||!localPattern.test(name)||key.length>64)
@@ -24,7 +30,7 @@ function same(a,b,depth=0) {
 function events(onProvisional,onConfirmed,cancel) {
   const decoder=new TextDecoder('utf-8',{fatal:true});
   const slots=new Map();
-  let buffer='',closed=false,responseId;
+  let part='',lines=[],size=0,received=0,closed=false,responseId;
   const check=ok=>{if (!ok) throw Error('Inconsistent app call');};
   const identity=(a,b,provisional=false)=>['type','id','call_id','name','namespace']
     .every(k=>a[k]===b[k]||provisional&&a[k]===undefined);
@@ -60,15 +66,16 @@ function events(onProvisional,onConfirmed,cancel) {
         slot.added[key]=event[key];
       }
       if (type.endsWith('.delta')) {
-        check(typeof event.delta==='string'&&slot.args.length+event.delta.length<=65536);
+        check(typeof event.delta==='string'&&slot.args.length+event.delta.length<=callLimit);
         slot.args+=event.delta;
       } else {
-        check(typeof event.arguments==='string'&&(!slot.args||slot.args===event.arguments));
+        check(typeof event.arguments==='string'&&event.arguments.length<=callLimit&&(!slot.args||slot.args===event.arguments));
         slot.args=event.arguments;
         slot.sealed=true;
       }
     } else if (type==='response.output_item.added'||type==='response.output_item.done') {
       if (item?.type!=='function_call') return;
+      if (item.arguments!==undefined) check(typeof item.arguments==='string'&&item.arguments.length<=callLimit);
       check(Number.isSafeInteger(index)&&index>=0&&typeof item.id==='string'&&item.id.length);
       const slot=slots.get(index);
       if (type.endsWith('.added')) {
@@ -86,20 +93,34 @@ function events(onProvisional,onConfirmed,cancel) {
   return chunk=>{
     if (closed) return;
     try {
-      buffer+=decoder.decode(chunk,{stream:true});
-      const records=buffer.split(/\r?\n\r?\n/);
-      buffer=records.pop();
-      for (const raw of records) {
-        if (closed) return;
-        check(raw.length<=65536);
-        const lines=raw.split(/\r?\n/);
-        const data=lines.filter(s=>s.startsWith('data:')).map(s=>s.slice(5)).join('\n');
+      received+=chunk.byteLength;
+      check(received<=streamLimit);
+      // Scan each chunk once, even when a large data line spans many reads.
+      const text=decoder.decode(chunk,{stream:true});
+      for (let start=0;start<text.length&&!closed;) {
+        const end=text.indexOf('\n',start);
+        if (end<0) {
+          part+=text.slice(start);
+          break;
+        }
+        const line=(part+text.slice(start,end)).replace(/\r$/,'');
+        part='';
+        start=end+1;
+        if (line) {
+          size+=line.length+1;
+          if (line.startsWith('event:')||line.startsWith('data:')) lines.push(line);
+          continue;
+        }
+        const fields=lines,length=size;
+        lines=[];
+        size=0;
+        const data=fields.filter(s=>s.startsWith('data:')).map(s=>s.slice(5)).join('\n');
         if (!data) continue;
         const event=JSON.parse(data);
-        check(lines.every(s=>!s.startsWith('event:')||s.slice(6).trim()===event.type));
+        check(length<=callLimit||envelopes.has(event.type));
+        check(fields.every(s=>!s.startsWith('event:')||s.slice(6).trim()===event.type));
         record(event);
       }
-      check(buffer.length<=65536);
     } catch { closed=true;cancel(); }
   };
 }
