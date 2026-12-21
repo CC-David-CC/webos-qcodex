@@ -53,6 +53,10 @@ function server(api,answers,tools) {
        g.path!=='Untitled'&&!documentPath('/workspace/'+g.path))return null;
     return {link:g.link,window:g.window,path:g.path==='Untitled'?null:g.path};
   }
+  function detached() {
+    issued=undefined;
+    return {link:null,...fail('No PhotoCraft project is linked. If flip_copy returned a path, width and height, use that verified PNG result. Never replay an unconfirmed write.')};
+  }
   function stale() {
     issued=undefined;
     return {link:null,...fail('Check the canvas and Files. Use doc_inspect on the linked image before continuing. Do not replay an unconfirmed edit.')};
@@ -82,6 +86,7 @@ function server(api,answers,tools) {
          args.name!==undefined&&(!args.name.trim()||/[\\/:\p{Cc}\p{Cs}]/u.test(args.name))))
         return fail('Resolve any location choice first. Use a simple name and up to 4194304 pixels.');
     } else {
+      if(!before&&link==null&&!api.state().linked)return detached();
       if(!before||!(reading&&link==null)&&(!same(before,issued)||link!==before.link))return stale();
       // A user may have opened a previously modified project. A fresh read
       // follows human input without moving an old instruction to another link.

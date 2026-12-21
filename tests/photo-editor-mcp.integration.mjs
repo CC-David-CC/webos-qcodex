@@ -41,6 +41,19 @@ async function setup(t) {
   return {...h,api,life,request,ops,state,attach};
 }
 
+test('a detached canvas does not suggest an impossible inspection or replay',async t=>{
+  const h=await setup(t);
+  for(const name of ['session_list','doc_inspect']){
+    const r=await h.call(name);
+    assert.equal(r.isError,true);
+    assert.match(r.content[0].text,/No PhotoCraft project is linked/);
+    assert.doesNotMatch(r.content[0].text,/Use doc_inspect/);
+    assert.equal(h.ops.length,0);
+  }
+  assert.ok(!(await h.call('doc_new',{width:64,height:64})).isError);
+  assert.ok(!(await h.call('doc_inspect')).isError);
+});
+
 test('the guest lists the signed native catalog including exactly one flip_copy',async t=>{
   const h=await setup(t);
   assert.deepEqual(h.names,tools.map(t=>t.name));

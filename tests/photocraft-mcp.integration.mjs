@@ -52,7 +52,12 @@ test('one authenticated horizontal flip, no command replay, no raw account error
   }});
   const guest=appMcp(providers,()=>true,signal);
   const config=desktopShell(randomUUID(),MODEL,undefined,guest.config)[5];
-  assert.match(config,/flip_copy/);
+  assert.match(config,/call the matching flip_copy FIRST/);
+  assert.match(config,/Skip the shell/);
+  assert.match(config,/verified|verifies/);
+  assert.match(config,/path, width and height/);
+  assert.match(config,/Never overwrite or retry automatically/);
+  assert.doesNotMatch(desktopShell(randomUUID(),MODEL,undefined,[])[5],/flip_copy FIRST/);
   assert.match(config,/\[mcp_servers.photocraft.tools.flip_copy\]/);
   const invoke=async packet=>{
     const io=message(packet,signal),code=await guest.commands.photocraft_mcp(io);
@@ -173,5 +178,16 @@ test('the exact copy request stays bound to the current signed goal or ordinary 
     assert.deepEqual(checks,[[thread,turn,last.content[0].text,last.id,objective]]);
     lifetime.abort();
     assert.equal(pick.limit.check,undefined);
+  }
+});
+
+test('the first-call and completion instructions follow the available artwork servers',()=>{
+  for(const choice of [[],['photocraft'],['vectorcraft'],['photocraft','vectorcraft']]){
+    const config=desktopShell(randomUUID(),MODEL,undefined,choice.map(id=>'[mcp_servers.'+id+']'))[5];
+    const guidance=JSON.parse(config.split('\n')[0].slice('developer_instructions = '.length));
+    assert.equal(guidance.split('call the matching flip_copy FIRST').length,choice.length?2:1);
+    for(const app of ['photocraft','vectorcraft'])
+      assert.equal(guidance.includes('mcp__'+app+', function flip_copy'),choice.includes(app));
+    if(choice.length)assert.match(guidance,/Skip the shell.*leaves its window open.*Do not link, inspect or reopen.*Stop on refusal/);
   }
 });
