@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory(prefix='nb-mcp-e2e-') as d:
     const port=appMcp(notebookMcp(host,life.signal),()=>true,life.signal);
     async function send(packet){const chunks=[];const io={args:[],signal:life.signal,stdin:new ReadableStream({start(c){c.enqueue(new TextEncoder().encode(JSON.stringify(packet)+'\\n'));c.close()}}),stdout:new WritableStream({write(c){chunks.push(c)}})};if(await port.commands.notebook_mcp(io))throw Error('transport failure');return JSON.parse(new TextDecoder().decode(new Blob(chunks).stream?new Uint8Array(await new Blob(chunks).arrayBuffer()):chunks[0]))}
     const listing=await send({method:'tools/list'});let link=null,n=0;
-    async function call(name,args){const id='c'+(++n),ns='mcp__notebook';const stream=port.calls.start([{type:'namespace',name:ns,tools:[{type:'function',name}]}]);const item={type:'function_call',namespace:ns,name,id:'fc_'+id,call_id:id,arguments:JSON.stringify(args)};for(const [type,extra] of [['response.output_item.done',{output_index:0,item}],['response.completed',{response:{status:'completed',output:[item]}}]])stream.push(new TextEncoder().encode('event: '+type+'\\ndata: '+JSON.stringify({type,...extra})+'\\n\\n'));const reply=await send({method:'tools/call',params:{name,arguments:args},providerCall:id,listing:listing.listing,link,request:{operation:'op_'+n.toString(16).padStart(32,'0'),tool:ns+'__'+name}});if(Object.hasOwn(reply,'link'))link=reply.link;if(reply.result.isError)throw Error(JSON.stringify(reply.result));return JSON.parse(reply.result.content[0].text)}
+    async function call(name,args){const id='c'+(++n),ns='mcp__notebook';const stream=port.calls.start([{type:'namespace',name:ns,tools:[{type:'function',name}]}]);const item={type:'function_call',namespace:ns,name,id:'fc_'+id,call_id:id,arguments:JSON.stringify(args)};for(const [type,extra] of [['response.output_item.done',{output_index:0,item}],['response.completed',{response:{status:'completed',output:[item]}}]])stream.push(new TextEncoder().encode('event: '+type+'\\ndata: '+JSON.stringify({type,...extra})+'\\n\\n'));const reply=await send({method:'tools/call',params:{name,arguments:args},providerCall:id,listing:listing.listing,link,request:{operation:'op_'+n.toString(16).padStart(32,'0'),tool:ns+'__'+name}});if(Object.hasOwn(reply,'link'))link=reply.link;if(reply.result.isError)throw Error(JSON.stringify(reply.result));return name==='read_plot'?reply.result:JSON.parse(reply.result.content[0].text)}
     await call('list_windows',{});await call('connect_window',{window:7});
     const list=await call('list_cells',{}),a=list.cells[0].id;
     const write=await call('write_cell',{id:a,revision:list.revision,source:'values = [4, 8, 12]'});
@@ -55,8 +55,10 @@ with tempfile.TemporaryDirectory(prefix='nb-mcp-e2e-') as d:
     await new Promise(r=>setTimeout(r,300));
     const image=book.widgets[2].node.querySelector('.jp-OutputArea-output img');
     if(!image||!image.naturalWidth||!image.naturalHeight)throw Error('Plot was not displayed');
+    const vision=await call('read_plot',{id:plot.id,revision:plot.revision,index:1});
+    if(vision.content[0]?.type!=='image'||vision.content[0]?.mimeType!=='image/png'||!vision.content[0]?.data?.startsWith('iVBOR'))throw Error('Plot not returned as an MCP image');
     const data=frame.contentWindow.jupyterapp.shell.currentWidget.context.model.toJSON();
-    life.abort();return {output:output.text,cells:data.cells.length,notebook:data,humanSelectionUnchanged:true,plotDisplayed:true};
+    life.abort();return {output:output.text,cells:data.cells.length,notebook:data,humanSelectionUnchanged:true,plotDisplayed:true,plotReturnedToModel:true};
    }''')
    assert result['cells']==3 and result['notebook']['cells'][1]['outputs'][0]['text'].strip()=='24'
    assert result['notebook']['cells'][2]['outputs'][0]['data']['image/png']

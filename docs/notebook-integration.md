@@ -44,12 +44,14 @@ plt.show()
 ```
 
 The PNG is displayed for the person in Notebook. `read_output` returns bounded
-plain text; it does not provide the agent visual access to the plot. An
+plain text. The proposed `read_plot` tool returns the selected PNG as an MCP
+image for a vision-capable model; it requires the latest cell revision. An
 isolated real JupyterLite/Pyodide test drove the complete MCP path and verified
 the rendered image. On the live site, a model-driven QCodex session wrote and
 ran the graph cell. A separate live browser test used the deployed output
 filter and verified that the PNG rendered. Those live observations were not
-combined into one completed end-to-end visual test.
+combined into one completed end-to-end visual test. The `read_plot` update is
+a development candidate until it is deployed and tested with a vision model.
 
 The provider requires the matching Notebook and Desktop changes and a viewer
 profile that enables Notebook. It must be packaged together with the signed

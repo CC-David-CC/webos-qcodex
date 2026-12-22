@@ -8,7 +8,7 @@ const tools=[
   {name:'connect_window',description:'Connect a notebook window from the latest listing.',inputSchema:{type:'object',properties:{window:{type:'integer',minimum:1}},required:['window'],additionalProperties:false}},
   ...notebookMcpTools,
 ];
-const actions={list_cells:'list',read_cell:'read',write_cell:'write',insert_cell:'insert',delete_cell:'remove',run_cell:'run',read_output:'output'};
+const actions={list_cells:'list',read_cell:'read',write_cell:'write',insert_cell:'insert',delete_cell:'remove',run_cell:'run',read_output:'output',read_plot:'image'};
 
 export function notebookMcp(api,lifetime) {
   if(!api?.catalog || !api?.directory || !api?.share || !api?.run || !api.catalog().some(app=>app.id==='notebook'&&app.editor))return [];
@@ -43,6 +43,15 @@ export function notebookMcp(api,lifetime) {
     signal.throwIfAborted();
     const after=current();
     if(!after||after.link!==g.link||after.window!==g.window)throw Error('Notebook changed');
+    if(name==='read_plot'){
+      if(value?.id!==args.id||value?.revision!==args.revision||value?.index!==args.index||
+         value?.mimeType!=='image/png'||typeof value?.data!=='string'||value.data.length>3*1024*1024||
+         !/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(value.data))throw Error('Invalid notebook plot');
+      return {link:after.link,result:{isError:false,content:[
+        {type:'image',mimeType:'image/png',data:value.data},
+        {type:'text',text:JSON.stringify({id:value.id,revision:value.revision,index:value.index})}
+      ]}};
+    }
     return {link:after.link,result:result(value)};
   });
   return [{app:'notebook',tools,server}];
