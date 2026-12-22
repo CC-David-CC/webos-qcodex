@@ -1,10 +1,10 @@
-# Notebook MCP integration candidate
+# Notebook MCP integration
 
 The browser provider discovers a compatible Notebook window and exposes its
 native cell registry as `mcp__notebook__*`. Cells have stable IDs and an opaque
 revision. List cells before editing and use the newest revision for each call.
 The Notebook command does not deliberately move the human's selection. The
-existing Notebook save and autosave behavior applies; this candidate does not
+existing Notebook save and autosave behavior applies; this integration does not
 add a separate MCP save-copy operation.
 
 ## Worked browser example
@@ -44,14 +44,12 @@ plt.show()
 ```
 
 The PNG is displayed for the person in Notebook. `read_output` returns bounded
-plain text. The proposed `read_plot` tool returns the selected PNG as an MCP
-image for a vision-capable model; it requires the latest cell revision. An
-isolated real JupyterLite/Pyodide test drove the complete MCP path and verified
-the rendered image. On the live site, a model-driven QCodex session wrote and
-ran the graph cell. A separate live browser test used the deployed output
-filter and verified that the PNG rendered. Those live observations were not
-combined into one completed end-to-end visual test. The `read_plot` update is
-a development candidate until it is deployed and tested with a vision model.
+plain text. To send a plot to a vision-capable model, call
+`mcp__notebook__read_plot` with `{"id": "CELL_ID", "revision": "REVISION", "index": 1}`,
+using the latest cell revision. The one-based index selects a PNG output.
+A real local JupyterLite/Pyodide integration test verified the rendered image
+and its delivery through QCodex's MCP transport. The update is live; a separate
+model-driven live visual interpretation test remains in progress.
 
 The provider requires the matching Notebook and Desktop changes and a viewer
 profile that enables Notebook. It must be packaged together with the signed
@@ -60,7 +58,7 @@ editable Python cell and an active Python kernel.
 
 On December 22, 2026 the integration and worked guidance were deployed to
 ksu.codes. The graph update is viewer release
-`c0e11604efafc85c2bb134204c6909094f576f40d4424f7313bf8f1dc094227a`.
+`617134d65db1e56d10acab1f309d40b6fc387628a4752a76f871d01a59c10a8d`.
 A registered synthetic QCodex session on the preceding integration release
 made eight paired Notebook calls and read back `24` from a two-cell project.
 Separately, the current release saved a synthetic `.ipynb` through the File
