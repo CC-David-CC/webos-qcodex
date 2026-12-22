@@ -44,9 +44,12 @@ plt.show()
 ```
 
 The PNG is displayed for the person in Notebook. `read_output` returns bounded
-plain text; it does not provide the agent visual access to the plot. The graph
-path has passed an isolated real JupyterLite/Pyodide MCP test, but the new
-graph update is not qualified on the live site until its release is tested.
+plain text; it does not provide the agent visual access to the plot. An
+isolated real JupyterLite/Pyodide test drove the complete MCP path and verified
+the rendered image. On the live site, a model-driven QCodex session wrote and
+ran the graph cell. A separate live browser test used the deployed output
+filter and verified that the PNG rendered. Those live observations were not
+combined into one completed end-to-end visual test.
 
 The provider requires the matching Notebook and Desktop changes and a viewer
 profile that enables Notebook. It must be packaged together with the signed
@@ -54,7 +57,8 @@ service allowlist. The browser bridge currently requires an eligible selected
 editable Python cell and an active Python kernel.
 
 On December 22, 2026 the integration and worked guidance were deployed to
-ksu.codes in viewer release `ddabd9a622567f15da12b69fef0821ae1208c49ddd70544e1ad1479f69b4fc87`.
+ksu.codes. The graph update is viewer release
+`c0e11604efafc85c2bb134204c6909094f576f40d4424f7313bf8f1dc094227a`.
 A registered synthetic QCodex session on the preceding integration release
 made eight paired Notebook calls and read back `24` from a two-cell project.
 Separately, the current release saved a synthetic `.ipynb` through the File
@@ -67,6 +71,10 @@ Notebook startup; the editor initialized and the save and reopen test passed.
 The prior billing test harness's fixed 400,000-token combined-grant assertion
 did not pass for the synthetic model run. Account charges reconciled; the grant
 limit behavior needs separate qualification.
+
+Two synthetic R730 graph-test requests reached completed worker execution but
+remained unsettled without a worker receipt when checked. The service owner was
+notified; no manual accounting changes were made.
 
 `tests/notebook-mcp.test.mjs` exercises the transport with a simulated Desktop.
 `tests/notebook-jupyter-integration.py` uses a real local JupyterLite kernel and
