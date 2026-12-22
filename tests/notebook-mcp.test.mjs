@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {appMcp} from '../app-mcp.mjs';
 import {notebookMcp} from '../notebook-mcp.mjs';
+import {desktopShell} from '../desktop.mjs';
 
 test('Notebook tools are scoped to a listed, connected window and confirmed calls',async t=>{
   const life=new AbortController();t.after(()=>life.abort());
@@ -22,6 +23,11 @@ test('Notebook tools are scoped to a listed, connected window and confirmed call
   const providers=notebookMcp(api,life.signal);
   assert.equal(providers.length,1);
   const port=appMcp(providers,()=>true,life.signal);
+  const guide=desktopShell(undefined,undefined,undefined,port.config)[5];
+  assert.match(guide,/mcp__notebook.*list_windows.*connect_window.*list_cells/);
+  assert.match(guide,/write_cell.*insert_cell.*run_cell.*read_output/);
+  assert.match(guide,/stale revision.*list again/i);
+  assert.doesNotMatch(desktopShell(undefined,undefined,undefined,[])[5],/For an open Python Notebook/);
   async function send(packet){
     const chunks=[];
     const io={args:[],signal:life.signal,stdin:new ReadableStream({start(c){c.enqueue(new TextEncoder().encode(JSON.stringify(packet)+'\n'));c.close();}}),stdout:new WritableStream({write(c){chunks.push(c);}})};

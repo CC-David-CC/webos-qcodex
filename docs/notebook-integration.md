@@ -7,6 +7,27 @@ The Notebook command does not deliberately move the human's selection. The
 existing Notebook save and autosave behavior applies; this candidate does not
 add a separate MCP save-copy operation.
 
+## Worked browser example
+
+Open Python Notebook and QCodex in the same WebOS workspace. A request such as
+“Make a notebook that sums 4, 8 and 12, run it, and report the result” can use
+the following sequence. Replace the placeholders with values returned by the
+preceding calls.
+
+1. Call `mcp__notebook__list_windows` with `{}` and choose the returned window.
+2. Call `mcp__notebook__connect_window` with `{"window": NUMBER}`.
+3. Call `mcp__notebook__list_cells` with `{}` and use its first cell ID and revision.
+4. Call `mcp__notebook__write_cell` with `{"id": "FIRST_ID", "revision": "REVISION", "source": "values = [4, 8, 12]"}`.
+5. Call `mcp__notebook__insert_cell` with `{"revision": "NEW_REVISION", "position": 2, "type": "code", "source": "print(sum(values))"}`.
+6. Call `mcp__notebook__run_cell` for each returned cell ID in order, passing the latest revision. If a call reports `running`, wait before reading the result.
+7. Call `mcp__notebook__read_output` with the second cell ID and latest revision. The expected text is `24`.
+
+If the notebook changes, list it again and inspect the affected cells before
+continuing. The human can save a new notebook using **File → Save to My files**.
+An already linked notebook uses its existing autosave behavior. The native
+desktop prototype has a separate [worked example](https://github.com/CC-David-CC/codex/tree/qcodex/notebook-mcp/qcodex/examples/notebook)
+and its own local-file save operation.
+
 The provider requires the matching Notebook and Desktop changes and a viewer
 profile that enables Notebook. It must be packaged together with the signed
 service allowlist. This branch is a development candidate, not evidence of a
