@@ -27,6 +27,8 @@ test('Notebook tools are scoped to a listed, connected window and confirmed call
   assert.match(guide,/mcp__notebook.*list_windows.*connect_window.*list_cells/);
   assert.match(guide,/write_cell.*insert_cell.*run_cell.*read_output/);
   assert.match(guide,/stale revision.*list again/i);
+  assert.match(guide,/teaching graph.*matplotlib.*plt\.show\(\)/i);
+  assert.match(guide,/read_output is plain text.*does not let you see the graph/i);
   assert.doesNotMatch(desktopShell(undefined,undefined,undefined,[])[5],/For an open Python Notebook/);
   async function send(packet){
     const chunks=[];
