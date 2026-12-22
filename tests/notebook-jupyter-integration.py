@@ -47,10 +47,19 @@ with tempfile.TemporaryDirectory(prefix='nb-mcp-e2e-') as d:
     await call('run_cell',{id:inserted.id,revision:inserted.revision});
     const output=await call('read_output',{id:inserted.id,revision:inserted.revision});
     if(output.text!=='24\\n'||book.activeCell.model.id!==human||inputEvents!==0)throw Error('wrong output, changed human selection or self-cancelled edit');
+    const plot=await call('insert_cell',{revision:inserted.revision,position:3,type:'code',source:'import matplotlib.pyplot as plt\\nplt.plot(values, marker="o")\\nplt.xlabel("Measurement")\\nplt.ylabel("Value")\\nplt.show()'});
+    await call('run_cell',{id:plot.id,revision:plot.revision});
+    const kernel=frame.contentWindow.jupyterapp.shell.currentWidget.sessionContext.session.kernel;
+    for(let i=0;i<240&&kernel.status!=='idle';i++)await new Promise(r=>setTimeout(r,500));
+    if(kernel.status!=='idle')throw Error('Plot timed out');
+    await new Promise(r=>setTimeout(r,300));
+    const image=book.widgets[2].node.querySelector('.jp-OutputArea-output img');
+    if(!image||!image.naturalWidth||!image.naturalHeight)throw Error('Plot was not displayed');
     const data=frame.contentWindow.jupyterapp.shell.currentWidget.context.model.toJSON();
-    life.abort();return {output:output.text,cells:data.cells.length,notebook:data,humanSelectionUnchanged:true};
+    life.abort();return {output:output.text,cells:data.cells.length,notebook:data,humanSelectionUnchanged:true,plotDisplayed:true};
    }''')
-   assert result['cells']==2 and result['notebook']['cells'][1]['outputs'][0]['text'].strip()=='24'
+   assert result['cells']==3 and result['notebook']['cells'][1]['outputs'][0]['text'].strip()=='24'
+   assert result['notebook']['cells'][2]['outputs'][0]['data']['image/png']
    (root/'evidence').mkdir(exist_ok=True)
    (root/'evidence/synthetic-project.ipynb').write_text(json.dumps(result.pop('notebook'),indent=2)+'\n')
    print('PASS real Jupyter via QCodex MCP transport',result)

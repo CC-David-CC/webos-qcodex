@@ -28,6 +28,26 @@ An already linked notebook uses its existing autosave behavior. The native
 desktop prototype has a separate [worked example](https://github.com/CC-David-CC/codex/tree/qcodex/notebook-mcp/qcodex/examples/notebook)
 and its own local-file save operation.
 
+For a graph lesson, ask QCodex to plot plant height against time, label the
+axes and explain the trend. One example cell is:
+
+```python
+import matplotlib.pyplot as plt
+
+hours = [0, 1, 2, 3]
+height_cm = [2, 4, 6, 8]
+plt.plot(hours, height_cm, marker="o")
+plt.xlabel("Time (hours)")
+plt.ylabel("Plant height (cm)")
+plt.title("Plant growth")
+plt.show()
+```
+
+The PNG is displayed for the person in Notebook. `read_output` returns bounded
+plain text; it does not provide the agent visual access to the plot. The graph
+path has passed an isolated real JupyterLite/Pyodide MCP test, but the new
+graph update is not qualified on the live site until its release is tested.
+
 The provider requires the matching Notebook and Desktop changes and a viewer
 profile that enables Notebook. It must be packaged together with the signed
 service allowlist. The browser bridge currently requires an eligible selected
