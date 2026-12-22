@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {appMcp} from '../app-mcp.mjs';
+import {notebookMcp} from '../notebook-mcp.mjs';
+
+test('Notebook tools are scoped to a listed, connected window and confirmed calls',async t=>{
+  const life=new AbortController();t.after(()=>life.abort());
+  let linked=null,revision='r1';
+  const calls=[];
+  const api={
+    catalog:()=>[{id:'notebook',editor:true}],state:()=>({linked}),
+    directory:()=>[{window:'7',app:'notebook',access:'read-write',busy:false}],
+    async share(id){assert.equal(id,'7');linked={app:'notebook',window:'7',link:'link1'};return linked;},
+    async run(link,command,args){
+      assert.equal(link,'link1');assert.equal(command,'notebook-cells');calls.push(args);
+      if(args.action==='list')return {revision,cells:[{id:'one',type:'code',position:1}]};
+      if(args.revision!==revision)throw Error('stale');
+      if(args.action==='write')revision='r2';
+      return {id:args.id,revision,status:'changed'};
+    },
+  };
+  const providers=notebookMcp(api,life.signal);
+  assert.equal(providers.length,1);
+  const port=appMcp(providers,()=>true,life.signal);
+  async function send(packet){
+    const chunks=[];
+    const io={args:[],signal:life.signal,stdin:new ReadableStream({start(c){c.enqueue(new TextEncoder().encode(JSON.stringify(packet)+'\n'));c.close();}}),stdout:new WritableStream({write(c){chunks.push(c);}})};
+    const status=await port.commands.notebook_mcp(io);
+    return status?null:JSON.parse(Buffer.concat(chunks).toString());
+  }
+  const listing=await send({method:'tools/list'});
+  assert.equal(listing.result.tools.length,9);
+  let link=null,number=0;
+  async function call(name,args){
+    const callId='c'+(++number),namespace='mcp__notebook';
+    const stream=port.calls.start([{type:'namespace',name:namespace,tools:[{type:'function',name}]}]);
+    const item={type:'function_call',namespace,name,id:'fc_'+callId,call_id:callId,arguments:JSON.stringify(args)};
+    for(const [type,extra] of [['response.output_item.done',{output_index:0,item}],['response.completed',{response:{status:'completed',output:[item]}}]])
+      stream.push(new TextEncoder().encode('event: '+type+'\ndata: '+JSON.stringify({type,...extra})+'\n\n'));
+    const reply=await send({method:'tools/call',params:{name,arguments:args},providerCall:callId,listing:listing.listing,link,request:{operation:'op_'+number.toString(16).padStart(32,'0'),tool:namespace+'__'+name}});
+    if(Object.hasOwn(reply,'link'))link=reply.link;
+    return reply.result;
+  }
+  assert((await call('connect_window',{window:7})).isError);
+  assert.equal(JSON.parse((await call('list_windows',{})).content[0].text).windows[0].window,'7');
+  assert.equal(JSON.parse((await call('connect_window',{window:7})).content[0].text).connected,true);
+  assert.equal(JSON.parse((await call('list_cells',{})).content[0].text).revision,'r1');
+  assert.equal(JSON.parse((await call('write_cell',{id:'one',revision:'r1',source:'print(2)'})).content[0].text).revision,'r2');
+  assert((await call('write_cell',{id:'one',revision:'r1',source:'wrong'})).isError);
+  assert.equal(calls.length,3);
+  linked={app:'notebook',window:'8',link:'link2'};
+  assert((await call('list_cells',{})).isError);
+});

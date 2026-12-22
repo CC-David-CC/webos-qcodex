@@ -203,6 +203,7 @@ _APP_TOOLS = {'mcp__catalog': frozenset({'app_index', 'find_tools', 'describe_to
               'mcp__wordcraft': WORDCRAFT, 'mcp__gridcraft': GRIDCRAFT,
               'mcp__deckcraft': DECKCRAFT, 'mcp__pdfcraft': PDFCRAFT,
               'mcp__solidcraft': SOLIDCRAFT, 'mcp__photocraft': PHOTOCRAFT,
+              'mcp__notebook': frozenset({'list_windows', 'connect_window', 'list_cells', 'read_cell', 'write_cell', 'insert_cell', 'delete_cell', 'run_cell', 'read_output'}),
               'mcp__vectorcraft': frozenset({'flip_copy'}),
               'mcp__cadcraft': frozenset({'execute', 'inspect_drawing', 'new_drawing', 'open', 'save'}),
               'mcp__opencadstudio': frozenset({'execute', 'inspect_drawing', 'new_drawing', 'open', 'save'}),
