@@ -48,8 +48,10 @@ plain text. To send a plot to a vision-capable model, call
 `mcp__notebook__read_plot` with `{"id": "CELL_ID", "revision": "REVISION", "index": 1}`,
 using the latest cell revision. The one-based index selects a PNG output.
 A real local JupyterLite/Pyodide integration test verified the rendered image
-and its delivery through QCodex's MCP transport. The update is live; a separate
-model-driven live visual interpretation test remains in progress.
+and its delivery through QCodex's MCP transport. On the live site, a synthetic
+QCodex session using `qwen4-llm-49-gpu` created a Matplotlib graph, called
+`read_plot` and correctly read a randomly chosen value from its image. This is
+one visual test, not a guarantee of accuracy for every graph or model.
 
 The provider requires the matching Notebook and Desktop changes and a viewer
 profile that enables Notebook. It must be packaged together with the signed
