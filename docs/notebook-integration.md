@@ -30,9 +30,23 @@ and its own local-file save operation.
 
 The provider requires the matching Notebook and Desktop changes and a viewer
 profile that enables Notebook. It must be packaged together with the signed
-service allowlist. This branch is a development candidate, not evidence of a
-live deployment. The browser bridge currently requires an eligible selected
+service allowlist. The browser bridge currently requires an eligible selected
 editable Python cell and an active Python kernel.
+
+On December 22, 2026 the integration and worked guidance were deployed to
+ksu.codes in viewer release `ddabd9a622567f15da12b69fef0821ae1208c49ddd70544e1ad1479f69b4fc87`.
+A registered synthetic QCodex session on the preceding integration release
+made eight paired Notebook calls and read back `24` from a two-cell project.
+Separately, the current release saved a synthetic `.ipynb` through the File
+menu, downloaded it from Files and reopened it in Notebook. The model-created
+project was not itself saved during that test. A fresh browser QCodex terminal
+was also checked for the worked guidance.
+
+The live browser emitted a nonfatal unhandled `undefined` error during
+Notebook startup; the editor initialized and the save and reopen test passed.
+The prior billing test harness's fixed 400,000-token combined-grant assertion
+did not pass for the synthetic model run. Account charges reconciled; the grant
+limit behavior needs separate qualification.
 
 `tests/notebook-mcp.test.mjs` exercises the transport with a simulated Desktop.
 `tests/notebook-jupyter-integration.py` uses a real local JupyterLite kernel and
