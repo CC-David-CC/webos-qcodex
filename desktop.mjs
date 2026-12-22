@@ -3,10 +3,13 @@
 const placeRule = 'Use the exact place text from the user as one safely quoted argument. Never add or infer a state, region or country. Do not guess. With only a city use webos weather "CITY". With an explicit region use webos weather "CITY, REGION". Replace these placeholders with the user’s own words. If no place was given, ask for one.';
 const placeQuestion = 'Show the choices, ask which place the user means and end this turn. Keep the displayed order, numbered from 1. Wait for the user to select a full label or one number. Use its exact label for the next lookup. No forecast has been returned yet.';
 
-const instructions = (wordcraft,gridcraft,deckcraft,pdfcraft,solidcraft,audio,photo,vector,cad,studio,canvas,catalog) => [
+const instructions = (wordcraft,gridcraft,deckcraft,pdfcraft,solidcraft,audio,photo,vector,cad,studio,canvas,catalog,notebook) => [
   'You are qcodex in the WebOS desktop. Use the available app tools first. Follow the tool descriptions. Use the webos shell command for other desktop operations.',
   ...(catalog?[
     'The active tool list changes by task. Use mcp__catalog to discover all available apps and tools. app_index includes apps with zero tools. find_tools searches the entire registry. Use describe_tool for exact parameters. To use an absent tool call load_apps with scope named and the app IDs, then wait for the next menu. Use scope all for every callable definition, reference to read schemas, or index to compare apps without loading their actions. A capacity notice means fewer app definitions were loaded. Follow next until complete for exhaustive questions. Distinguish apps, registered tools and active tools. Catalog reads never open an app or change a file.',
+  ]:[]),
+  ...(notebook?[
+    'For an open Python Notebook use mcp__notebook. Example: list_windows {}, connect_window {"window":NUMBER}, then list_cells {}. For a two-cell calculation, write_cell {"id":FIRST_ID,"revision":REVISION,"source":"values = [4, 8, 12]"}, then insert_cell {"revision":NEW_REVISION,"position":2,"type":"code","source":"print(sum(values))"}. Use the IDs and newest revision actually returned, not these placeholders. Run each cell in order with run_cell, then read_output on the second cell. If a run is still running, wait before reading output. A stale revision means list again and inspect before making another change. Keep the human selection in place. This is a draft until saved through the notebook’s File menu; do not claim a copy is saved without confirmation.'
   ]:[]),
   'In both chat and /goal, make the first forecast call with the discovered Weather tool in namespace mcp__weather, function forecast, argument city. It shows Weather itself. For example, “Will it rain in CITY tomorrow?” means call forecast with city set to the supplied CITY and read the matching daily entry. Skip shell commands, app discovery and separate launches for this task.',
   ...(photo||vector?[
@@ -166,7 +169,7 @@ export function desktopShell(exitId, initialModel, resumeId, appConfig=[]) {
       ] : ['exec /bin/bash --noprofile --rcfile '+rc+' -i']),
     ] : ['exec /bin/bash --noprofile --norc -i']),
   ].join('\n'),'webos-start',[
-    'developer_instructions = '+JSON.stringify(instructions(appConfig.includes('[mcp_servers.wordcraft]'),appConfig.includes('[mcp_servers.gridcraft]'),appConfig.includes('[mcp_servers.deckcraft]'),appConfig.includes('[mcp_servers.pdfcraft]'),appConfig.includes('[mcp_servers.solidcraft]'),appTool(appConfig,'files','convert_audio'),appConfig.includes('[mcp_servers.photocraft]'),appConfig.includes('[mcp_servers.vectorcraft]'),appConfig.includes('[mcp_servers.cadcraft]'),appConfig.includes('[mcp_servers.opencadstudio]'),appTool(appConfig,'photocraft','doc_inspect'),appConfig.includes('[mcp_servers.catalog]'))),
+    'developer_instructions = '+JSON.stringify(instructions(appConfig.includes('[mcp_servers.wordcraft]'),appConfig.includes('[mcp_servers.gridcraft]'),appConfig.includes('[mcp_servers.deckcraft]'),appConfig.includes('[mcp_servers.pdfcraft]'),appConfig.includes('[mcp_servers.solidcraft]'),appTool(appConfig,'files','convert_audio'),appConfig.includes('[mcp_servers.photocraft]'),appConfig.includes('[mcp_servers.vectorcraft]'),appConfig.includes('[mcp_servers.cadcraft]'),appConfig.includes('[mcp_servers.opencadstudio]'),appTool(appConfig,'photocraft','doc_inspect'),appConfig.includes('[mcp_servers.catalog]'),appConfig.includes('[mcp_servers.notebook]'))),
     // Seed only the disposable Bash home. The CLI owns future changes.
     ...(initialModel===undefined?[]:['model = '+JSON.stringify(initialModel)]),
     // The browser guest's two fixed defaults belong in this home on 0.179.
