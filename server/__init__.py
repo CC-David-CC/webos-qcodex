@@ -141,7 +141,8 @@ def _local_items(value, depth=0):
 
 
 def _editor_image(namespace, name):
-    return ((namespace == 'mcp__wordcraft' and name in ('render_page', 'screenshot')
+    return ((namespace == 'mcp__notebook' and name == 'read_plot') or
+            (namespace == 'mcp__wordcraft' and name in ('render_page', 'screenshot')
              and name in WORDCRAFT) or
             (namespace == 'mcp__photocraft' and name in ('render_preview', 'ui_screenshot')
              and name in PHOTOCRAFT) or
@@ -203,7 +204,7 @@ _APP_TOOLS = {'mcp__catalog': frozenset({'app_index', 'find_tools', 'describe_to
               'mcp__wordcraft': WORDCRAFT, 'mcp__gridcraft': GRIDCRAFT,
               'mcp__deckcraft': DECKCRAFT, 'mcp__pdfcraft': PDFCRAFT,
               'mcp__solidcraft': SOLIDCRAFT, 'mcp__photocraft': PHOTOCRAFT,
-              'mcp__notebook': frozenset({'list_windows', 'connect_window', 'list_cells', 'read_cell', 'write_cell', 'insert_cell', 'delete_cell', 'run_cell', 'read_output'}),
+              'mcp__notebook': frozenset({'list_windows', 'connect_window', 'list_cells', 'read_cell', 'write_cell', 'insert_cell', 'delete_cell', 'run_cell', 'read_output', 'read_plot'}),
               'mcp__vectorcraft': frozenset({'flip_copy'}),
               'mcp__cadcraft': frozenset({'execute', 'inspect_drawing', 'new_drawing', 'open', 'save'}),
               'mcp__opencadstudio': frozenset({'execute', 'inspect_drawing', 'new_drawing', 'open', 'save'}),
@@ -310,6 +311,9 @@ def _client_tool(tool):
         if ns == 'mcp__photocraft' and len(members) == 1:
             # Accept the previous complete copy-only namespace during a rollout.
             allowed = frozenset({'flip_copy'})
+        if ns == 'mcp__notebook' and len(members) == len(allowed) - 1:
+            # Existing tabs retain the preceding complete text-only menu.
+            allowed = allowed - {'read_plot'}
         if (not set(tool) <= {'type','name','description','tools'} or
                 len(members) != len(allowed)):
             return False
