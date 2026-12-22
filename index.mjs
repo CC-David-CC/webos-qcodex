@@ -10,6 +10,7 @@ import {desktopMcp} from './desktop-mcp.mjs';
 import {weatherMcp} from './weather-mcp.mjs';
 import {wordcraftMcp} from './wordcraft-mcp.mjs';
 import {gridcraftMcp} from './gridcraft-mcp.mjs';
+import {notebookMcp} from './notebook-mcp.mjs';
 import {deckcraftMcp} from './deckcraft-mcp.mjs';
 import {pdfcraftMcp} from './pdfcraft-mcp.mjs';
 import {cadcraftMcp,opencadstudioMcp} from './cadcraft-mcp.mjs';
@@ -467,7 +468,7 @@ export function mount(host) {
       const device = projectFs(home,{valid,signal,notifyError:() => {
         if (valid()) host.ui.feedback('Could not save a file. Check for changes in Files.');
       }});
-      const providers=[...weatherMcp(desktop,forecast),...filesMcp(desktop,documentTool,answers,{audioTool,audioFailure}),...photocraft,...vectorMcp(desktop),...desktopMcp(desktop),...wordcraft,...gridcraft,...deckcraft,...pdfcraft,...solidcraft,...cadcraftMcp(desktop,answers),...opencadstudioMcp(desktop,answers)];
+      const providers=[...weatherMcp(desktop,forecast),...filesMcp(desktop,documentTool,answers,{audioTool,audioFailure}),...photocraft,...vectorMcp(desktop),...desktopMcp(desktop),...wordcraft,...gridcraft,...deckcraft,...pdfcraft,...solidcraft,...notebookMcp(desktop,turns.signal),...cadcraftMcp(desktop,answers),...opencadstudioMcp(desktop,answers)];
       const guest=appConnector(account).connect({
         desktop,providers,alive:()=>valid()&&!closing,signal:turns.signal,answers,
       });
