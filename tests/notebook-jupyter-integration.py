@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory(prefix='nb-mcp-e2e-') as d:
     const {notebookMcp}=await import('/qcodex/notebook-mcp.mjs');
     const bridge=window.__notebookProgram,frame=document.querySelector('iframe');
     const book=frame.contentWindow.jupyterapp.shell.currentWidget.content;
-    const human=book.activeCell.model.id,life=new AbortController();
+    const human=book.activeCell.model.id,life=new AbortController();let inputEvents=0;bridge.onInput(()=>inputEvents++,life.signal);
     let linked=null;const guard=Object.assign(()=>{}, {refresh:async()=>{}});
     const host={catalog:()=>[{id:'notebook',editor:true}],state:()=>({linked}),
       directory:()=>[{window:'7',app:'notebook',access:'read-write',busy:false}],
@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory(prefix='nb-mcp-e2e-') as d:
     await call('run_cell',{id:a,revision:inserted.revision});
     await call('run_cell',{id:inserted.id,revision:inserted.revision});
     const output=await call('read_output',{id:inserted.id,revision:inserted.revision});
-    if(output.text!=='24\\n'||book.activeCell.model.id!==human)throw Error('wrong output or changed human selection');
+    if(output.text!=='24\\n'||book.activeCell.model.id!==human||inputEvents!==0)throw Error('wrong output, changed human selection or self-cancelled edit');
     const data=frame.contentWindow.jupyterapp.shell.currentWidget.context.model.toJSON();
     life.abort();return {output:output.text,cells:data.cells.length,notebook:data,humanSelectionUnchanged:true};
    }''')
