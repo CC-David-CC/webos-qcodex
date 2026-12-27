@@ -191,3 +191,35 @@ test('the first-call and completion instructions follow the available artwork se
     if(choice.length)assert.match(guidance,/Skip the shell.*leaves its window open.*Do not link, inspect or reopen.*Stop on refusal/);
   }
 });
+
+test('one matched VectorCraft flip reaches only the SVG writer and cannot be replayed',async()=>{
+  const lifetime=new AbortController(),{signal}=lifetime;
+  const args={file:'/workspace/Pictures/Signal.svg',output:'Reflection.svg'};
+  const namespace='mcp__vectorcraft',calls=[];
+  const providers=vectorMcp({
+    catalog:()=>[{id:'files'},{id:'vectorcraft'}],
+    async flipVector(file,output,cancel,request){
+      cancel.throwIfAborted();
+      calls.push({file,output,tool:request.tool});
+      return {path:'/workspace/Pictures/'+output,format:'svg'};
+    }
+  });
+  const guest=appMcp(providers,()=>true,signal);
+  const invoke=async packet=>{
+    const io=message(packet,signal),code=await guest.commands.vectorcraft_mcp(io);
+    return code?null:JSON.parse(Buffer.concat(io.output).toString());
+  };
+  const {listing,result}=await invoke({method:'tools/list'});
+  const tools=[{type:'namespace',name:namespace,tools:result.tools.map(t=>
+    ({type:'function',name:t.name,description:t.description,parameters:t.inputSchema}))}];
+  const call_id='call_'+randomUUID(),operation='op_'+randomUUID().replaceAll('-','');
+  const item={type:'function_call',id:'fc_'+randomUUID(),namespace,name:command,call_id,arguments:JSON.stringify(args)};
+  const events=[{type:'response.output_item.done',output_index:0,item},{type:'response.completed',response:{status:'completed',output:[item]}}];
+  guest.calls.start(tools).push(new TextEncoder().encode(events.map(e=>'event: '+e.type+'\ndata: '+JSON.stringify(e)+'\n\n').join('')));
+  const packet={method:'tools/call',listing,providerCall:call_id,params:{name:command,arguments:args},
+    request:{operation,tool:namespace+'__'+command},link:null};
+  assert.equal((await invoke(packet)).result.isError,false);
+  assert.equal(await invoke(packet),null);
+  assert.deepEqual(calls,[{...args,tool:packet.request.tool}]);
+  lifetime.abort();
+});

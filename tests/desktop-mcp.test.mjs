@@ -48,3 +48,22 @@ test('losing the terminal while the host is opening never returns a false launch
   const task=server({method:'tools/call',params:{name:'launch_app',arguments:{app:'files'}}},cancel.signal);
   await assert.rejects(task,{name:'AbortError'});
 });
+
+test('each desktop tool hands the verified arguments to the host once',async()=>{
+  const controller=new AbortController(),log=[];
+  const [{server}]=desktopMcp({windowCommands,async manageWindow(name,args){
+    log.push([name,args]);
+    return {ok:true};
+  }});
+  for(const [name,args] of [
+    ['list_apps',{}],['launch_app',{app:'files'}],['list_windows',{}],
+    ['focus_window',{target:'w1'}],['arrange_window',{target:'w1',layout:'left'}]
+  ]){
+    const before=log.length;
+    const reply=await server({method:'tools/call',params:{name,arguments:args}},controller.signal);
+    assert.equal(reply.result.isError,false,name);
+    assert.equal(log.length,before+1);
+    assert.deepEqual(log.at(-1),[name,args]);
+  }
+  controller.abort();
+});

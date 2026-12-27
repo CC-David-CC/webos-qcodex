@@ -23,3 +23,21 @@ class Menu(TestCase):
                     msg['body']['input'][-2]['name'] = 'unregistered_fixture_action'
                     with self.assertRaises(web.HTTPBadRequest):
                         decode(json.dumps(msg).encode(), msg['requestId'])
+
+    def test_browser_client_history(self):
+        # Observed in the 0.179 terminal. These are client tools, outside
+        # the WebOS application registry. Do not execute thread actions.
+        ns = 'mcp__codex_tui'
+        names = {
+            'create_thread', 'create_worktree', 'fork_thread',
+            'get_worktree_creation_status', 'list_archived_threads',
+            'list_threads', 'list_worktrees', 'open_in_codex', 'read_thread',
+            'send_message_to_thread', 'set_thread_archived',
+            'set_thread_title', 'wait_threads',
+        }
+        for name in sorted(names):
+            with self.subTest(name=name):
+                msg = packet()
+                msg['body']['tools'] = [group(ns, names)]
+                msg['body']['input'].extend(pair(name, '{}', ns))
+                decode(json.dumps(msg).encode(), msg['requestId'])

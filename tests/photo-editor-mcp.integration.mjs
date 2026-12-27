@@ -1,3 +1,4 @@
+import {requiredFields} from './schema-sample.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -27,6 +28,15 @@ async function setup(t) {
       assert.ok(Object.isFrozen(request));
       assert.equal(request.tool,'mcp__photocraft__'+name);
       ops.push(request);
+      if(name==='doc_close'){
+        state.linked=null;
+        return {...result({closed:true,path}),status:'closed'};
+      }
+      if(["doc_export_layers","doc_export_data_sets"].includes(name))return result({files:[args.dir+"/test.png"],count:1});
+      if(['render_preview','ui_screenshot'].includes(name)){
+        const data='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+        return {content:[{type:'image',mimeType:'image/png',data}],isError:false};
+      }
       if(name==='doc_save'){
         state.linked=null;
         return {...result({path:args.path??path}),status:'saved',savedPath:(args.path??path).slice(11)};
@@ -123,4 +133,25 @@ test('shape, bounds and an unconfirmed write do not fall back to another tool',a
   assert.ok((await h.call('doc_save')).isError);
   h.api.photocraft=async()=>refused('check');
   assert.ok((await h.call('doc_inspect')).isError);
+});
+
+test('every linked canvas command crosses the provider with only its advertised fields',async t=>{
+  const h=await setup(t);
+  assert.equal((await h.call('doc_open',{path})).isError,false);
+  for(const {name,inputSchema} of tools){
+    if(['flip_copy','doc_open','doc_new','doc_inspect','doc_export','doc_save','doc_close'].includes(name))continue;
+    assert.equal((await h.call('doc_inspect')).isError,false);
+    const args=requiredFields(inputSchema);
+    if(args.dir)args.dir='/workspace/Pictures';
+    if('path' in args)args.path='/workspace/Pictures/Example.'+(name==='doc_import_data_sets'?'csv':'png');
+    const before=h.ops.length;
+    assert.equal((await h.call(name,args)).isError,false,name);
+    assert.equal(h.ops.length,before+1,name);
+    assert.equal(h.ops.at(-1).tool,'mcp__photocraft__'+name);
+    assert.equal((await h.call(name,{...args,unknownFixtureField:1})).isError,true);
+    assert.equal(h.ops.length,before+1);
+  }
+  assert.equal((await h.call('doc_inspect')).isError,false);
+  assert.equal((await h.call('doc_close')).isError,false);
+  assert.equal(h.state.linked,null);
 });

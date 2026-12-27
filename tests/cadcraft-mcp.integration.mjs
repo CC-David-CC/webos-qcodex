@@ -223,6 +223,7 @@ test('OpenCADStudio and CADCraft keep separate requests, windows and save receip
     assert.equal(data(await studio('execute',args)).entityCount,2);
     assert.equal(h.writes.at(-1).request.tool,'mcp__opencadstudio__execute');
   }
+  assert.equal(data(await studio('inspect_drawing')).entityCount,2);
   assert.deepEqual(data(await studio('save',{path:source})),{path:source});
   assert.equal(h.state.linked,null);
   assert.deepEqual(data(await studio('open',{path:source})),{status:'Ready',path:source});

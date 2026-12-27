@@ -1,3 +1,4 @@
+import {requiredFields} from './schema-sample.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
@@ -574,4 +575,29 @@ test('shell history uses only the three linked controls and the panel describes 
     assert.ok(!button(name).hidden&&!button(name).disabled);
     assert.match(button(name).title,/Separate mode.*Shared mode/);
   }
+});
+
+// These checks exercise the browser provider up to a synthetic editor.
+// An argument derived from a schema does not establish meaningful PDF output.
+test('every remaining PDF tool passes its registered arguments to the linked writer exactly once',async t=>{
+  const h=await fixture(t);
+  await h.call('doc_open',{path:source});
+  const special=['doc_open','doc_save_copy','doc_list','edit_undo','edit_redo','doc_inspect','undo_human_edit',
+    'comment_image_preview','model_render','page_render','render_preview','ui_screenshot'];
+  const visited=[];
+  for(const {name,inputSchema} of h.listings.pdfcraft.result.tools){
+    if(special.includes(name))continue;
+    const args=requiredFields(inputSchema);
+    if(inputSchema.properties.doc)args.doc=doc;
+    const n=h.writes.length;
+    const reply=await h.call(name,args);
+    assert.equal(h.writes.length,n+1,name);
+    assert.equal(h.writes.at(-1).name,name);
+    assert.equal(reply.isError,false,name);
+    visited.push(name);
+    const refused=await h.call(name,{...args,unknownFixtureField:1});
+    assert.equal(refused.isError,true,name);
+    assert.equal(h.writes.length,n+1,name);
+  }
+  assert.equal(visited.length,150-special.length);
 });
