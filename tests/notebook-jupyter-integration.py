@@ -7,6 +7,13 @@ with tempfile.TemporaryDirectory(prefix='nb-mcp-e2e-') as d:
  p=Path(d)
  shutil.copy(installed/'notebook.py',p/'notebook.py')
  bridge=(installed/'bridge.js').read_text().replace('  window.operate = async', '  window.__notebookProgram = api;\n  window.operate = async')
+ bridge=bridge.replace('const {connectNotebookProgram}', 'const {connectNotebookProgram,saveNotebookCopy}').replace(
+    'path:()=>path}', '''path:()=>path,saveCopy:(name,check)=>saveNotebookCopy({
+       storage:"mirror",valid:current,path:p=>p,files:{
+         async sync(){},async stat(p){if(!window.saved?.[p])throw Error("File not found.");return {};},
+         async write(p,data,expected){if(expected!==null||window.saved?.[p])throw Error("overwrite");window.saved={[p]:data};return {};},
+         async read(p){return {data:new TextEncoder().encode(window.saved[p])};}
+       }},name,path,widget.context.model,check)}''')
  (p/'bridge.js').write_text(bridge)
  shutil.copytree(installed/'runtime',p/'runtime',symlinks=True)
  sys.path.insert(0,str(p))
@@ -40,24 +47,44 @@ with tempfile.TemporaryDirectory(prefix='nb-mcp-e2e-') as d:
     const listing=await send({method:'tools/list'});let link=null,n=0;
     async function call(name,args){const id='c'+(++n),ns='mcp__notebook';const stream=port.calls.start([{type:'namespace',name:ns,tools:[{type:'function',name}]}]);const item={type:'function_call',namespace:ns,name,id:'fc_'+id,call_id:id,arguments:JSON.stringify(args)};for(const [type,extra] of [['response.output_item.done',{output_index:0,item}],['response.completed',{response:{status:'completed',output:[item]}}]])stream.push(new TextEncoder().encode('event: '+type+'\\ndata: '+JSON.stringify({type,...extra})+'\\n\\n'));const reply=await send({method:'tools/call',params:{name,arguments:args},providerCall:id,listing:listing.listing,link,request:{operation:'op_'+n.toString(16).padStart(32,'0'),tool:ns+'__'+name}});if(Object.hasOwn(reply,'link'))link=reply.link;if(reply.result.isError)throw Error(JSON.stringify(reply.result));return name==='read_plot'?reply.result:JSON.parse(reply.result.content[0].text)}
     await call('list_windows',{});await call('connect_window',{window:7});
-    const list=await call('list_cells',{}),a=list.cells[0].id;
-    const write=await call('write_cell',{id:a,revision:list.revision,source:'values = [4, 8, 12]'});
-    const inserted=await call('insert_cell',{revision:write.revision,position:2,type:'code',source:'print(sum(values))'});
-    await call('run_cell',{id:a,revision:inserted.revision});
-    await call('run_cell',{id:inserted.id,revision:inserted.revision});
-    const output=await call('read_output',{id:inserted.id,revision:inserted.revision});
+    await call('list_cells',{});
+    await call('read_cell',{position:1});
+    const write=await call('write_cell',{position:1,source:'values = [4, 8, 12]'});
+    const inserted=await call('insert_cell',{position:2,type:'code',source:'print(sum(values))'});
+    await call('run_cell',{position:1});
+    await call('run_cell',{position:2});
+    const output=await call('read_output',{position:2});
     if(output.text!=='24\\n'||book.activeCell.model.id!==human||inputEvents!==0)throw Error('wrong output, changed human selection or self-cancelled edit');
-    const plot=await call('insert_cell',{revision:inserted.revision,position:3,type:'code',source:'import matplotlib.pyplot as plt\\nplt.plot(values, marker="o")\\nplt.xlabel("Measurement")\\nplt.ylabel("Value")\\nplt.show()'});
-    await call('run_cell',{id:plot.id,revision:plot.revision});
+    await call('read_cell',{position:1});
+    await call('read_cell',{position:2});
+    let refused=false;
+    try{await call('write_cell',{position:1,source:'wrong'});}catch{refused=true;}
+    if(!refused)throw Error('wrong target accepted');
+    await call('insert_cell',{position:3,source:'raise RuntimeError("synthetic")'});
+    const failure=await call('run_all',{});
+    if(failure.cell!==3||failure.status!=='error')throw Error('did not stop on error '+JSON.stringify(failure));
+    await call('read_cell',{position:3});
+    await call('delete_cell',{position:3});
+    const clean=await call('run_all',{});
+    if(clean.status!=='completed'||clean.results.at(-1).text.trim()!=='24')throw Error('wrong rerun');
+    const plot=await call('insert_cell',{position:3,type:'code',source:'import matplotlib.pyplot as plt\\nplt.plot(values, marker="o")\\nplt.xlabel("Measurement")\\nplt.ylabel("Value")\\nplt.show()'});
+    await call('run_cell',{position:3});
     const kernel=frame.contentWindow.jupyterapp.shell.currentWidget.sessionContext.session.kernel;
     for(let i=0;i<240&&kernel.status!=='idle';i++)await new Promise(r=>setTimeout(r,500));
     if(kernel.status!=='idle')throw Error('Plot timed out');
     await new Promise(r=>setTimeout(r,300));
     const image=book.widgets[2].node.querySelector('.jp-OutputArea-output img');
     if(!image||!image.naturalWidth||!image.naturalHeight)throw Error('Plot was not displayed');
-    const vision=await call('read_plot',{id:plot.id,revision:plot.revision,index:1});
+    const vision=await call('read_plot',{position:3,index:1});
     if(vision.content[0]?.type!=='image'||vision.content[0]?.mimeType!=='image/png'||!vision.content[0]?.data?.startsWith('iVBOR'))throw Error('Plot not returned as an MCP image');
     const data=frame.contentWindow.jupyterapp.shell.currentWidget.context.model.toJSON();
+    const saved=await call('save_copy',{filename:'check.ipynb'});
+    if(saved.status!=='saved'||JSON.stringify(data)!==window.saved['/Documents/check.ipynb'])throw Error('save copy mismatch');
+    for(const filename of ['check.ipynb','../escape.ipynb']){
+      let denied=false;
+      try{await call('save_copy',{filename});}catch{denied=true;}
+      if(!denied)throw Error('unsafe copy');
+    }
     life.abort();return {output:output.text,cells:data.cells.length,notebook:data,humanSelectionUnchanged:true,plotDisplayed:true,plotReturnedToModel:true};
    }''')
    assert result['cells']==3 and result['notebook']['cells'][1]['outputs'][0]['text'].strip()=='24'

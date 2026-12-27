@@ -11,7 +11,7 @@ from webos_qcodex import decode
 
 NS = 'mcp__notebook'
 NAMES = frozenset({'list_windows','connect_window','list_cells','read_cell','write_cell',
-                   'insert_cell','delete_cell','run_cell','read_output','read_plot'})
+                   'insert_cell','delete_cell','run_cell','read_output','read_plot','run_all','save_copy'})
 
 
 class NotebookRelay(TestCase):
@@ -23,7 +23,8 @@ class NotebookRelay(TestCase):
 
     def test_exact_tools_and_history(self):
         self.send([group(ns=NS,names=NAMES)],pair('list_cells','{}',ns=NS))
-        self.send([group(ns=NS,names=NAMES-{'read_plot'})],pair('list_cells','{}',ns=NS))
+        self.send([group(ns=NS,names=NAMES-{'run_all','save_copy'})])
+        self.send([group(ns=NS,names=NAMES-{'run_all','save_copy','read_plot'})],pair('list_cells','{}',ns=NS))
         for names in (NAMES-{'run_cell'}, NAMES|{'execute_shell'}):
             with self.assertRaises(web.HTTPBadRequest):
                 self.send([group(ns=NS,names=names)])

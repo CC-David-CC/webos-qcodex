@@ -16,6 +16,7 @@ test('Notebook tools are scoped to a listed, connected window and confirmed call
       assert.equal(link,'link1');assert.equal(command,'notebook-cells');calls.push(args);
       if(args.action==='list')return {revision,cells:[{id:'one',type:'code',position:1}]};
       if(args.revision!==revision)throw Error('stale');
+      if(args.action==='read')return {revision,id:args.id,position:1,source:'x'};
       if(args.action==='image')return {id:args.id,revision,index:args.index,mimeType:'image/png',data:'iVBORw0KGgoAAAANSUhEUg=='};
       if(args.action==='write')revision='r2';
       return {id:args.id,revision,status:'changed'};
@@ -26,7 +27,7 @@ test('Notebook tools are scoped to a listed, connected window and confirmed call
   const port=appMcp(providers,()=>true,life.signal);
   const guide=desktopShell(undefined,undefined,undefined,port.config)[5];
   assert.match(guide,/mcp__notebook.*list_windows.*connect_window.*list_cells/);
-  assert.match(guide,/write_cell.*insert_cell.*run_cell.*read_output/);
+  assert.match(guide,/write_cell.*insert_cell.*run_all.*save_copy/s);
   assert.match(guide,/stale revision.*list again/i);
   assert.match(guide,/teaching graph.*matplotlib.*plt\.show\(\)/i);
   assert.match(guide,/read_plot.*vision-capable model/i);
@@ -38,7 +39,7 @@ test('Notebook tools are scoped to a listed, connected window and confirmed call
     return status?null:JSON.parse(Buffer.concat(chunks).toString());
   }
   const listing=await send({method:'tools/list'});
-  assert.equal(listing.result.tools.length,10);
+  assert.equal(listing.result.tools.length,12);
   let link=null,number=0;
   async function call(name,args){
     const callId='c'+(++number),namespace='mcp__notebook';
@@ -53,9 +54,13 @@ test('Notebook tools are scoped to a listed, connected window and confirmed call
   assert((await call('connect_window',{window:7})).isError);
   assert.equal(JSON.parse((await call('list_windows',{})).content[0].text).windows[0].window,'7');
   assert.equal(JSON.parse((await call('connect_window',{window:7})).content[0].text).connected,true);
-  assert.equal(JSON.parse((await call('list_cells',{})).content[0].text).revision,'r1');
-  assert.equal(JSON.parse((await call('write_cell',{id:'one',revision:'r1',source:'print(2)'})).content[0].text).revision,'r2');
-  const plot=await call('read_plot',{id:'one',revision:'r2',index:1});
+  assert.equal(JSON.parse((await call('list_cells',{})).content[0].text).cells[0].position,1);
+  assert((await call('write_cell',{position:1,source:'wrong'})).isError);
+  assert(!(await call('read_cell',{position:1})).isError);
+  assert((await call('write_cell',{source:'wrong'})).isError);
+  assert(!(await call('write_cell',{position:1,source:'print(2)'})).isError);
+  assert.deepEqual(calls.at(-1),{action:'write',id:'one',revision:'r1',position:1,source:'print(2)'});
+  const plot=await call('read_plot',{position:1,index:1});
   assert.deepEqual(plot.content[0],{type:'image',mimeType:'image/png',data:'iVBORw0KGgoAAAANSUhEUg=='});
   assert.equal(JSON.parse(plot.content[1].text).index,1);
   assert((await call('write_cell',{id:'one',revision:'r1',source:'wrong'})).isError);

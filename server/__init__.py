@@ -204,7 +204,7 @@ _APP_TOOLS = {'mcp__catalog': frozenset({'app_index', 'find_tools', 'describe_to
               'mcp__wordcraft': WORDCRAFT, 'mcp__gridcraft': GRIDCRAFT,
               'mcp__deckcraft': DECKCRAFT, 'mcp__pdfcraft': PDFCRAFT,
               'mcp__solidcraft': SOLIDCRAFT, 'mcp__photocraft': PHOTOCRAFT,
-              'mcp__notebook': frozenset({'list_windows', 'connect_window', 'list_cells', 'read_cell', 'write_cell', 'insert_cell', 'delete_cell', 'run_cell', 'read_output', 'read_plot'}),
+              'mcp__notebook': frozenset({'list_windows', 'connect_window', 'list_cells', 'read_cell', 'write_cell', 'insert_cell', 'delete_cell', 'run_cell', 'read_output', 'read_plot', 'run_all', 'save_copy'}),
               'mcp__vectorcraft': frozenset({'flip_copy'}),
               'mcp__cadcraft': frozenset({'execute', 'inspect_drawing', 'new_drawing', 'open', 'save'}),
               'mcp__opencadstudio': frozenset({'execute', 'inspect_drawing', 'new_drawing', 'open', 'save'}),
@@ -311,9 +311,13 @@ def _client_tool(tool):
         if ns == 'mcp__photocraft' and len(members) == 1:
             # Accept the previous complete copy-only namespace during a rollout.
             allowed = frozenset({'flip_copy'})
-        if ns == 'mcp__notebook' and len(members) == len(allowed) - 1:
-            # Existing tabs retain the preceding complete text-only menu.
-            allowed = allowed - {'read_plot'}
+        if ns == 'mcp__notebook':
+            # Preserve the two complete menus advertised by older tabs.
+            old = allowed - {'run_all', 'save_copy'}
+            if len(members) == len(old):
+                allowed = old
+            elif len(members) == len(old) - 1:
+                allowed = old - {'read_plot'}
         if (not set(tool) <= {'type','name','description','tools'} or
                 len(members) != len(allowed)):
             return False

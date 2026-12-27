@@ -1,32 +1,33 @@
 # Notebook MCP integration
 
 The browser provider discovers a compatible Notebook window and exposes its
-native cell registry as `mcp__notebook__*`. Cells have stable IDs and an opaque
-revision. List cells before editing and use the newest revision for each call.
-The Notebook command does not deliberately move the human's selection. The
-existing Notebook save and autosave behavior applies; this integration does not
-add a separate MCP save-copy operation.
+native cell registry as `mcp__notebook__*`. QCodex maps one-based positions to stable cell IDs
+and an opaque revision for each connected window. A stale edit is refused.
+Reading a cell selects it for the agent without moving the human cursor.
 
 ## Worked browser example
 
-Open Python Notebook and QCodex in the same WebOS workspace. A request such as
-“Make a notebook that sums 4, 8 and 12, run it, and report the result” can use
-the following sequence. Replace the placeholders with values returned by the
-preceding calls.
+Open Python Notebook and QCodex in the same workspace. Ask “Make a notebook
+that sums 4, 8 and 12, run it, and save a copy called sums.ipynb.”
 
 1. Call `mcp__notebook__list_windows` with `{}` and choose the returned window.
 2. Call `mcp__notebook__connect_window` with `{"window": NUMBER}`.
-3. Call `mcp__notebook__list_cells` with `{}` and use its first cell ID and revision.
-4. Call `mcp__notebook__write_cell` with `{"id": "FIRST_ID", "revision": "REVISION", "source": "values = [4, 8, 12]"}`.
-5. Call `mcp__notebook__insert_cell` with `{"revision": "NEW_REVISION", "position": 2, "type": "code", "source": "print(sum(values))"}`.
-6. Call `mcp__notebook__run_cell` for each returned cell ID in order, passing the latest revision. If a call reports `running`, wait before reading the result.
-7. Call `mcp__notebook__read_output` with the second cell ID and latest revision. The expected text is `24`.
+3. Call `list_cells` with `{}` and check the empty first cell.
+4. Call `read_cell` with `{"position":1}`, then immediately call
+   `write_cell` with `{"position":1,"source":"values = [4, 8, 12]"}`.
+5. Call `insert_cell` with `{"position":2,"source":"print(sum(values))"}`.
+6. Call `run_all` with `{}` to restart Python and run from the top.
+   Check that execution completed and `read_output` at position 2 gives 24.
+7. Call `save_copy` with `{"filename":"sums.ipynb"}`. Check the receipt and
+   open the copy from Documents in Files.
 
-If the notebook changes, list it again and inspect the affected cells before
-continuing. The human can save a new notebook using **File → Save to My files**.
-An already linked notebook uses its existing autosave behavior. The native
-desktop prototype has a separate [worked example](https://github.com/CC-David-CC/codex/tree/qcodex/notebook-mcp/qcodex/examples/notebook)
-and its own local-file save operation.
+After a human edit, list the cells again. Read the target position immediately
+before a write or deletion. Use `run_cell` for one cell in the existing kernel.
+A run that stops on an error, timeout or still-running cell leaves later cells
+unexecuted. Check the result before saving. Copies require signed persistent
+storage and a new filename. Existing links continue to autosave to their original
+path. To preserve a milestone, open a duplicate when continuing the
+[seven-step project](https://github.com/CC-David-CC/codex/blob/d91dee4f/qcodex/examples/notebook/PROJECT.md).
 
 For a graph lesson, ask QCodex to plot plant height against time, label the
 axes and explain the trend. One example cell is:
@@ -45,8 +46,8 @@ plt.show()
 
 The PNG is displayed for the person in Notebook. `read_output` returns bounded
 plain text. To send a plot to a vision-capable model, call
-`mcp__notebook__read_plot` with `{"id": "CELL_ID", "revision": "REVISION", "index": 1}`,
-using the latest cell revision. The one-based index selects a PNG output.
+`mcp__notebook__read_plot` with `{"position": 1, "index": 1}`,
+after listing the cells. The one-based index selects a PNG output.
 A real local JupyterLite/Pyodide integration test verified the rendered image
 and its delivery through QCodex's MCP transport. On the live site, a synthetic
 QCodex session using `qwen4-llm-49-gpu` created a Matplotlib graph, called
