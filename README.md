@@ -6,6 +6,8 @@ Sign in, open **Programming → qcodex → Open terminal**, run `qcodex` and men
 
 The ARM64 terminal discovers **mcp__guitarcraft** when the viewer enables the editor and its bundle. The browser registers the native `score_info`, `list_commands`, `edit`, `transpose` and `convert` definitions plus `new_score` and `open_score`. Use `@current` or the exact linked path under `/workspace/`. The shared score and its cursor have one undo history. A confirmed GP edit ends the current link. Reopen the saved file to continue. Inspect again if someone moved the cursor or changed the score. Never retry a write with an unknown outcome without first checking Files.
 
+GuitarCraft can export PDF and SVG directly. “In GuitarCraft export Proof.pdf” keeps the score tools active. To use a second editor, name it explicitly, for example “Export a PDF in GuitarCraft, then open it in PdfCraft.” The catalog and `load_apps` remain available for other apps.
+
 See the [GuitarCraft argument examples](https://github.com/CC-David-CC/GuitarCraft/blob/webos-integration/webos/README.md#example-arguments) and the [WebOS integration](https://github.com/CC-David-CC/WebOS/tree/webos/guitarcraft). Build with the matching `apps/guitarcraft` sibling. Run `node --test tests/guitarcraft-mcp.integration.mjs` and the Python relay tests in `tests/test_guitarcraft_relay.py`. The signed service accepts the complete seven-function namespace. The launcher, editor, Files resolver, catalog and service must be upgraded together.
 
 ## Getting started

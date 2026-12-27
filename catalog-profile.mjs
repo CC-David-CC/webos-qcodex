@@ -32,6 +32,24 @@ app_queries = re.compile(r'\b(?:all|every|entire|whole|across|list|available|ins
 
 all_apps = re.compile(r'\b(?:all|every|entire|whole|across)\b(?:[ \t\w+,-]{0,42})\b(?:apps?|applications?|catalog|namespaces?|registry)\b', re.I)
 
+# GuitarCraft renders both formats itself. A destination suffix is not a
+# request to load an entire second editor. Keep input files and explicit
+# mentions of that editor, even when the same format also occurs as output.
+score_output = re.compile(
+    r'\b(?:export|render|print|(?:save|convert)\b[^\n,;]{0,68}?\b(?:to|as|into))'
+    r'(?:[ \t]+(?:it|this|the|score|sheet|as|to|a|an|create|copy|file|named|called|[^\s,;]+\.gp[345x]?)){0,8}'
+    r'[ \t]+(?:["\x27][^"\x27\n]{1,120}\.|[^\s,;]{1,120}\.)?\Z')
+
+def score_export_focus(focus, last, text):
+    if 'guitarcraft' not in focus and (last != {'guitarcraft'} or focus - {'pdfcraft', 'vectorcraft'}):
+        return
+    for app, suffix in (('pdfcraft', 'pdf'), ('vectorcraft', 'svg')):
+        if app not in focus or app in text:
+            continue
+        if all(m[0] == suffix and score_output.search(text[max(0, m.start()-220):m.start()])
+               for m in re.finditer(app_terms[app], text)):
+            focus.discard(app)
+
 def catalog_text(parts):
     if isinstance(parts,str):
         return parts
@@ -94,6 +112,7 @@ def catalog_preference(items, providers):
             focus = {app for app in providers if app not in catalog_base and (
                 re.search(r'(?<![a-z0-9])'+re.escape(app)+r'(?![a-z0-9])',text) or
                 app in app_terms and re.search(app_terms[app],text))}
+            score_export_focus(focus, last, text)
             # A question about all tools in one app stays with that app.
             broad = all_apps.search(text) if focus else app_queries.search(text)
             scope = 'all' if broad else 'named'

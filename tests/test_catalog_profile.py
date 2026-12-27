@@ -77,6 +77,40 @@ class CatalogProfile(unittest.TestCase):
         chat.append(user('Move content from GridCraft to WordCraft'))
         self.assertEqual(active(),['mcp__wordcraft','mcp__gridcraft'])
 
+    def test_score_exports_keep_the_score_provider(self):
+        guitar = group('guitarcraft', ['open_score', 'convert', 'transpose'])
+        pdf = self.apps[2]
+        vector = group('vectorcraft', ['open'])
+        menu = self.base + [self.apps[0], pdf, vector, guitar]
+
+        def check(prompts, expected):
+            with self.subTest(prompts=prompts):
+                body = self.select([user(p) for p in prompts], menu)
+                self.assertEqual(body['tools'][len(self.base):], expected)
+
+        check(['In GuitarCraft create a score and export Proof.pdf.'], [guitar])
+        check(['Use GuitarCraft. Use convert on that file to create /workspace/Proof.pdf.'], [guitar])
+        check(['Export Practice.gp as a PDF in GuitarCraft'], [guitar])
+        check(['GuitarCraft, export to SVG'], [guitar])
+        check(['Open Study.gp', 'Export it as a PDF'], [guitar])
+        check(['Open Study.gp', 'Save as "Score Proof.pdf"'], [guitar])
+        check(['Open Study.gp', 'Open some other PDF'], [pdf])
+        check(['In GuitarCraft export to PDF then open it in PdfCraft'], [pdf, guitar])
+        check(['Read input.pdf and export part.gp to PDF in GuitarCraft'], [pdf, guitar])
+        check(['Export a PDF in GuitarCraft. Open flag.svg'], [vector, guitar])
+        check(['Compare score.gp with report.pdf'], [pdf, guitar])
+        check(['GuitarCraft and VectorCraft, export to SVG'], [vector, guitar])
+        check(['GuitarCraft export to PDF and use mcp__pdfcraft__open'], [pdf, guitar])
+        check(['In GuitarCraft convert a PDF to a score'], [pdf, guitar])
+        check(['GuitarCraft convert Study.gp to a PDF'], [guitar])
+        check(['GuitarCraft export a PDF, then review the PDF'], [pdf, guitar])
+        check(['Open Study.gp', 'Switch to WordCraft and export as PDF'], [self.apps[0], pdf])
+        check(['Export a PDF'], [pdf])
+        check(['In GuitarCraft export a PDF and list every application'], [self.apps[0], pdf, vector, guitar])
+        # A named catalog load can always add a second editor.
+        items = [user('GuitarCraft export a PDF')] + call(dict(scope='named', apps=['pdfcraft']))
+        self.assertEqual(self.select(items, menu)['tools'][len(self.base):], [pdf])
+
     def test_named_catalog_question_and_wide_query_stay_distinct(self):
         for q in ('What tools does WordCraft have?', 'List all WordCraft tools',
                   'Show every function in WordCraft'):
