@@ -1,0 +1,304 @@
+Group,Qualified tool,Relay history,Transport and replay guard,Provider test,Recorded live calls including refusals
+catalog,mcp__catalog__app_index,Passed,Passed,Catalog with fixture providers,0
+catalog,mcp__catalog__describe_tool,Passed,Passed,Catalog with fixture providers,0
+catalog,mcp__catalog__find_tools,Passed,Passed,Catalog with fixture providers,2
+catalog,mcp__catalog__load_apps,Passed,Passed,Catalog with fixture providers,1
+wordcraft,mcp__wordcraft__agent_folders,Passed,Passed,App adapter with simulated host,0
+wordcraft,mcp__wordcraft__batch,Passed,Passed,App adapter with simulated host,0
+wordcraft,mcp__wordcraft__click,Passed,Passed,App adapter with simulated host,0
+wordcraft,mcp__wordcraft__execute,Passed,Passed,App adapter with simulated host,0
+wordcraft,mcp__wordcraft__get_text,Passed,Passed,App adapter with simulated host,1
+wordcraft,mcp__wordcraft__insert_table,Passed,Passed,App adapter with simulated host,0
+wordcraft,mcp__wordcraft__inspect_document,Passed,Passed,App adapter with simulated host,1
+wordcraft,mcp__wordcraft__key,Passed,Passed,App adapter with simulated host,0
+wordcraft,mcp__wordcraft__list_commands,Passed,Passed,App adapter with simulated host,0
+wordcraft,mcp__wordcraft__list_documents,Passed,Passed,App adapter with simulated host,1
+wordcraft,mcp__wordcraft__new_document,Passed,Passed,App adapter with simulated host,1
+wordcraft,mcp__wordcraft__open_document,Passed,Passed,App adapter with simulated host,0
+wordcraft,mcp__wordcraft__parity,Passed,Passed,App adapter with simulated host,0
+wordcraft,mcp__wordcraft__render_page,Passed,Passed,App adapter with simulated host,0
+wordcraft,mcp__wordcraft__save_document,Passed,Passed,App adapter with simulated host,1
+wordcraft,mcp__wordcraft__screenshot,Passed,Passed,App adapter with simulated host,0
+wordcraft,mcp__wordcraft__select_text,Passed,Passed,App adapter with simulated host,0
+wordcraft,mcp__wordcraft__type_text,Passed,Passed,App adapter with simulated host,1
+wordcraft,mcp__wordcraft__ui_inspect,Passed,Passed,App adapter with simulated host,0
+wordcraft,mcp__wordcraft__undo_human_edit,Passed,Passed,App adapter with simulated host,0
+gridcraft,mcp__gridcraft__agent_folders,Passed,Passed,App adapter with simulated host,0
+gridcraft,mcp__gridcraft__create_table,Passed,Passed,App adapter with simulated host,0
+gridcraft,mcp__gridcraft__evaluate_formula,Passed,Passed,App adapter with simulated host,0
+gridcraft,mcp__gridcraft__execute_command,Passed,Passed,App adapter with simulated host,0
+gridcraft,mcp__gridcraft__filter,Passed,Passed,App adapter with simulated host,0
+gridcraft,mcp__gridcraft__format_range,Passed,Passed,App adapter with simulated host,0
+gridcraft,mcp__gridcraft__get_cell,Passed,Passed,App adapter with simulated host,0
+gridcraft,mcp__gridcraft__insert_chart,Passed,Passed,App adapter with simulated host,0
+gridcraft,mcp__gridcraft__inspect_workbook,Passed,Passed,App adapter with simulated host,0
+gridcraft,mcp__gridcraft__list_commands,Passed,Passed,App adapter with simulated host,0
+gridcraft,mcp__gridcraft__list_functions,Passed,Passed,App adapter with simulated host,0
+gridcraft,mcp__gridcraft__list_windows,Passed,Passed,App adapter with simulated host,1
+gridcraft,mcp__gridcraft__new_workbook,Passed,Passed,App adapter with simulated host,2
+gridcraft,mcp__gridcraft__open_workbook,Passed,Passed,App adapter with simulated host,0
+gridcraft,mcp__gridcraft__read_range,Passed,Passed,App adapter with simulated host,1
+gridcraft,mcp__gridcraft__redo,Passed,Passed,App adapter with simulated host,0
+gridcraft,mcp__gridcraft__save_workbook,Passed,Passed,App adapter with simulated host,1
+gridcraft,mcp__gridcraft__screenshot,Passed,Passed,App adapter with simulated host,0
+gridcraft,mcp__gridcraft__select,Passed,Passed,App adapter with simulated host,0
+gridcraft,mcp__gridcraft__set_cell,Passed,Passed,App adapter with simulated host,0
+gridcraft,mcp__gridcraft__sort_range,Passed,Passed,App adapter with simulated host,0
+gridcraft,mcp__gridcraft__undo,Passed,Passed,App adapter with simulated host,0
+gridcraft,mcp__gridcraft__write_range,Passed,Passed,App adapter with simulated host,1
+deckcraft,mcp__deckcraft__add_shape,Passed,Passed,App adapter with simulated host,0
+deckcraft,mcp__deckcraft__add_slide,Passed,Passed,App adapter with simulated host,0
+deckcraft,mcp__deckcraft__add_text_box,Passed,Passed,App adapter with simulated host,0
+deckcraft,mcp__deckcraft__agent_folders,Passed,Passed,App adapter with simulated host,0
+deckcraft,mcp__deckcraft__batch,Passed,Passed,App adapter with simulated host,0
+deckcraft,mcp__deckcraft__call_app,Passed,Passed,App adapter with simulated host,0
+deckcraft,mcp__deckcraft__export,Passed,Passed,App adapter with simulated host,0
+deckcraft,mcp__deckcraft__go_to_slide,Passed,Passed,App adapter with simulated host,0
+deckcraft,mcp__deckcraft__insert_chart,Passed,Passed,App adapter with simulated host,0
+deckcraft,mcp__deckcraft__insert_picture,Passed,Passed,App adapter with simulated host,0
+deckcraft,mcp__deckcraft__insert_table,Passed,Passed,App adapter with simulated host,0
+deckcraft,mcp__deckcraft__inspect_document,Passed,Passed,App adapter with simulated host,4
+deckcraft,mcp__deckcraft__inspect_slide,Passed,Passed,App adapter with simulated host,1
+deckcraft,mcp__deckcraft__key,Passed,Passed,App adapter with simulated host,0
+deckcraft,mcp__deckcraft__list_commands,Passed,Passed,App adapter with simulated host,0
+deckcraft,mcp__deckcraft__new_presentation,Passed,Passed,App adapter with simulated host,2
+deckcraft,mcp__deckcraft__open_presentation,Passed,Passed,App adapter with simulated host,0
+deckcraft,mcp__deckcraft__pointer,Passed,Passed,App adapter with simulated host,0
+deckcraft,mcp__deckcraft__render_slide,Passed,Passed,App adapter with simulated host,0
+deckcraft,mcp__deckcraft__run_command,Passed,Passed,App adapter with simulated host,0
+deckcraft,mcp__deckcraft__save_presentation,Passed,Passed,App adapter with simulated host,1
+deckcraft,mcp__deckcraft__screenshot,Passed,Passed,App adapter with simulated host,0
+deckcraft,mcp__deckcraft__select,Passed,Passed,App adapter with simulated host,1
+deckcraft,mcp__deckcraft__select_tool,Passed,Passed,App adapter with simulated host,0
+deckcraft,mcp__deckcraft__set_text,Passed,Passed,App adapter with simulated host,1
+deckcraft,mcp__deckcraft__type_text,Passed,Passed,App adapter with simulated host,0
+deckcraft,mcp__deckcraft__undo_human_edit,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__accessibility_autotag_apply,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__accessibility_autotag_form_fields,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__accessibility_autotag_preview,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__accessibility_check,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__accessibility_figures,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__accessibility_find_untagged,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__accessibility_fix,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__accessibility_layout_table_to_blocks,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__accessibility_mark_tag_artifact,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__accessibility_move_tag,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__accessibility_set_alt,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__accessibility_set_tag_property,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__accessibility_tag_content,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__accessibility_tags,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__attachment_delete,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__attachment_edit,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__bookmark_add,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__bookmark_delete,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__bookmark_from_structure,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__bookmark_from_text_styles,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__bookmark_list,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__bookmark_move,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__bookmark_rename,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__bookmark_set_page,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__bookmark_set_style,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__bookmark_suggest,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__comment_add,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__comment_delete,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__comment_edit,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__comment_image_preview,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__comment_list,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__comment_lock,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__comment_mark,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__comment_popup,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__comment_reply,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__comment_set_status,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__comments_copy,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__comments_hide,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__comments_paste,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__content_copy,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__content_delete,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__content_list,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__content_update,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__doc_audit_redactions,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__doc_audit_space,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__doc_backdrops,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__doc_background,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__doc_convert_colours,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__doc_fix_hairlines,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__doc_flatten,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__doc_header_footer,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__doc_header_footers,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__doc_hidden_info,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__doc_info,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__doc_initial_view,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__doc_inspect,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__doc_list,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__doc_open,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__doc_printer_marks,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__doc_remove_hidden,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__doc_remove_marks,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__doc_revisions,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__doc_save_copy,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__doc_set_info,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__doc_watermark,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__edit_redo,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__edit_undo,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__fill_sign_add,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__form_actions,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__form_add_field,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__form_add_field_table,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__form_calculation_order,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__form_copy_field,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__form_delete_field,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__form_detect_fields,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__form_fields,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__form_fill,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__form_focus,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__form_reset,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__form_set_props,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__form_tab_order,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__image_edit,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__image_hit,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__layer_set,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__link_add,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__link_delete,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__link_edit,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__link_list,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__links_from_urls,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__links_remove,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__measure_angle,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__measure_area,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__measure_diameter,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__measure_distance,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__measure_info,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__measure_list,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__measure_perimeter,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__measure_radius,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__measure_scale,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__measure_snap,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__model_render,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__object_copy,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__object_list,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__object_move,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__object_paste,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__page_add_text,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__page_delete,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__page_duplicate,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__page_enhance_camera,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__page_enhance_scan,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__page_images,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__page_insert_blank,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__page_move,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__page_number,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__page_render,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__page_reverse,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__page_rotate,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__page_set_box,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__page_show,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__page_template_set_hidden,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__page_template_spawn,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__page_templates,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__page_transition_set,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__pdfa_convert,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__pdfa_verify,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__print_readiness,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__redact_apply,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__redact_clear,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__redact_mark,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__render_preview,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__sign_list,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__standards_remove_id,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__text_edit,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__text_edit_layout,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__text_extract,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__text_find,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__text_fonts,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__text_lines,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__text_paragraphs,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__text_prepare,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__text_replace,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__text_script,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__text_styles,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__text_word_count,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__ui_inspect,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__ui_screenshot,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__ui_state,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__undo_human_edit,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__view_reading_colors,Passed,Passed,App adapter with simulated host,0
+pdfcraft,mcp__pdfcraft__xfa_to_static,Passed,Passed,App adapter with simulated host,0
+solidcraft,mcp__solidcraft__execute,Passed,Passed,App adapter with simulated host,0
+solidcraft,mcp__solidcraft__inspect_design,Passed,Passed,App adapter with simulated host,0
+solidcraft,mcp__solidcraft__measure,Passed,Passed,App adapter with simulated host,0
+solidcraft,mcp__solidcraft__new_design,Passed,Passed,App adapter with simulated host,0
+solidcraft,mcp__solidcraft__open,Passed,Passed,App adapter with simulated host,0
+solidcraft,mcp__solidcraft__redo,Passed,Passed,App adapter with simulated host,0
+solidcraft,mcp__solidcraft__save,Passed,Passed,App adapter with simulated host,0
+solidcraft,mcp__solidcraft__undo,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__agent_folders,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__command_batch,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__command_list,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__command_run,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__control_call,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__doc_close,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__doc_export,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__doc_export_data_sets,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__doc_export_layers,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__doc_import_data_sets,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__doc_inspect,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__doc_new,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__doc_open,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__doc_place,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__doc_replace_smart_object,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__doc_save,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__doc_select,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__flip_copy,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__jobs_cancel,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__jobs_list,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__render_preview,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__session_list,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__ui_inspect,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__ui_menu_invoke,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__ui_pointer,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__ui_screenshot,Passed,Passed,App adapter with simulated host,0
+photocraft,mcp__photocraft__ui_set,Passed,Passed,App adapter with simulated host,0
+notebook,mcp__notebook__connect_window,Passed,Passed,JupyterLite with simulated Desktop and Files,14
+notebook,mcp__notebook__delete_cell,Passed,Passed,JupyterLite with simulated Desktop and Files,1
+notebook,mcp__notebook__insert_cell,Passed,Passed,JupyterLite with simulated Desktop and Files,5
+notebook,mcp__notebook__list_cells,Passed,Passed,JupyterLite with simulated Desktop and Files,17
+notebook,mcp__notebook__list_windows,Passed,Passed,JupyterLite with simulated Desktop and Files,16
+notebook,mcp__notebook__read_cell,Passed,Passed,JupyterLite with simulated Desktop and Files,14
+notebook,mcp__notebook__read_output,Passed,Passed,JupyterLite with simulated Desktop and Files,2
+notebook,mcp__notebook__read_plot,Passed,Passed,JupyterLite with simulated Desktop and Files,1
+notebook,mcp__notebook__run_all,Passed,Passed,JupyterLite with simulated Desktop and Files,14
+notebook,mcp__notebook__run_cell,Passed,Passed,JupyterLite with simulated Desktop and Files,2
+notebook,mcp__notebook__save_copy,Passed,Passed,JupyterLite with simulated Desktop and Files,7
+notebook,mcp__notebook__write_cell,Passed,Passed,JupyterLite with simulated Desktop and Files,10
+vectorcraft,mcp__vectorcraft__flip_copy,Passed,Passed,App adapter with simulated host,0
+cadcraft,mcp__cadcraft__execute,Passed,Passed,App adapter with simulated host,0
+cadcraft,mcp__cadcraft__inspect_drawing,Passed,Passed,App adapter with simulated host,0
+cadcraft,mcp__cadcraft__new_drawing,Passed,Passed,App adapter with simulated host,0
+cadcraft,mcp__cadcraft__open,Passed,Passed,App adapter with simulated host,0
+cadcraft,mcp__cadcraft__save,Passed,Passed,App adapter with simulated host,0
+opencadstudio,mcp__opencadstudio__execute,Passed,Passed,App adapter with simulated host,0
+opencadstudio,mcp__opencadstudio__inspect_drawing,Passed,Passed,App adapter with simulated host,0
+opencadstudio,mcp__opencadstudio__new_drawing,Passed,Passed,App adapter with simulated host,0
+opencadstudio,mcp__opencadstudio__open,Passed,Passed,App adapter with simulated host,0
+opencadstudio,mcp__opencadstudio__save,Passed,Passed,App adapter with simulated host,0
+weather,mcp__weather__forecast,Passed,Passed,App adapter with simulated host,0
+files,mcp__files__convert_audio,Passed,Passed,App adapter with simulated host,0
+files,mcp__files__open_document,Passed,Passed,App adapter with simulated host,1
+desktop,mcp__desktop__arrange_window,Passed,Passed,Desktop adapter with simulated window manager,0
+desktop,mcp__desktop__focus_window,Passed,Passed,Desktop adapter with simulated window manager,0
+desktop,mcp__desktop__launch_app,Passed,Passed,Desktop adapter with simulated window manager,0
+desktop,mcp__desktop__list_apps,Passed,Passed,Desktop adapter with simulated window manager,0
+desktop,mcp__desktop__list_windows,Passed,Passed,Desktop adapter with simulated window manager,2
+codex_tui,mcp__codex_tui__create_thread,Passed,Not applicable,Client history only,0
+codex_tui,mcp__codex_tui__create_worktree,Passed,Not applicable,Client history only,0
+codex_tui,mcp__codex_tui__fork_thread,Passed,Not applicable,Client history only,0
+codex_tui,mcp__codex_tui__get_worktree_creation_status,Passed,Not applicable,Client history only,0
+codex_tui,mcp__codex_tui__list_archived_threads,Passed,Not applicable,Client history only,0
+codex_tui,mcp__codex_tui__list_threads,Passed,Not applicable,Client history only,0
+codex_tui,mcp__codex_tui__list_worktrees,Passed,Not applicable,Client history only,0
+codex_tui,mcp__codex_tui__open_in_codex,Passed,Not applicable,Client history only,0
+codex_tui,mcp__codex_tui__read_thread,Passed,Not applicable,Client history only,0
+codex_tui,mcp__codex_tui__send_message_to_thread,Passed,Not applicable,Client history only,0
+codex_tui,mcp__codex_tui__set_thread_archived,Passed,Not applicable,Client history only,0
+codex_tui,mcp__codex_tui__set_thread_title,Passed,Not applicable,Client history only,0
+codex_tui,mcp__codex_tui__wait_threads,Passed,Not applicable,Client history only,0

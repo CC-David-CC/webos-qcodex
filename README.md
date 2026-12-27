@@ -1,8 +1,10 @@
 # qcodex for WebOS
 
-[Browser QCodex 0.179 and the signed service](docs/browser-qcodex-179.md) covers startup, goals, editor controls and the 291-function menu. An ordinary chat starts with 25 functions. The page includes measured prompt reuse on R730.
+[Browser QCodex 0.179 and the signed service](docs/browser-qcodex-179.md) covers startup, goals, editor controls and the earlier 291-function menu. An ordinary chat starts with 25 functions. The page includes measured prompt reuse on R730.
 
 Use the interactive qcodex CLI in a separate ARM64 Linux terminal in your browser. You can start in a project, ask for work in plain language, watch the commands run and return to the conversation later.
+
+The [December 27 checks](docs/app-tool-coverage.md) cover 290 app and service tools plus 13 terminal tools. Use the [Notebook guide](docs/notebook-integration.md) to edit cells, run Python, inspect a graph and save a copy. Close the current editor link before changing documents.
 
 ## Try it with a new file
 
