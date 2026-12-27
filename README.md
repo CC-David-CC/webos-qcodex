@@ -1,5 +1,15 @@
 # qcodex for WebOS
 
+## GuitarCraft
+
+Sign in, open **Programming → qcodex → Open terminal**, run `qcodex` and mention GuitarCraft. For example, try “Create a blank nine-bar GuitarCraft score titled Practice at 98 BPM, save Practice.gp, reopen it and export Proof.pdf.” Use unused output names.
+
+The ARM64 terminal discovers **mcp__guitarcraft** when the viewer enables the editor and its bundle. The browser registers the native `score_info`, `list_commands`, `edit`, `transpose` and `convert` definitions plus `new_score` and `open_score`. Use `@current` or the exact linked path under `/workspace/`. The shared score and its cursor have one undo history. A confirmed GP edit ends the current link. Reopen the saved file to continue. Inspect again if someone moved the cursor or changed the score. Never retry a write with an unknown outcome without first checking Files.
+
+See the [GuitarCraft argument examples](https://github.com/CC-David-CC/GuitarCraft/blob/webos-integration/webos/README.md#example-arguments) and the [WebOS integration](https://github.com/CC-David-CC/WebOS/tree/webos/guitarcraft). Build with the matching `apps/guitarcraft` sibling. Run `node --test tests/guitarcraft-mcp.integration.mjs` and the Python relay tests in `tests/test_guitarcraft_relay.py`. The signed service accepts the complete seven-function namespace. The launcher, editor, Files resolver, catalog and service must be upgraded together.
+
+## Getting started
+
 [Browser QCodex 0.179 and the signed service](docs/browser-qcodex-179.md) covers startup, goals, editor controls and the 291-function menu. An ordinary chat starts with 25 functions. The page includes measured prompt reuse on R730.
 
 Use the interactive qcodex CLI in a separate ARM64 Linux terminal in your browser. You can start in a project, ask for work in plain language, watch the commands run and return to the conversation later.

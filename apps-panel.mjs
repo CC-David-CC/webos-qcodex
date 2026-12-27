@@ -260,13 +260,14 @@ export function appsPanel(host,signal,{focus,hideCosts,documents}) {
     if(selected)places.textContent=selected;
     location.textContent=linked?linked.name+' · '+linked.path:paths?'Files':forecast||choices||selected?'Weather':'Checking desktop…';
     location.title=linked?'Window '+linked.window+' · '+linked.path:'';
+    const guitar=linked?.app==='guitarcraft';
     const deck=linked?.app==='deckcraft',pdf=linked?.app==='pdfcraft',solid=linked?.app==='solidcraft',photo=linked?.app==='photocraft',cad=linked?.app==='cadcraft',ocs=linked?.app==='opencadstudio';
     const editorName={wordcraft:'WordCraft',gridcraft:'GridCraft',deckcraft:'DeckCraft'}[linked?.app];
-    view.title=ocs?'Show the linked OpenCADStudio drawing':cad?'Show the linked CADCraft drawing':photo?'Show the linked PhotoCraft canvas':solid?'Show the linked SolidCraft design':pdf?'Show the linked PDF':linked?.separateCursor&&editorName?'Show '+editorName+' and keep editing together':'Show the linked editor';
+    view.title=guitar?'Show the linked GuitarCraft score':ocs?'Show the linked OpenCADStudio drawing':cad?'Show the linked CADCraft drawing':photo?'Show the linked PhotoCraft canvas':solid?'Show the linked SolidCraft design':pdf?'Show the linked PDF':linked?.separateCursor&&editorName?'Show '+editorName+' and keep editing together':'Show the linked editor';
     activity.textContent=forecast?'Getting the forecast…':!linked&&choices?'':notice;
     view.hidden=!linked;
-    undo.hidden=redo.hidden=!linked||deck||solid||photo||ocs;
-    undo.disabled=redo.disabled=busy||deck||solid||photo||ocs;
+    undo.hidden=redo.hidden=!linked||deck||solid||photo||ocs||guitar;
+    undo.disabled=redo.disabled=busy||deck||solid||photo||ocs||guitar;
     undo.title=cad?'Undo a recent qcodex edit in this drawing':pdf?'Undo a qcodex edit in Separate mode or the latest PDF edit in Shared mode':'Undo the last change by you or qcodex';
     redo.title=cad?'Redo a recent qcodex edit in this drawing':pdf?'Redo a qcodex edit in Separate mode or the latest PDF edit in Shared mode':'Redo the last change';
     if(panel.hidden)return;

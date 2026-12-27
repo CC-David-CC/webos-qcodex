@@ -35,6 +35,7 @@ export async function openSavedDocument(api,answers,file,signal,opened,editor) {
     signal.throwIfAborted();
     const known=[
       'The requested file does not match your selection. Reply with its full path.',
+      'Specify the exact DOCX, XLSX, PPTX, PDF, SC, PCRAFT, DXF, Guitar Pro or MusicXML filename or /workspace/ path.',
       'Specify the exact DOCX, XLSX, PPTX, PDF, SC, PCRAFT or DXF filename or /workspace/ path.',
       'Choose the saved document in Files, then use Apps to connect its editor.',
       'No saved file matches that exact name or path.',

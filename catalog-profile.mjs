@@ -24,6 +24,7 @@ app_terms = {
     'solidcraft': r'\b(solidcraft|extrusion)\b|\.sc\b',
     'photocraft': r'\b(photocraft|photo editor)\b',
     'vectorcraft': r'\b(vectorcraft|svg)\b',
+    'guitarcraft': r'\b(guitar ?craft|tablature|guitar pro|fretboard|musicxml)\b|\.(?:gp(?:[345x])?|mxl)\b',
     'cadcraft': r'\b(cadcraft|dxf)\b',
     'opencadstudio': r'\b(open ?cad ?studio|dxf)\b',
 }

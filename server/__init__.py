@@ -206,6 +206,8 @@ _APP_TOOLS = {'mcp__catalog': frozenset({'app_index', 'find_tools', 'describe_to
               'mcp__solidcraft': SOLIDCRAFT, 'mcp__photocraft': PHOTOCRAFT,
               'mcp__notebook': frozenset({'list_windows', 'connect_window', 'list_cells', 'read_cell', 'write_cell', 'insert_cell', 'delete_cell', 'run_cell', 'read_output', 'read_plot', 'run_all', 'save_copy'}),
               'mcp__vectorcraft': frozenset({'flip_copy'}),
+              'mcp__guitarcraft': frozenset({'new_score', 'open_score', 'score_info', 'list_commands',
+                                            'edit', 'transpose', 'convert'}),
               'mcp__cadcraft': frozenset({'execute', 'inspect_drawing', 'new_drawing', 'open', 'save'}),
               'mcp__opencadstudio': frozenset({'execute', 'inspect_drawing', 'new_drawing', 'open', 'save'}),
               'mcp__weather': frozenset({'forecast'}), 'mcp__files': frozenset({'open_document', 'convert_audio'}),
