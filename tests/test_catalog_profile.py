@@ -62,6 +62,20 @@ class CatalogProfile(unittest.TestCase):
                          {k:v for k,v in original.items() if k!='tools'})
         return result
 
+    def test_memory_for_fresh_question_does_not_override_named_apps_or_index(self):
+        memory=group('openviking',['find','forget','grep','list','read','remember','search','write'])
+        tools=self.base+self.apps+[memory]
+        fresh=[user('What time is the Harbor departure, and which pier?')]
+        self.assertEqual(self.select(fresh,tools)['tools'][len(self.base):],[memory])
+        self.assertEqual(self.select(fresh)['tools'][len(self.base):],[])
+        self.assertEqual(self.select([user('Open my spreadsheet in GridCraft')],tools)['tools'][len(self.base):],
+                         [self.apps[1]])
+        self.assertEqual(self.select([user('Open WordCraft and remember the deadline')],tools)['tools'][len(self.base):],
+                         [self.apps[0],memory])
+        self.assertEqual(self.select(fresh+call(dict(scope='named',apps=['gridcraft'])),tools)['tools'][len(self.base):],
+                         [self.apps[1]])
+        self.assertEqual(self.select(fresh+call(dict(scope='index')),tools)['tools'][len(self.base):],[])
+
     def test_mention_then_saved_followup_switch_and_loading_another_app(self):
         chat=[user('Open the .docx and show the title')]
         def active():

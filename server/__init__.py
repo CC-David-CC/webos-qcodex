@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 from aiohttp import ClientError, ClientSession, ClientTimeout, DummyCookieJar, web
 
 from .identity import Billing
+from .openviking import NAMES as MEMORY_NAMES
 from .wordcraft_catalog import WORDCRAFT
 from .gridcraft_catalog import GRIDCRAFT
 from .deckcraft_catalog import DECKCRAFT
@@ -200,7 +201,8 @@ def _local_input(items):
 
 # Only reviewed local application tools may cross the signed relay.
 # Their schemas come from the app. This allowlist grants no browser access.
-_APP_TOOLS = {'mcp__catalog': frozenset({'app_index', 'find_tools', 'describe_tool', 'load_apps'}),
+_APP_TOOLS = {'mcp__openviking': MEMORY_NAMES,
+              'mcp__catalog': frozenset({'app_index', 'find_tools', 'describe_tool', 'load_apps'}),
               'mcp__wordcraft': WORDCRAFT, 'mcp__gridcraft': GRIDCRAFT,
               'mcp__deckcraft': DECKCRAFT, 'mcp__pdfcraft': PDFCRAFT,
               'mcp__solidcraft': SOLIDCRAFT, 'mcp__photocraft': PHOTOCRAFT,
@@ -495,6 +497,7 @@ class Session:
     sid: str = field(repr=False)
     name: str = field(default_factory=lambda:str(uuid4()))
     calls: dict = field(default_factory=dict,repr=False)
+    memory_ops: set[str] = field(default_factory=set,repr=False)
     history_lock: threading.Lock = field(default_factory=threading.Lock,repr=False)
     created: set[str] = field(default_factory=set,repr=False)
     generations: dict[str,str] = field(default_factory=dict,repr=False)
@@ -506,11 +509,12 @@ class Session:
 
 
 class Qcodex:
-    def __init__(self, active_session, origin, store, secret, *, statement=None):
+    def __init__(self, active_session, origin, store, secret, *, statement=None, memory=None):
         self.active_session = active_session
         self.origin = origin.rstrip('/')
         self.billing = Billing(store,secret)
         self.statement = statement
+        self.memory = memory
         self.large_upload = asyncio.Semaphore(1)
         self.history = HistoryStore(store)
         self.lock = threading.Lock()
@@ -580,7 +584,10 @@ class Qcodex:
                     raise web.HTTPTooManyRequests()
                 session = Session(principal.sub,principal.sid,model=data['model'])
                 self.sessions[session.name] = session
-                return {'run':session.name,'model':session.model}
+                result = {'run':session.name,'model':session.model}
+                if self.memory is not None:
+                    result['openviking'] = self.memory.descriptor()
+                return result
             require(canonical(data.get('run')))
             session = self.sessions.get(data['run'])
             if not session or (session.owner,session.sid) != (principal.sub,principal.sid):
@@ -591,6 +598,18 @@ class Qcodex:
                 session.stopped = True
                 self._expire()
                 return {}
+            if op == 'openviking':
+                if self.memory is None:
+                    raise web.HTTPForbidden()
+                require(keys == {'run','action','tool','arguments'} and
+                        isinstance(data['action'],str) and re.fullmatch('op_[a-f0-9]{32}',data['action']) and
+                        isinstance(data['tool'],str) and data['tool'] in MEMORY_NAMES and
+                        isinstance(data['arguments'],dict))
+                if data['action'] in session.memory_ops:
+                    raise web.HTTPConflict(text='Memory request already used. Check the saved note.')
+                if len(session.memory_ops) >= 16384:
+                    raise web.HTTPTooManyRequests()
+                session.memory_ops.add(data['action'])
             if op == 'authorize':
                 require(keys=={'run','call','digest'} and canonical(data['call'])
                         and isinstance(data['digest'],str) and re.fullmatch('[a-f0-9]{64}',data['digest']))
@@ -611,6 +630,18 @@ class Qcodex:
                     raise web.HTTPNotFound()
                 if item.no_charge:
                     return {'pending':False,'cc':0}
+        if op == 'openviking':
+            # Never hold the global ticket mutex across a retrieval or update.
+            # Recheck on each backend step, including after a wait on another terminal.
+            def valid():
+                return (not session.stopped and not self.closing and principal.deadline > time.time()
+                        and session.until > time.monotonic() and self.active_session(session.owner, session.sid))
+            if not valid():
+                raise web.HTTPForbidden()
+            value = self.memory.call(session.owner, valid, data['tool'], data['arguments'])
+            if not valid():
+                raise web.HTTPForbidden()
+            return {'action':data['action'], 'tool':data['tool'], 'result':value}
         if op == 'receipt':
             result = self.billing.receipt(session.owner,item.retry,item.request_id)
             if (session.stopped or self.closing or principal.deadline <= time.time()

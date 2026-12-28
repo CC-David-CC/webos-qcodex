@@ -17,6 +17,7 @@ catalog_limit = 1024
 # request. Keep room for model formatting and use the normal compact window.
 catalog_bytes = 3 * 320000
 app_terms = {
+    'openviking': r'\b(open ?viking|viking|remember|recall|saved (?:notes?|facts?|memories)|forget (?:my|the|that|this))\b',
     'wordcraft': r'\b(docx|wordcraft|word processor)\b',
     'gridcraft': r'\b(xlsx|gridcraft|workbook)\b',
     'deckcraft': r'\b(pptx|deckcraft|presentation|slide[s]?)\b',
@@ -198,6 +199,11 @@ def select_catalog(body, raw_size):
     if index is None:
         return
     scope,wanted=catalog_preference(body['input'],providers)
+    # A new chat asking about a prior project may not name a particular
+    # app. Offer the small signed memory group without reading any notes.
+    # Explicit app selections and directory modes keep their normal scope.
+    if scope=='named' and not wanted and 'openviking' in providers:
+        wanted={'openviking'}
     optional=providers.keys()-catalog_base
     always=[g for g in tools if not (g.get('type')=='namespace' and
             g.get('name','').startswith('mcp__') and g['name'][5:] in optional)]

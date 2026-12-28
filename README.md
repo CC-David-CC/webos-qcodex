@@ -10,6 +10,10 @@ GuitarCraft can export PDF and SVG directly. â€œIn GuitarCraft export Proof.pdfâ
 
 See the [GuitarCraft argument examples](https://github.com/CC-David-CC/GuitarCraft/blob/webos-integration/webos/README.md#example-arguments) and the [WebOS integration](https://github.com/CC-David-CC/WebOS/tree/webos/guitarcraft). Build with the matching `apps/guitarcraft` sibling. Run `node --test tests/guitarcraft-mcp.integration.mjs` and the Python relay tests in `tests/test_guitarcraft_relay.py`. The signed service accepts the complete seven-function namespace. The launcher, editor, Files resolver, catalog and service must be upgraded together.
 
+## Optional account memory
+
+[OpenViking notes](docs/openviking.md) explains how a signed-in QCodex session can save and retrieve short notes when the host enables the feature.
+
 ## Getting started
 
 [Browser QCodex 0.179 and the signed service](docs/browser-qcodex-179.md) covers startup, goals, editor controls and the 291-function menu. An ordinary chat starts with 25 functions. The page includes measured prompt reuse on R730.

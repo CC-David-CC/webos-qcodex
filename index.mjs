@@ -11,6 +11,7 @@ import {weatherMcp} from './weather-mcp.mjs';
 import {wordcraftMcp} from './wordcraft-mcp.mjs';
 import {gridcraftMcp} from './gridcraft-mcp.mjs';
 import {notebookMcp} from './notebook-mcp.mjs';
+import {openvikingMcp} from './openviking-mcp.mjs';
 import {deckcraftMcp} from './deckcraft-mcp.mjs';
 import {pdfcraftMcp} from './pdfcraft-mcp.mjs';
 import {cadcraftMcp,opencadstudioMcp} from './cadcraft-mcp.mjs';
@@ -73,7 +74,7 @@ export function mount(host) {
 
   const life = new AbortController();
   const turns = new AbortController();
-  let desktop,apps,reminder;
+  let desktop,apps,reminder,accountMemory;
   const {signal} = life;
   let session, ctx, vm, pty, renderer, terminal, screen, home, history, run, monitor, closing = false;
   const owner = () => host.session?.() === account &&
@@ -191,6 +192,7 @@ export function mount(host) {
       throw new Error();
     }
     run = registration.run;
+    accountMemory = registration.openviking;
     clearInterval(monitor);
     monitor = setInterval(() => { if (!same()) stop(); },350);
   }
@@ -469,7 +471,10 @@ export function mount(host) {
       const device = projectFs(home,{valid,signal,notifyError:() => {
         if (valid()) host.ui.feedback('Could not save a file. Check for changes in Files.');
       }});
-      const providers=[...weatherMcp(desktop,forecast),...filesMcp(desktop,documentTool,answers,{audioTool,audioFailure}),...photocraft,...vectorMcp(desktop),...desktopMcp(desktop),...wordcraft,...gridcraft,...deckcraft,...pdfcraft,...solidcraft,...notebookMcp(desktop,turns.signal),...cadcraftMcp(desktop,answers),...opencadstudioMcp(desktop,answers),...guitarcraftMcp(desktop,answers)];
+      const memoryRun=run;
+      const memory=openvikingMcp(accountMemory,ctx.files,memoryRun,
+        ()=>run===memoryRun&&valid()&&!closing);
+      const providers=[...memory,...weatherMcp(desktop,forecast),...filesMcp(desktop,documentTool,answers,{audioTool,audioFailure}),...photocraft,...vectorMcp(desktop),...desktopMcp(desktop),...wordcraft,...gridcraft,...deckcraft,...pdfcraft,...solidcraft,...notebookMcp(desktop,turns.signal),...cadcraftMcp(desktop,answers),...opencadstudioMcp(desktop,answers),...guitarcraftMcp(desktop,answers)];
       const guest=appConnector(account).connect({
         desktop,providers,alive:()=>valid()&&!closing,signal:turns.signal,answers,
       });
