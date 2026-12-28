@@ -66,6 +66,7 @@ export function mount(host) {
     ['Files','All your WebOS Files appear in /workspace. Commands run automatically and can read, replace or delete them.'],
     ['Cost','Uses WebOS credits (CC). Replies, chat titles and goal steps can each use credits. Opening Bash is free.'],
     ['Apps','qcodex can open apps and edit one document at a time without asking. Use × to close an editor link.'],
+    ['Memory','Ask OpenViking to remember or forget notes of up to 360 characters. Saved notes belong to this account and may go to the model in future chats.'],
     ['History','File text, local images and command output may go to the model and be saved in your private chats. Wait for Saved before closing.'],
   ]) details.append(make('dt','',label),make('dd','',value));
   card.append(title,description,choice,useSaved,details,actions,status);
