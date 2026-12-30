@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {desktopShell} from '../desktop.mjs';
+
+function profile(servers, resume=false) {
+  const args = desktopShell('019b019f-ae81-7c62-b098-000000000001','qwen4-r730-gpu',
+    resume ? '019b019f-ae81-7c62-b098-000000000002' : undefined,
+    servers.map(name => '[mcp_servers.' + name + ']'));
+  const prefix = 'developer_instructions = ';
+  const row = args[5].split('\n').find(line => line.startsWith(prefix));
+  return JSON.parse(row.slice(prefix.length));
+}
+
+for (const resume of [false,true]) {
+  test('SolidCraft in the '+(resume?'resumed':'new')+' guest describes the eight browser tools with a complete plate workflow',()=>{
+    const guide=profile(['wordcraft','solidcraft'],resume);
+    assert.match(guide,/new_design\(\{\}\) then inspect_design\(\{\}\)/);
+    assert.match(guide,/1\. inspect_design\(\{\}\)\n2\. undo\(\{\}\)\n3\. measure\(\{"summary":true\}\)\n4\. inspect_design\(\{\}\)\n5\. redo\(\{\}\)\n6\. measure\(\{"summary":true\}\)/);
+    assert.match(guide,/new_design\(\{"name":"TITLE"\}\) then inspect_design\(\{\}\)/);
+    assert.match(guide,/A title is separate from the filename/);
+    assert.match(guide,/a new solid called Jetty.*new_design\(\{"name":"Jetty"\}\)/);
+    assert.match(guide,/pass it to BOTH new_design calls/);
+    assert.match(guide,/Every confirmed save ends the link/);
+    assert.match(guide,/document\.list.*document\.activate.*document_id/);
+    assert.match(guide,/Finish building A before starting B/);
+    assert.match(guide,/After the first save, use execute .*document\.list.*before reopening/);
+    assert.match(guide,/only when disconnected/);
+    assert.match(guide,/Verify the original on its first reopen before editing/);
+    assert.match(guide,/Leave the copy linked/);
+    const args={WIDTH:72,HEIGHT:35,THICKNESS:6,NEW_THICKNESS:4,ID:9};
+    const calls=Array.from(guide.matchAll(/execute\((\{"command":".+?\})\)/g),m=>
+      JSON.parse(m[1].replace(/\b(WIDTH|HEIGHT|THICKNESS|NEW_THICKNESS|ID)\b/g,key=>args[key])));
+    assert.deepEqual(calls.filter(x=>/^(sketch|solid|timeline)\./.test(x.command)),[
+      {command:'sketch.create',params:{plane:'XY'}},
+      {command:'sketch.rectangle.two_point',params:{p0:[0,0],p1:[72,35]}},
+      {command:'sketch.finish',params:{}},
+      {command:'solid.extrude',params:{distance:6}},
+      {command:'timeline.edit',params:{feature:9,set:{'extent.distance':4}}},
+    ]);
+  });
+  test('No SolidCraft workflow without the provider in the '+(resume?'resumed':'new')+' guest',()=>{
+    assert.doesNotMatch(profile(['wordcraft','gridcraft'],resume),/mcp__solidcraft|solid\.extrude|extent\.distance|new_design\(/);
+  });
+}

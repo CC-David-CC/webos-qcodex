@@ -249,6 +249,16 @@ a change, ask qcodex to check the part before it continues. A confirmed
 save ends the design link. Open the saved file again to edit or measure
 it. Check Files first if a save could not be confirmed.
 
+### Keep two SolidCraft designs open
+
+On a WebOS desktop with draft switching, try this request.
+
+> Make a new 30 × 20 × 6 mm plate named Harbor in the XY plane. Leave it unsaved. Create a second plate also named Harbor, 30 × 20 × 10 mm. Return to the first design and measure and save it. Then measure and save the second. Let the app choose the filenames. Tell me the actual names and volumes.
+
+Expect 3,600 and 6,000 mm³. In an empty Files root, the first save creates Harbor.sc and the second creates Harbor 2.sc. Existing names are skipped. The design title is separate from the saved path.
+
+The new design tool returns a temporary ID for each draft. The assistant uses `document.list` and `document.activate` through `execute` to switch between the unsaved designs it made in this chat. The editor checks the link again at each switch. Save your work before closing the windows. Use Apps to choose an unrelated design or a draft you changed since the assistant left it. Saved designs reopen by their exact file paths.
+
 ### Try a drawing or spreadsheet
 
 Start with one of these requests. Leave qcodex in front while it works.

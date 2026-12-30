@@ -40,7 +40,7 @@ function assets(t,reply){
   return t.mock.method(globalThis,'fetch',reply);
 }
 
-async function fixture(t){
+async function fixture(t,{drafts=false}={}){
   const lifetime=new AbortController(),{signal}=lifetime;
   t.after(()=>lifetime.abort());
   const send=assets(t,async url=>new Response(bytes[url.pathname.split('/')[2]]));
@@ -60,6 +60,7 @@ async function fixture(t){
       writes.push({link,name,args,signal,request});
       return {...result({name}),private:'never sent'};
     }};
+  if(drafts)api.solidcraftDocuments=async()=>{throw Error('No linked drafts')};
   const answers=fileAnswers(api,{submittedInput:()=>()=>true},signal);
   const providers=(await Promise.all(Object.values(editors).map(register=>register(api,answers,signal)))).flat();
   assert.equal(providers.length,5);
@@ -127,10 +128,38 @@ async function fixture(t){
   return {api,state,opens,writes,attach,answers,guest,signal,listings,select,call,invoke,server:providers[0].server};
 }
 
-test('all eight native account tools register unchanged beside all seven existing providers',async t=>{
+test('all eight verified tools expose only supported account arguments beside unchanged providers',async t=>{
   const h=await fixture(t),catalog=JSON.parse(bytes.solidcraft);
   assert.deepEqual(catalog.map(t=>t.name).sort(),['execute','inspect_design','measure','new_design','open','redo','save','undo']);
-  for(const app of Object.keys(editors))assert.deepEqual(h.listings[app].result.tools,JSON.parse(bytes[app]));
+  const exposed=h.listings.solidcraft.result.tools;
+  assert.deepEqual(exposed.map(t=>t.name),catalog.map(t=>t.name));
+  for(const test of catalog){
+    const actual=exposed.find(t=>t.name===test.name);
+    const props=test.inputSchema.properties;
+    if(test.name==='new_design'){
+      assert.match(actual.inputSchema.properties.name.description,/title/);
+      props.name.description=actual.inputSchema.properties.name.description;
+      assert.match(actual.description,/unsaved/);
+    }
+    if(test.name==='open'){
+      delete props.geometry; delete props.names; delete props.up;
+    }
+    if(test.name==='save')delete props.format;
+    if(test.name==='open'||test.name==='save'){
+      assert.match(actual.inputSchema.properties.path.description,/\.sc path relative to \/workspace\//);
+      props.path.description=actual.inputSchema.properties.path.description;
+      assert.doesNotMatch(actual.description,/STEP|\.obj|\.solidcraft|\.glb|OpenUSD/);
+    }
+    if(test.name==='execute'){
+      props.command.enum=['sketch.create','sketch.rectangle.two_point','sketch.finish','solid.extrude','timeline.edit','view.front','view.isometric'];
+      props.command.description='One of the listed WebOS commands.';
+      assert.doesNotMatch(actual.description,/list_commands|solid\.box/);
+    }
+    assert.deepEqual(actual.inputSchema,test.inputSchema);
+    if(['inspect_design','measure'].includes(test.name))assert.deepEqual(actual,test);
+  }
+  for(const app of Object.keys(editors))if(app!=='solidcraft')
+    assert.deepEqual(h.listings[app].result.tools,JSON.parse(bytes[app]));
   for(const resume of [undefined,randomUUID()]){
     const config=desktopShell(randomUUID(),MODEL,resume,h.guest.config)[5];
     assert.match(config,/mcp__solidcraft.*new_design.*inspect_design.*sketch\.create.*timeline\.edit.*measure/);
@@ -238,7 +267,9 @@ test('bad paths and desktop-only options never reach a writer, blank or Files',a
   for(const path of paths)assert.ok((await h.call('open',{path})).isError,path);
   for(const extra of [{up:'y'},{geometry:'exact'},{names:'solid'}])
     assert.ok((await h.call('open',{path:source,...extra})).isError);
-  assert.ok((await h.call('new_design',{name:'Bypass'})).isError);
+  for(const name of ['','\t','..','bad\\path','dir/Name','a:b','x\u200f','a'.repeat(241),'🌊'.repeat(61)])
+    assert.ok((await h.call('new_design',{name})).isError);
+  assert.ok((await h.call('new_design',{path:'Bad.sc'})).isError);
   assert.equal(h.opens.length,0);
   assert.deepEqual(await h.call('new_design'),result({path:null}));
   assert.ok((await h.call('new_design')).isError);
@@ -248,6 +279,30 @@ test('bad paths and desktop-only options never reach a writer, blank or Files',a
     assert.ok((await h.call('save',args)).isError);
   assert.equal(h.opens.length,1);
   assert.equal(h.writes.length,0);
+});
+
+test('a title makes a fresh account design and never writes a file',async t=>{
+  const h=await fixture(t),title='桜 — Harbor 7';
+  h.api.newSolidcraft=async(stop,request,name)=>{
+    assert.equal(stop.aborted,false);
+    assert.equal(request.tool,'mcp__solidcraft__new_design');
+    assert.ok(Object.isFrozen(request));
+    assert.equal(name,title);
+    return {...h.attach(),designName:name};
+  };
+  assert.deepEqual(data(await h.call('new_design',{name:title})),{path:null,name:title});
+  assert.equal(h.state.linked.path,'Untitled');
+  assert.equal(h.writes.length,0);
+  assert.deepEqual(data(await h.call('inspect_design')),{name:'inspect_design'});
+  assert.ok((await h.call('new_design',{name:'Other'})).isError);
+});
+
+test('an older desktop cannot silently drop a requested title',async t=>{
+  const h=await fixture(t);
+  const result=await h.call('new_design',{name:'Harbor'});
+  assert.ok(result.isError);
+  assert.equal(h.writes.length,0);
+  assert.equal(h.opens.length,1);
 });
 
 test('missing, stale or mismatched targets never acquire authority from focus or an open reply',async t=>{
@@ -303,7 +358,7 @@ test('account command validation keeps the native schema and limits the scope of
   const h=await fixture(t);
   await h.call('new_design');
   for(const [command,params] of [
-    ['edit.undo'],['edit.redo'],['document.open'],['solid.box'],['solid.extrude',{distance:0}],
+    ['constructor'],['__proto__'],['edit.undo'],['edit.redo'],['document.open'],['solid.box'],['solid.extrude',{distance:0}],
     ['solid.extrude',{distance:1e6+1}],['solid.extrude',{distance:'8'}],['solid.extrude',{distance:8,operation:'cut'}],
     ['sketch.create',{plane:'YZ',window:'3'}],['sketch.create',{plane:'ZX'}],
     ['sketch.rectangle.two_point',{p0:[1,1,1],p1:[1,2]}],['sketch.rectangle.two_point',{p0:[0,0],p1:[1,2e9]}],
@@ -323,6 +378,24 @@ test('account command validation keeps the native schema and limits the scope of
   assert.deepEqual(h.writes.at(-1).args,args);
   h.api.solidcraft=async()=>refused('Expectation failed. The feature remains in the design.');
   assert.equal((await h.call('execute',args)).isError,true);
+});
+
+test('every command advertised in WebOS has a working account dispatch',async t=>{
+  const h=await fixture(t);
+  await h.call('new_design');
+  const args={
+    'sketch.create':{plane:'XY'},
+    'sketch.rectangle.two_point':{p0:[0,0],p1:[72,35]},
+    'sketch.finish':{},
+    'solid.extrude':{distance:6},
+    'timeline.edit':{feature:2,set:{'extent.distance':4}},
+    'view.front':{},
+    'view.isometric':{},
+  };
+  const offered=h.listings.solidcraft.result.tools.find(t=>t.name==='execute').inputSchema.properties.command.enum;
+  for(const command of offered)
+    assert.equal((await h.call('execute',{command,params:args[command]})).isError,false,command);
+  assert.deepEqual(h.writes.map(w=>w.args.command),offered);
 });
 
 test('shared history requires a current inspection before each authenticated undo or redo',async t=>{
@@ -498,4 +571,116 @@ test('the native writer saves a blank, adopts a copy and reopens each exact file
   assert.equal(files.get(copy).sha256,changed);
   assert.equal(files.get(source).sha256,original);
   assert.deepEqual(saved,[source,copy,copy]);
+});
+
+test('a second New keeps the exact previous writer until a different window is ready',async t=>{
+  const h=await fixture(t);
+  await h.call('new_design');
+  const prior=h.state.linked;
+  let moves=0;
+  h.api.newSolidcraftTab=async (id,signal,request,title)=>{
+    assert.equal(id,prior.link);
+    assert.equal(signal.aborted,false);
+    assert.equal(request.tool,'mcp__solidcraft__new_design');
+    assert.equal(title,'Tile B');
+    assert.ok(Object.isFrozen(request));
+    moves++;
+    const reply=h.attach();
+    return {...reply,window:(h.state.linked.window='10'),designName:title};
+  };
+  assert.deepEqual(data(await h.call('new_design',{name:'Tile B'})),{path:null,name:'Tile B'});
+  assert.equal(moves,1);
+  assert.equal(h.state.linked.window,'10');
+  assert.notEqual(prior.link,h.state.linked.link);
+  assert.equal(h.writes.length,0);
+  assert.equal(h.opens.length,1);
+  const next=h.state.linked;
+  await h.call('inspect_design');
+  assert.equal(h.writes.at(-1).link,next.link);
+  h.state.linked=prior;
+  assert.ok((await h.call('new_design',{name:'Tile C'})).isError);
+  assert.equal(moves,1);
+});
+
+test('a reused window never confirms a request for a separate design',async t=>{
+  const h=await fixture(t);
+  await h.call('new_design');
+  h.api.newSolidcraftTab=async()=>h.attach();
+  assert.ok((await h.call('new_design')).isError);
+  assert.ok((await h.call('measure')).isError);
+  assert.equal(h.writes.length,0);
+});
+
+test('a first save follows the exact account destination assigned to this request',async t=>{
+  const h=await fixture(t);
+  h.api.newSolidcraftTab=async()=>{throw Error('unexpected transfer');};
+  const name='Untitled 2.sc';
+  h.api.solidcraft=async(id,tool,args,signal,request)=>{
+    assert.equal(h.state.linked.link,id);
+    assert.equal(tool,'save');
+    assert.deepEqual(args,{});
+    assert.equal(request.tool,'mcp__solidcraft__save');
+    h.state.linked=null;
+    return {...result({path:name}),status:'saved',savedPath:name,generatedPath:name};
+  };
+  await h.call('new_design');
+  assert.deepEqual(data(await h.call('save')),{path:name});
+  for(const path of ['../Else.sc','Folder/Else.sc','Wrong.sc']){
+    await h.call('new_design');
+    h.api.solidcraft=async()=>{
+      h.state.linked=null;
+      return {...result({path}),status:'saved',savedPath:path,generatedPath:path==='Wrong.sc'?name:path};
+    };
+    assert.ok((await h.call('save')).isError);
+  }
+});
+
+test('draft commands are scoped to a verified session and return no window or writer credentials',async t=>{
+  const h=await fixture(t,{drafts:true});
+  const offered=h.listings.solidcraft.result.tools.find(t=>t.name==='execute').inputSchema.properties.command.enum;
+  assert.deepEqual(offered.slice(-2),['document.list','document.activate']);
+  const a='draft_'+'1'.repeat(32),b='draft_'+'2'.repeat(32);
+  const doc=(document_id,name)=>({document_id,name,path:null});
+  const one=doc(a,'Harbor'),two=doc(b,'Harbor');
+  h.api.newSolidcraft=async()=>({...h.attach(),designName:'Harbor',documentId:a});
+  const opened=data(await h.call('new_design',{name:'Harbor'}));
+  assert.deepEqual(opened,one);
+  const prior=h.state.linked.link;
+  const execute=(command,params={})=>h.call('execute',{command,params});
+  let calls=0;
+  h.api.solidcraftDocuments=async(link,command,id,signal,request)=>{
+    assert.equal(request.tool,'mcp__solidcraft__execute');
+    assert.equal(signal.aborted,false);
+    assert.equal(link,prior);
+    calls++;
+    if(command==='document.list'){
+      assert.equal(id,undefined);
+      return {active_document_id:a,documents:[{...one,window:'never sent'},two],secret:'never sent'};
+    }
+    assert.equal(command,'document.activate');assert.equal(id,b);
+    h.state.linked={...h.state.linked,link:randomUUID(),window:'10'};
+    return {active_document_id:b,document_id:b,window:'10',link:h.state.linked.link,secret:'never sent'};
+  };
+  assert.deepEqual(data(await execute('document.list')),{active_document_id:a,documents:[one,two]});
+  for(const params of [{},{document_id:'9'},{document_id:b,window:'10'},{name:'Harbor'}])
+    assert.ok((await execute('document.activate',params)).isError);
+  assert.ok((await execute('document.list',{extra:true})).isError);
+  assert.equal(calls,1);
+  assert.deepEqual(data(await execute('document.activate',{document_id:b})),{active_document_id:b,document_id:b});
+  assert.equal(calls,2);
+  assert.ok((await h.call('undo')).isError);
+  await h.call('inspect_design');
+  assert.notEqual(h.state.linked.link,prior);
+  assert.equal(h.writes.at(-1).link,h.state.linked.link);
+});
+
+test('a mismatched draft label or window cannot acknowledge a switch',async t=>{
+  const h=await fixture(t,{drafts:true});
+  const a='draft_'+'1'.repeat(32),b='draft_'+'2'.repeat(32);
+  h.api.newSolidcraft=async()=>({...h.attach(),documentId:a});
+  await h.call('new_design');
+  h.api.solidcraftDocuments=async()=>({document_id:b,active_document_id:b,link:h.state.linked.link,window:'10'});
+  assert.ok((await h.call('execute',{command:'document.activate',params:{document_id:b}})).isError);
+  assert.ok((await h.call('measure')).isError);
+  assert.equal(h.writes.length,0);
 });
