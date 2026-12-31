@@ -24,7 +24,10 @@ for (const resume of [false,true]) {
     assert.match(guide,/document\.list.*document\.activate.*document_id/);
     assert.match(guide,/Finish building A before starting B/);
     assert.match(guide,/After the first save, use execute .*document\.list.*before reopening/);
-    assert.match(guide,/only when disconnected/);
+    assert.match(guide,/return to an unchanged file opened or saved in this conversation/);
+    assert.match(guide,/measured volume in mm³ next to EACH filename/);
+    assert.match(guide,/Never resave to switch files/);
+    assert.doesNotMatch(guide,/Do not open the original again|only when disconnected/);
     assert.match(guide,/Verify the original on its first reopen before editing/);
     assert.match(guide,/Leave the copy linked/);
     const args={WIDTH:72,HEIGHT:35,THICKNESS:6,NEW_THICKNESS:4,ID:9};

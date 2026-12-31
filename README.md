@@ -259,6 +259,12 @@ Expect 3,600 and 6,000 mm³. In an empty Files root, the first save creates Harb
 
 The new design tool returns a temporary ID for each draft. The assistant uses `document.list` and `document.activate` through `execute` to switch between the unsaved designs it made in this chat. The editor checks the link again at each switch. Save your work before closing the windows. Use Apps to choose an unrelated design or a draft you changed since the assistant left it. Saved designs reopen by their exact file paths.
 
+### Verify two saved versions
+
+On a desktop that supports saved-file switching, ask “Reopen both Plate files and tell me each filename, thickness and volume. Leave the files unchanged.”
+
+The 8 mm plate should measure 32,000 mm³. Its 10 mm copy should measure 40,000 mm³. QCodex can return to either unchanged version it already opened or saved in this chat. Switching keeps both windows and their undo histories. Only one is linked at a time. If someone changed the target, check the version in Files. There is no need to save or close a design just to compare it.
+
 ### Try a drawing or spreadsheet
 
 Start with one of these requests. Leave qcodex in front while it works.

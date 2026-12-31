@@ -50,7 +50,7 @@ function allowed({command,params={}}) {
 // implementation already refuses. Preserve all other rules, including expect,
 // inspect variants and measurement limits. The writer still checks every call.
 const documentHandle=id=>typeof id==='string'&&/^draft_[a-f0-9]{32}$/.test(id);
-function accountTools(tools,documents) {
+function accountTools(tools,documents,revisit) {
   const descriptions={
     new_design:'Create a separate unsaved design. Use {} unless a title was requested. An explicitly requested second design leaves the previous one open. Optional name is a title, never a file path. No file is written. Inspect with inspect_design({}) next.',
     open:'Open one saved .sc file only while disconnected. Then inspect_design({}) and measure({"summary":true}). Never open a second file while linked.',
@@ -59,6 +59,7 @@ function accountTools(tools,documents) {
     undo:'Undo a shared change only if asked. The immediately preceding call must be inspect_design({}). Use {} here.',
     redo:'Redo a shared change only if asked. The immediately preceding call must be inspect_design({}). Use {} here.',
   };
+  if(revisit)descriptions.open='Open an exact saved .sc path. From a linked saved design you may switch back to an unchanged .sc file opened or saved in this conversation. Inspect and measure after opening. Never save just to switch.';
   if(documents){
     descriptions.new_design+=' Keep the document_id to return to this unsaved draft in this conversation.';
     descriptions.execute+=' For drafts created here use document.list with {} or document.activate with {"document_id":"ID"}. Only unsaved drafts are listed. Inspect after switching.';
@@ -176,6 +177,27 @@ function server(api,answers,tools) {
         return {result:refused('The draft is no longer available here. Check the current design and the open editors before continuing.')};
       }finally{busy=false;}
     }
+    // Switching between saved designs is a separately authorized Files read.
+    // A failed transfer leaves the source intact if its identity still matches.
+    if(name==='open'&&before?.path&&typeof api.reopenSolidcraft==='function'){
+      if(!same(before,issued)||link!==before.link)return stale();
+      if(!validPath(args.path)||Object.keys(args).length!==1||args.path===before.path||
+         api.state().documents||api.state().choices)
+        return {result:refused('Use the exact path of a different saved design from this conversation. Inspect the current design if it is already linked.')};
+      busy=true;
+      try{
+        const receipt=await api.reopenSolidcraft(link,args.path,signal,request);
+        signal.throwIfAborted();
+        const now=opened(receipt,args.path);
+        if(now.link===before.link||now.window===before.window)return stale();
+        issued={...now,inspected:false};
+        return {link:now.link,result:result({path:now.path})};
+      }catch{
+        signal.throwIfAborted();
+        if(!same(before,current()))return stale();
+        return {result:refused('Could not confirm that saved version. The current design is still linked. Check Files and the previously measured results. Do not resave to switch.')};
+      }finally{busy=false;}
+    }
     const separate=name==='new_design'&&typeof api.newSolidcraftTab==='function'&&
       before&&same(before,issued)&&link===before.link;
     if(opening){
@@ -266,7 +288,7 @@ export async function solidcraftMcp(api,answers,lifetime) {
   if(!api?.solidcraft||!api.newSolidcraft||!api.openDocument||!answers?.take||
      !api.catalog().some(app=>app.id==='solidcraft'))return [];
   try {
-    const tools=accountTools(await catalog(AbortSignal.any([lifetime,AbortSignal.timeout(10000)])),typeof api.solidcraftDocuments==='function');
+    const tools=accountTools(await catalog(AbortSignal.any([lifetime,AbortSignal.timeout(10000)])),typeof api.solidcraftDocuments==='function',typeof api.reopenSolidcraft==='function');
     lifetime.throwIfAborted();
     return [{app:'solidcraft',tools,server:server(api,answers,tools)}];
   } catch {

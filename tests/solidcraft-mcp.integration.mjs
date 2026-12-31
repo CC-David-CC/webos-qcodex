@@ -684,3 +684,64 @@ test('a mismatched draft label or window cannot acknowledge a switch',async t=>{
   assert.ok((await h.call('measure')).isError);
   assert.equal(h.writes.length,0);
 });
+
+test('revisiting a verified account file moves only the saved writer and never issues a save',async t=>{
+  const h=await fixture(t);
+  assert.deepEqual(await h.call('open',{path:source}),result({path:source}));
+  const original=h.state.linked;
+  let calls=0;
+  h.api.reopenSolidcraft=async(id,path,stop,request)=>{
+    calls++;
+    assert.equal(id,original.link);
+    assert.equal(path,copy);
+    assert.equal(stop.aborted,false);
+    assert.equal(request.tool,'mcp__solidcraft__open');
+    assert.ok(Object.isFrozen(request));
+    const reply=h.attach(path);
+    return {...reply,window:(h.state.linked.window='10')};
+  };
+  for(const args of [{path:source},{path:copy,window:'10'},{path:'../Elsewhere.sc'}])
+    assert.ok((await h.call('open',args)).isError);
+  h.state.documents={options:[]};
+  assert.ok((await h.call('open',{path:copy})).isError);
+  h.state.documents=null;
+  assert.equal(calls,0);
+  await h.call('inspect_design');
+  assert.deepEqual(await h.call('open',{path:copy}),result({path:copy}));
+  const next=h.state.linked;
+  assert.notEqual(original.link,next.link);
+  assert.equal(calls,1);
+  assert.ok((await h.call('undo')).isError);
+  await h.call('inspect_design');
+  assert.deepEqual(h.writes.map(r=>[r.name,r.link]),[['inspect_design',original.link],['inspect_design',next.link]]);
+  assert.deepEqual(h.opens,['/workspace/'+source]);
+});
+
+test('failed saved switches preserve only an unchanged source and reject a substituted target',async t=>{
+  const h=await fixture(t);
+  await h.call('open',{path:source});
+  const before=h.state.linked;
+  h.api.reopenSolidcraft=async()=>{throw Error('private backend details')};
+  const denied=await h.call('open',{path:copy});
+  assert.ok(denied.isError);
+  assert.doesNotMatch(JSON.stringify(denied),/private backend details/);
+  assert.equal(h.state.linked,before);
+  await h.call('inspect_design');
+  assert.equal(h.writes.at(-1).link,before.link);
+  h.api.reopenSolidcraft=async()=>h.attach(copy);
+  assert.ok((await h.call('open',{path:copy})).isError);
+  assert.ok((await h.call('measure')).isError);
+  assert.equal(h.writes.length,1);
+});
+
+test('saved switches never replace an unsaved design or inherit a changed link',async t=>{
+  const h=await fixture(t);
+  let moves=0;
+  h.api.reopenSolidcraft=async()=>{moves++};
+  await h.call('new_design');
+  assert.ok((await h.call('open',{path:source})).isError);
+  h.attach(source);
+  assert.ok((await h.call('open',{path:copy})).isError);
+  assert.equal(moves,0);
+  assert.equal(h.writes.length,0);
+});
