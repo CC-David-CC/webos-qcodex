@@ -1,6 +1,6 @@
 [
   {
-    "description": "Run any command with JSON parameters (no prompts or dialogs). Use list_commands to find ids and parameter docs. Examples: line {points:[[0,0],[10,0]]}, circle {center:[0,0], radius:5}, layer.new {name:\"Walls\", color:\"red\", current:true}, move {handles:[\"10A\"], delta:[5,0]}, zoom {mode:\"extents\"}.",
+    "description": "Use rectang, circle, line, dimlinear, zoom extents, u, redo, pdfimport, texts or textedit. For a vector plot in a fresh blank metric drawing use pdfimport with params {\"path\":\"Documents/Sheet.pdf\",\"page\":1,\"printedScale\":\"1:2\",\"expectedSizeMm\":[120,60]} using the given page, printed ratio and known outline size. Omit unknowns. Copy paper:model literally. Do not supply scale as well. Check verifiedSizeMm. To find a single label use texts with {\"contains\":\"REV A\"}. Edit a fresh import with textedit using its handle and the replacement text. After reopening use texts with the NEW label and require labels.uniqueExact true.",
     "inputSchema": {
       "properties": {
         "command": {
@@ -18,7 +18,7 @@
     "name": "execute"
   },
   {
-    "description": "Summary of the active drawing: entity counts, extents, layers, styles, blocks, layouts, selection, undo history and (optionally) entities with handles and geometry.",
+    "description": "Read the linked drawing. Verify entityCount, measurements.counts and up to eight closedBounds with measured width and height. With insunits 4 these are already millimetres. Never rescale a measured result. Counts cannot confirm label content. For that use execute with command texts.",
     "inputSchema": {
       "properties": {
         "entities": {
@@ -33,7 +33,7 @@
     "name": "inspect_drawing"
   },
   {
-    "description": "Create a new drawing (imperial by default, or metric).",
+    "description": "Start an empty drawing. Use metric true for millimetres. Inspect before importing or editing.",
     "inputSchema": {
       "properties": {
         "metric": {
@@ -45,7 +45,7 @@
     "name": "new_drawing"
   },
   {
-    "description": "Open a DXF or DWG file.",
+    "description": "Link a DXF in Files by exact relative path. Inspect the reopened drawing. For a changed label run texts with the exact replacement and require labels.uniqueExact true before reporting that it persisted.",
     "inputSchema": {
       "properties": {
         "path": {
@@ -60,7 +60,7 @@
     "name": "open"
   },
   {
-    "description": "Save the drawing (DXF or DWG by extension). A .svg, .png or .pdf path exports instead: the drawing keeps its name and unsaved changes.",
+    "description": "Save to DXF only. Supply a new relative path for a draft or copy. Omit the path to update a linked file. A confirmed save ends the link. Reopen to verify. Do not save a blank drawing or one that fails the requested dimensions.",
     "inputSchema": {
       "properties": {
         "path": {

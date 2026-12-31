@@ -415,11 +415,46 @@ DXF path for a blank drawing or copy. Omit it to update the linked
 file. Reopen after a confirmed save. Check Files after any uncertain
 outcome to avoid duplicating a drawing or an edit.
 
-The tool definitions in `cadcraft-tools.json` are the five selected
-entries in native order from CADCraft `2877c11c`, in
-`crates/mcp/src/tools.rs`. Compare the generated tools/list with this
-file when changing that pin. Standalone descriptions cover additional
-commands and formats that the browser declines. The isolated tests use a scripted provider and temporary files. Signed ARM64 checks separately created a measured DXF, undid and redid the circle, saved once and reopened the file. A new chat measured both shapes without writing.
+### Convert a vector PDF to an editable 2D drawing
+
+> Convert page 2 of Documents/Sheet.pdf to a full-size drawing in
+> millimetres. The title block says 1:2. Check the plate is 120 by
+> 60 mm. Change only REV A to REV C. Save as Documents/Plate.dxf,
+> reopen it and check the plate and revision. Leave the PDF alone.
+
+Use a fresh, empty metric drawing. For this request, call `execute` with
+
+```json
+{"command":"pdfimport","params":{"path":"Documents/Sheet.pdf","page":2,"printedScale":"1:2","expectedSizeMm":[120,60]}}
+```
+
+Use a relative Files path and a page number starting at 1. The browser
+accepts PDFs up to 16 MiB. Copy the printed paper-to-model scale as
+written. A 1:2 plot doubles in size. A 2:1 plot halves in size. A numeric
+`scale` is a direct multiplier for callers that already converted the ratio.
+Use only one of these options. Omitting both preserves paper size.
+
+Supply `expectedSizeMm` only for a known closed outline. CADCraft checks
+the width and height of a closed polyline or circle before inserting it.
+Each side must be within 0.05 mm or 1%, whichever is smaller. A mismatch
+leaves the drawing unchanged. Check `pdf.verifiedSizeMm` and the actual
+width and height in `measurements.closedBounds`. A bounding box alone
+cannot establish that a curve is circular. A scan needs separate tracing.
+Text may use a substitute font. Outlined letters stay as paths. Check
+`pdf.warningCount` and the import flags for approximations or omissions.
+
+Use `texts` with `{"contains":"REV A"}`. A single exact plain-text match
+on this fresh import supplies an edit handle. Use that handle with
+`textedit` and `{"handle":"…","text":"REV C"}`. Stop if the label is
+ambiguous or another person edited the drawing. Save to a new relative DXF
+path. Reopen and inspect the saved file. Check `texts` for REV C and
+require `labels.uniqueExact` to be true. Check that REV A is gone. A
+saved label check returns no edit handle.
+
+The names, order and input schemas in `cadcraft-tools.json` match the
+five selected native tools from CADCraft `2877c11c` in
+`crates/mcp/src/tools.rs`. Compare those fields with tools/list when
+changing that pin. The descriptions cover the browser commands and formats. The isolated tests use a scripted provider and temporary files. Signed ARM64 checks separately created a measured DXF, undid and redid the circle, saved once and reopened the file. A new chat measured both shapes without writing.
 
 ## OpenCADStudio in the browser
 

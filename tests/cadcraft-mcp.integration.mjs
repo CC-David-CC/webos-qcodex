@@ -270,3 +270,59 @@ for(const [app,label] of [['cadcraft','CADCraft'],['opencadstudio','OpenCADStudi
     });
   }
 }
+
+test('PDF import accepts one account path on a fresh CADCraft drawing only',async t=>{
+  const h=await fixture(t),pdf={path:'Projects/Café 42 – Shelf.PDF',page:2,scale:2,text:true,fills:false,lineweights:true};
+  const run=(params,app='cadcraft')=>h.call('execute',{command:'pdfimport',params},{app});
+  await h.call('new_drawing',{metric:true});
+  for(const params of [pdf,{path:pdf.path}])assert.equal(data(await run(params)).entityCount,2);
+  assert.deepEqual(h.writes[0].args,{command:'pdfimport',params:pdf});
+  for(const patch of [{page:0},{page:1001},{page:1.1},{scale:0},{scale:'2'},{scale:-2},{scale:1e12},
+    {fills:1},{text:null},{lineweights:'off'},{data:'xxx'},{password:'x'},{name:'extra'},
+    ...['/workspace/a.pdf','../x.pdf','A//x.pdf','.cache/X.pdf','a.dxf','x.pdf\n','x.pdf?x','https://x/a.pdf'].map(path=>({path}))]){
+    assert.equal((await run({...pdf,...patch})).isError,true,JSON.stringify(patch));
+  }
+  assert.equal(h.writes.length,2);
+  const other=await fixture(t);
+  await other.call('open',{path:source});
+  assert.ok((await other.call('execute',{command:'pdfimport',params:pdf})).isError);
+  assert.equal(other.writes.length,0);
+  const studio=await fixture(t),app='opencadstudio';
+  await studio.call('new_drawing',{metric:true},{app});
+  assert.ok((await studio.call('execute',{command:'pdfimport',params:pdf},{app})).isError);
+  assert.equal(studio.writes.length,0);
+});
+
+test('imported labels accept only a short literal lookup and a single plain text replacement',async t=>{
+  const h=await fixture(t);
+  await h.call('new_drawing',{metric:true});
+  for(const attrs of [{command:'texts',params:{contains:'REV A'}},{command:'textedit',params:{handle:'1B',text:'Étagère 2'}}])
+    assert.equal(data(await h.call('execute',attrs)).entityCount,2);
+  for(const label of [null,1,'','  ','x\nY','A\\PZ','%%c','\u202eX','%<x>%','x'.repeat(129)]){
+    assert.equal((await h.call('execute',{command:'texts',params:{contains:label}})).isError,true);
+    assert.equal((await h.call('execute',{command:'textedit',params:{handle:'1B',text:label}})).isError,true);
+  }
+  for(const params of [{handle:'0',text:'B'},{handle:'XX',text:'B'},{handle:'1B',text:'B',expected:'A'}])
+    assert.equal((await h.call('execute',{command:'textedit',params})).isError,true);
+  assert.equal(h.writes.length,2);
+});
+
+test('a reopened DXF accepts literal label checks and keeps PDF edits disabled',async t=>{
+  const h=await fixture(t);
+  assert.equal(data(await h.call('open',{path:source})).status,'Ready');
+  assert.equal(data(await h.call('execute',{command:'texts',params:{contains:'REV B'}})).entityCount,2);
+  for(const [command,params] of [['texts',{contains:''}],['texts',{contains:'REV B',limit:2}],['textedit',{handle:'1B',text:'REV C'}]])
+    assert.equal((await h.call('execute',{command,params})).isError,true);
+  assert.equal(h.writes.length,1);
+});
+
+test('PDF print ratios pass through literally with a positive millimetre size check',async t=>{
+  const h=await fixture(t),pdf={path:'Drawings/Plate.pdf',printedScale:'1:2',expectedSizeMm:[120,60]};
+  await h.call('new_drawing',{metric:true});
+  const run=params=>h.call('execute',{command:'pdfimport',params});
+  assert.equal(data(await run(pdf)).entityCount,2);
+  for(const patch of [{scale:0.5},{printedScale:'1:0'},{printedScale:'1:2\n'},{printedScale:'1:1000001'},{printedScale:'01:2'},
+    {expectedSizeMm:[0,60]},{expectedSizeMm:'120x60'},{expectedSizeMm:[120]},{expectedSizeMm:[120,60,1]}])
+    assert.equal((await run({...pdf,...patch})).isError,true,JSON.stringify(patch));
+  assert.equal(h.writes.length,1);
+});
