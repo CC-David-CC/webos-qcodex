@@ -131,7 +131,7 @@ export function resumeCommand({history,valid,initial,selected,profile}) {
 
 // Saved questions are display hints. The picker still sends only the
 // selected thread and name to Linux. Never recreate a previous tool offer.
-export function resumeReminder(history, signal, refresh) {
+export function resumeReminder(history, signal, refresh, showWarnings) {
   let generation=0, hint=null;
   function repaint() {
     // A closed renderer must not turn a successful native selection into a failure.
@@ -166,6 +166,7 @@ export function resumeReminder(history, signal, refresh) {
     const epoch=generation;
     const code=await picker(request);
     if (code===0 && !request.signal.aborted && generation===epoch) {
+      try { showWarnings?.(history.recentWarnings()); } catch { /* Optional display only. */ }
       hint=current();
       if (hint) repaint();
     }

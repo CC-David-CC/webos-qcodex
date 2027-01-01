@@ -15,7 +15,7 @@ export function appConnector(account) {
 function connector() {
   const menus=new Map(),ports=new Map();
 
-  function connect({desktop,providers,alive,signal,answers}) {
+  function connect({desktop,providers,alive,signal,answers,warnings}) {
     signal.throwIfAborted();
     if(!alive())throw Error('Desktop session ended');
     const apps=desktop?.catalog?.().map(({id,name})=>({id,name}));
@@ -28,7 +28,7 @@ function connector() {
       const config=Object.freeze(appConfig([...providers,...catalog],'loopback'));
       menu={catalog,config,users:0};
     }
-    const {commands:local,calls}=bindApps([...providers,...menu.catalog],alive,signal,answers);
+    const {commands:local,calls}=bindApps([...providers,...menu.catalog],alive,signal,answers,warnings);
     const port=Symbol();
     menus.set(key,menu);
     menu.users++;

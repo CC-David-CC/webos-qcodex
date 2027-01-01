@@ -1,3 +1,4 @@
+import {appWarnings} from './tool-warnings.mjs';
 import {appCalls} from './mcp-calls.mjs';
 import {commandTimeout} from './app-transport.mjs';
 
@@ -184,7 +185,7 @@ export function appServer(tools,dispatch,field) {
 
 // One bounded request on the guest command channel per JSON-RPC operation.
 // The in-browser terminal, link and request must all outlive the call.
-function mcpCommand(app,server,calls,alive,lifetime,answers) {
+function mcpCommand(app,server,calls,alive,lifetime,answers,warnings) {
   return async ({args,stdin,stdout,signal})=>{
     let active=AbortSignal.any([signal,lifetime]);
     if (active.aborted||!alive()) { calls.interrupt(app);return 1; }
@@ -252,6 +253,14 @@ function mcpCommand(app,server,calls,alive,lifetime,answers) {
       if(active.aborted||!alive())return 1;
       if(pending&&reply.result?._meta)answers?.offered(packet.providerCall,reply.request.tool,reply.result);
       pending=undefined;
+      // Report after delivery. Failure to paint a notice must never turn a
+      // completed edit into an error or cause a second attempt.
+      if(warnings&&packet.method==='tools/call'){
+        try {
+          const group=appWarnings(app,reply.result);
+          if(group)warnings(group);
+        } catch { /* The original result has already reached the tool. */ }
+      }
       return 0;
     } catch {return 1;}
     finally {
@@ -270,12 +279,12 @@ export function appConfig(registrations,transport='stdio') {
   return registrations.flatMap(({app,tools})=>mcpConfig(app,tools,transport));
 }
 
-export function bindApps(registrations,alive,lifetime,answers) {
+export function bindApps(registrations,alive,lifetime,answers,warnings) {
   const commands={};
   lifetime.throwIfAborted();
   const calls=appCalls(registrations,lifetime);
   for (const {app,server} of registrations)
-    commands[app+'_mcp']=mcpCommand(app,server,calls,alive,lifetime,answers);
+    commands[app+'_mcp']=mcpCommand(app,server,calls,alive,lifetime,answers,warnings);
   return {commands,calls};
 }
 

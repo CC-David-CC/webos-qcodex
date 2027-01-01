@@ -3,9 +3,9 @@ import {appServer,refused,result} from './app-mcp.mjs';
 import {openSavedDocument} from './files-mcp.mjs';
 import {qualified} from './mcp-calls.mjs';
 
-// The account build filters whole native tool definitions. Its native schemas
-// also describe standalone operations that the account frame cannot perform.
-const catalogHash='13a6441eaf1353afd764a5c55a09f8170b4397cda0beead237dc241811ed0c92';
+// Pin the eight tools served by the WebOS relay. The generated CLI catalog also
+// describes desktop options. Account commands are projected onto execute below.
+const catalogHash='78e7e80c2b9ec8fb28f774b4e620437104fd487ba3dcaa1656b6d351eb07cf1d';
 
 async function catalog(signal) {
   const response=await fetch(new URL('solidcraft/mcp-tools.json',document.baseURI),
@@ -115,7 +115,7 @@ function accountTools(tools,documents,revisit) {
     new_design:'Create a separate unsaved design. Use {} unless a title was requested. An explicitly requested second design leaves the previous one open. Optional name is a title, never a file path. No file is written. Inspect with inspect_design({}) next.',
     open:'Open one saved .sc file only while disconnected. Then inspect_design({}) and measure({"summary":true}). Never open a second file while linked.',
     save:'Save the linked design. Omit path to update its linked file or use an available title.sc in /workspace/ on first save. A new path is Save As. Every confirmed save ends the link. Check the returned path.',
-    execute:'Run one supported WebOS command. Use only distance in mm for solid.extrude. To edit, pass feature and set with extent.distance to timeline.edit. Use parameters.change with a name and a positive literal expression like "12.5 mm". Use joint.list with summary true. Pass joint and quiet true plus reverse for joint.edit or value for joint.drive. Keep motor checks to a single ramp and report every warning. History uses separate tools.',
+    execute:'Run one supported WebOS command. Use only distance in mm for solid.extrude. To edit, pass feature and set with extent.distance to timeline.edit. Use parameters.change with a name and a positive literal expression like "12.5 mm". Use joint.list with summary true. Pass joint and quiet true plus reverse for joint.edit or value for joint.drive. For inspect.section.curves, sample_tolerance controls sampled points. Try 1 mm (number 1) for the Prism workshop and read exact radii from segments. Keep motor checks to a single ramp. Report warning_count and explain every warning for each supply. History uses separate tools.',
     undo:'Undo a shared change only if asked. The immediately preceding call must be inspect_design({}). Use {} here.',
     redo:'Redo a shared change only if asked. The immediately preceding call must be inspect_design({}). Use {} here.',
   };
@@ -149,6 +149,24 @@ function accountTools(tools,documents,revisit) {
     }
   }
   return tools;
+}
+
+// A passing motor can have several warnings. Preserve the exact engine numbers
+// and text, including for large replies that the terminal may abbreviate.
+function motorSummary(reply,params) {
+  if(reply.isError||reply.content?.length!==1||typeof params.supply?.accepts_regeneration!=='boolean')
+    return reply;
+  const part=reply.content[0];
+  let value;
+  try {value=JSON.parse(part.text);} catch {return reply;}
+  if(!object(value)||!Array.isArray(value.axes)||!object(value.supply)||typeof value.feasible!=='boolean'||
+     Object.hasOwn(value,'warning_count')||Object.hasOwn(value,'supply_accepts_regeneration')||
+     Object.hasOwn(value,'warnings')&&!Array.isArray(value.warnings))return reply;
+  const header=JSON.stringify({
+    supply_accepts_regeneration:params.supply.accepts_regeneration,warning_count:value.warnings?.length??0,
+  });
+  const text=part.text.replace('{',header.slice(0,-1)+',');
+  return {...reply,content:[{...part,text}]};
 }
 
 function checked(answer,name,args,before,after) {
@@ -201,6 +219,11 @@ function server(api,answers,tools) {
     if(!request||!Object.isFrozen(request)||request.tool!==qualified('solidcraft',name))
       return {result:refused('Use the registered SolidCraft tool.')};
     if(busy)return {result:refused('Wait for the current SolidCraft action.')};
+    // Files presents the virtual /workspace/ prefix. Strip that one literal
+    // prefix after matching the original tool call, then run the usual relative
+    // path checks. Never resolve, decode or guess a local filesystem path.
+    if((name==='open'||name==='save')&&typeof args.path==='string'&&args.path.startsWith('/workspace/'))
+      args={...args,path:args.path.slice('/workspace/'.length)};
     const opening=name==='open'||name==='new_design';
     const reading=name==='inspect_design';
     const before=current();
@@ -264,7 +287,7 @@ function server(api,answers,tools) {
       if(api.state().linked&&!separate)return {result:refused('An editor is already linked. Inspect the design before starting a separate one.')};
       if(link!=null&&!separate)return stale();
       if(name==='open'&&(!validPath(args.path)||Object.keys(args).length!==1))
-        return {result:refused('Use only the exact relative .sc account path. For a filename use Files.')};
+        return {result:refused('Use an exact .sc path in Files, for example Parts/Plate.sc. Do not pass any other fields.')};
       if(name==='new_design'&&(api.state().documents||api.state().choices))
         return {result:refused('Resolve any location choice first.')};
       if(name==='new_design'&&Object.hasOwn(args,'name')&&!validDesignTitle(args.name))
@@ -313,7 +336,12 @@ function server(api,answers,tools) {
           const answer=await api.solidcraft(id,tool,input,stop,request);
           stop.throwIfAborted();
           if(name==='save'&&!answer?.isError&&api.state().linked)throw Error('Writer is still linked');
-          return checked(answer,name,args,before,current());
+          const reply=checked(answer,name,args,before,current());
+          if(tool==='execute'&&input.command==='motion.motor_check')return motorSummary(reply,input.params);
+          if(tool==='execute'&&input.command==='inspect.section.curves'&&reply.isError&&
+             reply.content?.length===1&&reply.content[0].text.startsWith('Result too large.'))
+            return refused('Section exceeds the browser reply limit. Try one body and one plane. For the Prism workshop use sample_tolerance 1 and read the exact arc radii from segments. This read did not edit the design.');
+          return reply;
         }
       });
       const reply=await run(name,args,before?.link??null,signal);

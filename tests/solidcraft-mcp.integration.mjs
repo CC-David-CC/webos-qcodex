@@ -16,7 +16,8 @@ import {gridcraftMcp} from '../gridcraft-mcp.mjs';
 import {deckcraftMcp} from '../deckcraft-mcp.mjs';
 import {pdfcraftMcp} from '../pdfcraft-mcp.mjs';
 
-// Set <APP>_MCP_CATALOG for each editor to its generated mcp-tools.json.
+// Set <APP>_MCP_CATALOG to the exact mcp-tools.json served by WebOS for each
+// editor. For SolidCraft this is the relay's signed, unversioned account catalog.
 // Synthetic Responses, guest packets, Files and frame. No account or network.
 const editors={solidcraft:solidcraftMcp,pdfcraft:pdfcraftMcp,deckcraft:deckcraftMcp,
   gridcraft:gridcraftMcp,wordcraft:wordcraftMcp};
@@ -134,6 +135,12 @@ test('all eight verified tools expose only supported account arguments beside un
   assert.deepEqual(catalog.map(t=>t.name).sort(),['execute','inspect_design','measure','new_design','open','redo','save','undo']);
   const exposed=h.listings.solidcraft.result.tools;
   assert.deepEqual(exposed.map(t=>t.name),catalog.map(t=>t.name));
+  assert.deepEqual(Object.fromEntries(exposed.map(t=>[t.name,Object.keys(t.inputSchema.properties).sort()])),{
+    execute:['command','expect','params','verbose'],
+    inspect_design:['bodies','joints','measure','sketches','timeline'],
+    measure:['body','items','names_only','summary'],
+    new_design:['name'],open:['path'],save:['path'],undo:[],redo:[],
+  });
   for(const test of catalog){
     const actual=exposed.find(t=>t.name===test.name);
     const props=test.inputSchema.properties;
@@ -261,9 +268,45 @@ test('cancelling an unanswered open dismisses only this call’s choices',async 
   }
 });
 
+test('the virtual Files path reaches the same account design and writer as its relative name',async t=>{
+  const h=await fixture(t);
+  const from='Parts/Tromsø.sc',to='Parts/Copy.sc';
+  assert.deepEqual(await h.call('open',{path:'/workspace/'+from}),result({path:from}));
+  assert.deepEqual(h.opens,['/workspace/'+from]);
+  const writes=[];
+  h.api.solidcraft=async(link,name,args,signal,request)=>{
+    writes.push([link,name,args,request.tool]);
+    h.state.linked=null;
+    return {...result({path:to}),status:'saved',savedPath:to};
+  };
+  const id=h.state.linked.link;
+  assert.ok((await h.call('save',{path:'/workspace/'+to,format:'json'})).isError);
+  assert.deepEqual(await h.call('save',{path:'/workspace/'+to}),result({path:to}));
+  assert.deepEqual(writes,[[id,'save',{path:to},'mcp__solidcraft__save']]);
+});
+
+test('oversized sections offer a smaller read without automatically rerunning any command',async t=>{
+  const h=await fixture(t);
+  assert.deepEqual(await h.call('open',{path:source}),result({path:source}));
+  const sent=[];
+  const error='Result too large. Check the draft before continuing. Do not repeat an edit.';
+  h.api.solidcraft=async(link,name,args)=>{
+    sent.push(args.command);
+    return {isError:true,content:[{type:'text',text:error}]};
+  };
+  const reply=await h.call('execute',{command:'inspect.section.curves',params:{bodies:['Case'],planes:[{plane:'XY',at:10}]}});
+  assert.ok(reply.isError);
+  assert.match(reply.content[0].text,/sample_tolerance 1/);
+  const edited=await h.call('execute',{command:'solid.extrude',params:{distance:2}});
+  assert.ok(edited.isError);
+  assert.equal(edited.content[0].text,error);
+  assert.deepEqual(sent,['inspect.section.curves','solid.extrude']);
+});
+
 test('bad paths and desktop-only options never reach a writer, blank or Files',async t=>{
   const h=await fixture(t);
-  const paths=['/workspace/Documents/plate.sc','https://host.invalid/t.sc','file:bad.sc','../Plate.sc','a/./Plate.sc',
+  const paths=['/workspace-other/Documents/plate.sc','/workspace//Plate.sc','/workspace/../Plate.sc',
+    '/workspace/./Plate.sc','/home/Documents/plate.sc','//workspace/Plate.sc','/workspace/','https://host.invalid/t.sc','file:bad.sc','../Plate.sc','a/./Plate.sc',
     'A//Plate.sc','A\\test.sc','a/Plate\u200e.sc','part.step','part.solidcraft','hidden/.part.sc',' '.repeat(2)+source];
   for(const path of paths)assert.ok((await h.call('open',{path})).isError,path);
   for(const extra of [{up:'y'},{geometry:'exact'},{names:'solid'}])
@@ -776,4 +819,29 @@ test('saved switches never replace an unsaved design or inherit a changed link',
   assert.ok((await h.call('open',{path:copy})).isError);
   assert.equal(moves,0);
   assert.equal(h.writes.length,0);
+});
+
+test('motor trials retain the engine result and carry the actual supply option and warning count',async t=>{
+  const h=await fixture(t);
+  assert.deepEqual(await h.call('open',{path:source}),result({path:source}));
+  for(const [flag,notes] of [[true,undefined],[false,[]],[true,['Angle']],[false,['Angle','Supply']]]){
+    const params=structuredClone(analysis.good['motion.motor_check']);
+    params.supply.accepts_regeneration=flag;
+    const value={axes:[{}],supply:{returned_j:1.839e-5},feasible:true,...(notes?{warnings:notes}:{})};
+    const reply=result(value);
+    const original=structuredClone(reply);
+    h.api.solidcraft=async()=>reply;
+    const out=await h.call('execute',{command:'motion.motor_check',params});
+    assert.equal(out.isError,false);
+    assert.deepEqual(data(out),{...value,supply_accepts_regeneration:flag,warning_count:notes?.length??0});
+    assert.ok(out.content[0].text.endsWith(original.content[0].text.slice(1)));
+    assert.deepEqual(reply,original);
+  }
+  const params=structuredClone(analysis.good['motion.motor_check']);
+  const base={axes:[],supply:{},feasible:true};
+  for(const raw of [result({...base,warnings:'unavailable'}),result({...base,warning_count:2}),
+    {...result(base),isError:true},result('a message'),result({value:1}),result(null)]){
+    h.api.solidcraft=async()=>raw;
+    assert.deepEqual(await h.call('execute',{command:'motion.motor_check',params}),raw);
+  }
 });

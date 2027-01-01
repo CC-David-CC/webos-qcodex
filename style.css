@@ -164,3 +164,25 @@
 .qcodex-access[data-access="none"] { color:#e0c4b6; }
 .qcodex-apps .qcodex-linked { color:#9ce5d0; }
 .qcodex-apps .qcodex-guidance { border-left:2px solid #9ce5d0; padding-left:9px; }
+
+.qcodex-warnings:not([hidden]) {
+  flex:none;
+  max-height:min(15rem,36%);
+  box-sizing:border-box;
+  overflow:auto;
+  overscroll-behavior:contain;
+  border-block:1px solid #84663a;
+  background:#352d21;
+  color:#fff2d5;
+  overflow-wrap:anywhere;
+  padding:0 12px;
+  font:13px/1.45 system-ui,sans-serif;
+}
+.qcodex-warnings summary { cursor:pointer; color:#ffdb93; padding:7px 0; font-weight:650;
+  position:sticky; top:0; background:#352d21; }
+.qcodex-warnings ul { margin:4px 0 7px; padding-inline-start:20px; }
+.qcodex-warnings li { unicode-bidi:plaintext; }
+.qcodex-warnings section+section { border-top:1px solid #776044; padding-top:6px; }
+.qcodex-warnings button { margin:0 0 7px; background:transparent; color:#ffdb93;
+  border:1px solid #a68c5e; padding:4px 8px; border-radius:5px; font:inherit; cursor:pointer; }
+.qcodex-warnings :is(summary,button):focus-visible { outline:2px solid white; outline-offset:-2px; }

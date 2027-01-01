@@ -45,3 +45,21 @@ for (const resume of [false,true]) {
     assert.doesNotMatch(profile(['wordcraft','gridcraft'],resume),/mcp__solidcraft|solid\.extrude|extent\.distance|new_design\(/);
   });
 }
+
+test('the Prism workflow is present only with the SolidCraft provider and uses the permitted motor shape',async()=>{
+  const {prismGuide}=await import('../solidcraft-prism.mjs');
+  for(const resumed of [false,true]){
+    const guide=profile(['solidcraft'],resumed);
+    assert.ok(guide.endsWith(prismGuide));
+    assert.match(guide,/each tool result count warnings/);
+    assert.doesNotMatch(profile(['pdfcraft'],resumed),/Prism\.sc|motion\.motor_check|joint\.drive/);
+    const examples=prismGuide.split('\n').filter(s=>s.startsWith('{"command"')).map(s=>JSON.parse(s));
+    assert.deepEqual(examples.map(x=>x.command),['tolerance.study.evaluate','inspect.section.curves','inspect.value_at',
+      'annotation.datum_system.list','motion.motor_check']);
+    const p=examples.at(-1).params;
+    assert.equal(p.supply.accepts_regeneration,true);
+    assert.deepEqual(p.simulation.drives,[{joint:'Select',profile:{type:'ramp',duration:0.5,from:0,to:45}}]);
+    assert.match(guide,/Explain every warning/);
+    assert.match(guide,/supply.rejected_j/);
+  }
+});

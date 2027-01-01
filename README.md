@@ -259,6 +259,16 @@ Expect 3,600 and 6,000 mm³. In an empty Files root, the first save creates Harb
 
 The new design tool returns a temporary ID for each draft. The assistant uses `document.list` and `document.activate` through `execute` to switch between the unsaved designs it made in this chat. The editor checks the link again at each switch. Save your work before closing the windows. Use Apps to choose an unrelated design or a draft you changed since the assistant left it. Saved designs reopen by their exact file paths.
 
+### Check the SolidCraft 0.79 colour dial
+
+Use the [Prism workshop](https://github.com/CC-David-CC/codex/tree/qcodex/solidcraft-079-examples/qcodex/examples/library/desktop/solidcraft/prism). Extract it locally and copy a fresh `Prism.sc` into WebOS Files for each exercise. Only a WebOS edition with the updated SolidCraft editor and browser QCodex supports these commands. The eight browser tools include `execute`, which handles the parameter, section, tolerance, joint and motor commands. Desktop has additional tools.
+
+> In Prism.sc compare the same 0° to 45° half-second motor test with a supply that accepts returned energy and one that rejects it. Does the motor pass? How much heat comes from its windings? Report the number of warnings for each trial and explain them. Keep the drawing unchanged.
+
+With the starter at 0° expect zero warnings on acceptance and one on rejection. Repeat in an empty practice folder with a copy of `Reference/Apricot.sc` named `Prism.sc`. The joint is at 45° but the drive still starts at 0°. Expect one warning for acceptance and two for rejection. Check **Recent app warnings** even when the assistant reports a pass. Reopened conversations label earlier warnings **Saved chat**. These are historical results. A new check must use the current design.
+
+For `open` and `save`, use a Files path such as `Parts/Prism.sc`. The browser also understands `/workspace/Parts/Prism.sc`. Both refer to the same account file. A save ends the link. Reopen the saved path to check the result. If `inspect.section.curves` exceeds the browser reply limit, request one plane and one body, or try the workshop setting `sample_tolerance` of 1. Read exact radii from the returned segments.
+
 ### Verify two saved versions
 
 On a desktop that supports saved-file switching, ask “Reopen both Plate files and tell me each filename, thickness and volume. Leave the files unchanged.”

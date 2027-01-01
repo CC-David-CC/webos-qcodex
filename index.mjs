@@ -5,6 +5,7 @@ import {vectorMcp} from './photocraft-mcp.mjs';
 import {linkedPhotoMcp} from './photo-editor-mcp.mjs';
 import {fileAnswers,filesMcp} from './files-mcp.mjs';
 import {descriptor as forecast} from '../pohoda/lib/client/forecast-command.ts';
+import {warningPanel} from './tool-warnings.mjs';
 import {appConnector} from './app-connector.mjs';
 import {desktopMcp} from './desktop-mcp.mjs';
 import {weatherMcp} from './weather-mcp.mjs';
@@ -75,6 +76,7 @@ export function mount(host) {
 
   const life = new AbortController();
   const turns = new AbortController();
+  const warnings=warningPanel(make,turns.signal);
   let desktop,apps,reminder,accountMemory;
   const {signal} = life;
   let session, ctx, vm, pty, renderer, terminal, screen, home, history, run, monitor, closing = false;
@@ -435,7 +437,7 @@ export function mount(host) {
     screen.dataset.architecture = 'aarch64';
     installSelection(screen,root,host.ui,turns.signal);
     intro.remove();
-    root.append(top,breakdown,python,loading,terminal.element);
+    root.append(top,breakdown,python,loading,warnings.element,terminal.element);
     if(apps)top.after(apps.strip,apps.panel);
   }
   async function startShell(initial) {
@@ -447,7 +449,7 @@ export function mount(host) {
       guard();
       attach();
       if (!initial) history = createHistory({files:ctx.files,valid:owner,run,status:historyState});
-      reminder=resumeReminder(history,turns.signal,()=>renderer?.refreshStatus?.());
+      reminder=resumeReminder(history,turns.signal,()=>renderer?.refreshStatus?.(),warnings.restore);
       const answers=fileAnswers(desktop,history,turns.signal);
       const submitted=resumeInput(screen.terminal.textarea,turns.signal,terminal.element,()=>{
         if (!canSend('\r')) return false;
@@ -477,7 +479,7 @@ export function mount(host) {
         ()=>run===memoryRun&&valid()&&!closing);
       const providers=[...memory,...weatherMcp(desktop,forecast),...filesMcp(desktop,documentTool,answers,{audioTool,audioFailure}),...photocraft,...vectorMcp(desktop),...desktopMcp(desktop),...wordcraft,...gridcraft,...deckcraft,...pdfcraft,...solidcraft,...notebookMcp(desktop,turns.signal),...cadcraftMcp(desktop,answers),...opencadstudioMcp(desktop,answers),...guitarcraftMcp(desktop,answers)];
       const guest=appConnector(account).connect({
-        desktop,providers,alive:()=>valid()&&!closing,signal:turns.signal,answers,
+        desktop,providers,alive:()=>valid()&&!closing,signal:turns.signal,answers,warnings:warnings.show,
       });
       const command = webosCommand({selected,route,appCalls:guest.calls,files:ctx.files,run,valid:()=>(!initial||submitted())&&valid()&&!closing,lifetime:turns.signal,model:desktop?.model,
         choice:answers.begin,
@@ -521,7 +523,7 @@ export function mount(host) {
         mounts:{'/workspace':device,'/opt/webos-qcodex-home/sessions':history.device},
         commands:{['qcodex_gate_'+exitId.replaceAll('-','')]:warm.launch,webos_responses:command,webos_resume:request=>reminder.select(picker,request),
           ...guest.commands,
-          ...(desktop?{webos:desktopCommand(desktop,valid,turns.signal,exitId,()=>{guest.calls.reset();answers.reset();reminder.clear();desktop.leaveModel?.();})}:{})},
+          ...(desktop?{webos:desktopCommand(desktop,valid,turns.signal,exitId,()=>{guest.calls.reset();answers.reset();reminder.clear();warnings.clear();desktop.leaveModel?.();})}:{})},
       });
       if (!valid() || closing) { vm.stop(); return; }
       await installProfile(vm,selected,signal,guest.apps,providers);

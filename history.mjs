@@ -1,3 +1,5 @@
+import {savedWarnings} from './tool-warnings.mjs';
+
 // The account index stays in the host. Only one selected rollout and files
 // created in this guest are present on its private sessions mount.
 const maxBytes = 64 * 1024 * 1024;
@@ -600,6 +602,10 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
   function restored() {
     return !!selected && resumed===selected;
   }
+  function recentWarnings() {
+    if (!restored() || closing || !active() || selected.blocked || !selected.webosProvider) return [];
+    return savedWarnings(selected.data, selected.complete, selected.thread);
+  }
   function pendingQuestion() {
     return selected && resumed === selected && !closing && active() && !selected.blocked
       ? selected.question ?? null : null;
@@ -1119,6 +1125,6 @@ export function createHistory({files, valid, run, signal, status = () => {}}) {
     rename:denied, remove:denied,
     close:() => close().catch(() => {}),
   };
-  return {device, ready, pendingQuestion, restored, submittedInput, list, select, prepare, resume, setName,
+  return {device, ready, pendingQuestion, recentWarnings, restored, submittedInput, list, select, prepare, resume, setName,
     goalOpen, goalWrite, unselect:() => select(null), flush, close};
 }

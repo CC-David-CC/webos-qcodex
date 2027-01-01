@@ -8,16 +8,16 @@ const names=['wordcraft','gridcraft','deckcraft','pdfcraft'];
 const tools=[{name:'inspect',description:'Inspect the linked file.',
   inputSchema:{type:'object',properties:{},additionalProperties:false}}];
 
-function terminal(account,workspace,id,{items=names,schema=tools,handle}={}) {
+function terminal(account,workspace,id,{items=names,schema=tools,handle,rows,warnings}={}) {
   const life=new AbortController(),invoked=[];
   const providers=items.map(app=>({app,tools:schema,server:appServer(schema,async(name,args,link,signal)=>{
     const target={workspace,id,app};
     invoked.push(target);
     if(handle)await handle(signal);
-    return {result:result(target)};
+    return {result:result(rows?{...target,warnings:rows}:target)};
   })}));
   const desktop={catalog:()=>items.map(app=>({id:app,name:app.toUpperCase()}))};
-  const port=appConnector(account).connect({providers,desktop,alive:()=>true,signal:life.signal});
+  const port=appConnector(account).connect({providers,desktop,alive:()=>true,signal:life.signal,warnings});
   async function send(app,packet) {
     const chunks=[];
     const io={args:[],signal:new AbortController().signal,
@@ -129,4 +129,33 @@ test('compact config preserves desktop instructions and only names pinned tools'
   assert.equal(profile(old),profile(config));
   assert.notEqual(profile(config),profile([]));
   signal.abort();
+});
+
+test('only the requesting terminal gets its own warnings, once, after a successful delivery',async()=>{
+  const account={},a=[],b=[],rows=['Drive starts at zero','The supply cannot absorb 18.39 µJ'];
+  const left=terminal(account,0,1,{items:['solidcraft'],rows,warnings:g=>a.push(g)});
+  const right=terminal(account,0,2,{items:['solidcraft'],rows:['Other design'],warnings:g=>b.push(g)});
+  const packet=await left.plan('solidcraft'),other=await right.plan('solidcraft');
+  assert.equal(await right.send('solidcraft',packet),null);
+  assert.deepEqual(b,[]);
+  assert.deepEqual(a,[]);
+  const answer=await left.send('solidcraft',packet);
+  assert.equal(answer.result.isError,false);
+  assert.deepEqual(JSON.parse(answer.result.content[0].text).warnings,rows);
+  assert.deepEqual(a,[{name:'SolidCraft',items:rows,more:0}]);
+  assert.deepEqual(b,[]);
+  assert.equal(await left.send('solidcraft',packet),null);
+  assert.equal(a.length,1);
+  assert.ok(await right.send('solidcraft',other));
+  assert.deepEqual(b,[{name:'SolidCraft',items:['Other design'],more:0}]);
+  left.life.abort();
+  right.life.abort();
+});
+
+test('a detached warning panel never turns a successful edit into a failed operation',async()=>{
+  const w=terminal({},0,1,{rows:['Review the range'],warnings:()=>{throw Error('detached');}});
+  const reply=await w.send('gridcraft',await w.plan('gridcraft'));
+  assert.equal(reply.result.isError,false);
+  assert.equal(w.invoked.length,1);
+  w.life.abort();
 });
