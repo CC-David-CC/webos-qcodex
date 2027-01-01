@@ -5,7 +5,7 @@ import {qualified} from './mcp-calls.mjs';
 
 // The account build filters whole native tool definitions. Its native schemas
 // also describe standalone operations that the account frame cannot perform.
-const catalogHash='78e7e80c2b9ec8fb28f774b4e620437104fd487ba3dcaa1656b6d351eb07cf1d';
+const catalogHash='13a6441eaf1353afd764a5c55a09f8170b4397cda0beead237dc241811ed0c92';
 
 async function catalog(signal) {
   const response=await fetch(new URL('solidcraft/mcp-tools.json',document.baseURI),
@@ -30,6 +30,55 @@ const point=p=>Array.isArray(p)&&p.length===2&&p.every(n=>Number.isFinite(n)&&Ma
 
 // Mirror the account backend's command subset. Use only the dedicated tools
 // for shared history. Keep the advertised command names and dispatch in sync.
+const fields=(p,...keys)=>object(p)&&Object.keys(p).length===keys.length&&keys.every(k=>Object.hasOwn(p,k));
+const label=s=>typeof s==='string'&&s.trim()===s&&new TextEncoder().encode(s).length<=128&&/^[\p{L}\p{N} _-]+$/u.test(s);
+const identifier=s=>typeof s==='string'&&/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/u.test(s);
+const bounded=(n,lo,hi)=>Number.isFinite(n)&&n>=lo&&n<=hi;
+function millimetres(s){
+  if(typeof s!=='string'||s.length>27||!/^[-]?(?:\d+(?:\.\d*)?|\.\d+) mm$/u.test(s))return NaN;
+  const n=Number(s.slice(0,-3));
+  return Math.abs(n)<=1e6?n:NaN;
+}
+const list=(xs,max,ok)=>Array.isArray(xs)&&xs.length>0&&xs.length<=max&&xs.every(ok);
+const triple=(xs,limit)=>list(xs,3,n=>bounded(n,-limit,limit))&&xs.length===3;
+
+// These shapes mirror the account backend in SolidCraft. Keep the same
+// positive and negative examples at both boundaries.
+function section(p){
+  return (fields(p,'bodies','planes')||fields(p,'bodies','planes','sample_tolerance')&&bounded(p.sample_tolerance,0.01,1e3))&&
+    list(p.bodies,8,label)&&list(p.planes,3,v=>fields(v,'plane','at')&&['XY','XZ','YZ'].includes(v.plane)&&bounded(v.at,-1e6,1e6));
+}
+function probe(p){
+  return fields(p,'body','at','values','method')&&label(p.body)&&triple(p.at,1e6)&&p.method==='ray'&&
+    list(p.values,3,v=>['thickness','curvature','draft'].includes(v));
+}
+function study(p){
+  const d=p.definition;
+  return fields(p,'definition')&&fields(d,'name','variables','measures')&&label(d.name)&&
+    list(d.variables,8,v=>fields(v,'id','nominal','limits')&&identifier(v.id)&&
+      fields(v.nominal,'expression')&&identifier(v.nominal.expression)&&fields(v.limits,'deviations')&&
+      fields(v.limits.deviations,'lower','upper')&&['lower','upper'].every(k=>Number.isFinite(millimetres(v.limits.deviations[k]))))&&
+    list(d.measures,4,m=>fields(m,'id','equation','requirement','reading')&&identifier(m.id)&&m.reading==='diametral'&&
+      fields(m.equation,'linear')&&list(m.equation.linear,8,t=>fields(t,'variable','factor')&&identifier(t.variable)&&bounded(t.factor,-1e3,1e3))&&
+      fields(m.requirement,'lower','upper','target')&&['lower','upper','target'].every(k=>Number.isFinite(millimetres(m.requirement[k]))));
+}
+function motorCheck(p){
+  const sim=p.simulation,supply=p.supply;
+  if(!fields(p,'simulation','axes','supply')||!fields(sim,'duration','step','output_interval','gravity','drives')||
+     !bounded(sim.duration,0.001,10)||!bounded(sim.step,sim.duration/500,sim.duration)||
+     !bounded(sim.output_interval,sim.duration/100,sim.duration)||!triple(sim.gravity,1e3)||
+     !list(sim.drives,1,d=>fields(d,'joint','profile'))||!list(p.axes,1,a=>fields(a,'joint','source','load_includes_rotor_inertia','motor')))return false;
+  const drive=sim.drives[0],ramp=drive.profile,axis=p.axes[0],motor=axis.motor;
+  const currents=part=>bounded(part.continuous_current,1e-9,1e6)&&bounded(part.peak_current,1e-9,1e6);
+  return label(drive.joint)&&fields(ramp,'type','duration','from','to')&&ramp.type==='ramp'&&ramp.duration===sim.duration&&
+    bounded(ramp.from,-3600,3600)&&bounded(ramp.to,-3600,3600)&&axis.joint===drive.joint&&axis.source==='drive'&&
+    typeof axis.load_includes_rotor_inertia==='boolean'&&
+    fields(motor,'name','torque_constant','back_emf_constant','resistance','continuous_current','peak_current','rotor_inertia')&&
+    label(motor.name)&&['torque_constant','back_emf_constant','resistance'].every(k=>bounded(motor[k],1e-9,1e6))&&
+    bounded(motor.rotor_inertia,0,1e6)&&currents(motor)&&fields(supply,'accepts_regeneration','voltage','continuous_current','peak_current')&&
+    typeof supply.accepts_regeneration==='boolean'&&bounded(supply.voltage,1e-6,1e6)&&currents(supply);
+}
+
 const noParams=p=>Object.keys(p).length===0;
 const commands=new Map([
   ['sketch.create',p=>Object.keys(p).length===1&&['XY','YZ','XZ'].includes(p.plane)],
@@ -40,6 +89,17 @@ const commands=new Map([
     object(p.set)&&Object.keys(p.set).length===1&&distance(p.set['extent.distance'])],
   ['view.front',noParams],
   ['view.isometric',noParams],
+  ['parameters.list',noParams],
+  ['measurement.list',noParams],
+  ['annotation.datum_system.list',noParams],
+  ['parameters.change',p=>fields(p,'name','expression')&&identifier(p.name)&&millimetres(p.expression)>0],
+  ['joint.list',p=>fields(p,'summary')&&p.summary===true],
+  ['joint.edit',p=>fields(p,'joint','reverse','quiet')&&label(p.joint)&&typeof p.reverse==='boolean'&&p.quiet===true],
+  ['joint.drive',p=>fields(p,'joint','value','quiet')&&label(p.joint)&&bounded(p.value,-3600,3600)&&p.quiet===true],
+  ['inspect.section.curves',section],
+  ['inspect.value_at',probe],
+  ['tolerance.study.evaluate',study],
+  ['motion.motor_check',motorCheck],
 ]);
 
 function allowed({command,params={}}) {
@@ -55,7 +115,7 @@ function accountTools(tools,documents,revisit) {
     new_design:'Create a separate unsaved design. Use {} unless a title was requested. An explicitly requested second design leaves the previous one open. Optional name is a title, never a file path. No file is written. Inspect with inspect_design({}) next.',
     open:'Open one saved .sc file only while disconnected. Then inspect_design({}) and measure({"summary":true}). Never open a second file while linked.',
     save:'Save the linked design. Omit path to update its linked file or use an available title.sc in /workspace/ on first save. A new path is Save As. Every confirmed save ends the link. Check the returned path.',
-    execute:'Run one supported WebOS command. Use only distance in mm for solid.extrude. To edit, pass feature and set with extent.distance to timeline.edit. History uses separate tools.',
+    execute:'Run one supported WebOS command. Use only distance in mm for solid.extrude. To edit, pass feature and set with extent.distance to timeline.edit. Use parameters.change with a name and a positive literal expression like "12.5 mm". Use joint.list with summary true. Pass joint and quiet true plus reverse for joint.edit or value for joint.drive. Keep motor checks to a single ramp and report every warning. History uses separate tools.',
     undo:'Undo a shared change only if asked. The immediately preceding call must be inspect_design({}). Use {} here.',
     redo:'Redo a shared change only if asked. The immediately preceding call must be inspect_design({}). Use {} here.',
   };
@@ -212,7 +272,7 @@ function server(api,answers,tools) {
     } else {
       if(!before||!(reading&&link==null)&&(!same(before,issued)||link!==before.link))return stale();
       if(name==='execute'&&!allowed(args))
-        return {result:refused('Unsupported account command or parameters. Use only the available sketch, extrusion, timeline or view commands.')};
+        return {result:refused('Unsupported account command or parameters. Use the listed WebOS commands with their supported parameters.')};
       if((name==='undo'||name==='redo')&&!issued?.inspected)
         return {result:refused('History is shared. Only when explicitly asked, inspect_design before undo or redo.')};
       if(name==='save'&&(Object.hasOwn(args,'format')||

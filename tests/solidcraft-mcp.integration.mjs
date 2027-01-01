@@ -26,6 +26,7 @@ const bytes=Object.fromEntries(Object.keys(editors).map(app=>
 const native=process.env.SOLIDCRAFT_MCP_NAMESPACE&&JSON.parse(readFileSync(process.env.SOLIDCRAFT_MCP_NAMESPACE));
 const source='Documents/Plate.sc',copy='Documents/Copy.sc';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+const analysis=JSON.parse(readFileSync(new URL('../../solidcraft/webos/account-commands.json',import.meta.url)));
 const data=answer=>JSON.parse(answer.content[0].text);
 const tool=(id,properties={})=>({id,description:id,parameters:{type:'object',properties}});
 function message(body,signal=new AbortController().signal){
@@ -151,7 +152,7 @@ test('all eight verified tools expose only supported account arguments beside un
       assert.doesNotMatch(actual.description,/STEP|\.obj|\.solidcraft|\.glb|OpenUSD/);
     }
     if(test.name==='execute'){
-      props.command.enum=['sketch.create','sketch.rectangle.two_point','sketch.finish','solid.extrude','timeline.edit','view.front','view.isometric'];
+      props.command.enum=['sketch.create','sketch.rectangle.two_point','sketch.finish','solid.extrude','timeline.edit','view.front','view.isometric',...Object.keys(analysis.good)];
       props.command.description='One of the listed WebOS commands.';
       assert.doesNotMatch(actual.description,/list_commands|solid\.box/);
     }
@@ -380,6 +381,36 @@ test('account command validation keeps the native schema and limits the scope of
   assert.equal((await h.call('execute',args)).isError,true);
 });
 
+test('account frame and QCodex agree on bounded inspection and motor commands',async t=>{
+  const h=await fixture(t);
+  await h.call('new_design');
+  for(const [command,sample] of Object.entries(analysis.good)){
+    const extra={...sample,path:'other.sc'};
+    assert.ok((await h.call('execute',{command,params:extra})).isError,command);
+    for(const key of Object.keys(sample)){
+      if(command==='inspect.section.curves'&&key==='sample_tolerance')continue;
+      const params=structuredClone(sample);
+      delete params[key];
+      assert.ok((await h.call('execute',{command,params})).isError,command+' '+key);
+    }
+  }
+  for(const [command,path,invalid] of analysis.bad){
+    const params=structuredClone(analysis.good[command]);
+    const keys=path.split('.'),key=keys.pop();
+    keys.reduce((obj,k)=>obj[k],params)[key]=invalid;
+    assert.ok((await h.call('execute',{command,params})).isError,command+' '+path);
+  }
+  assert.deepEqual(h.writes,[]);
+  const params=structuredClone(analysis.good['motion.motor_check']);
+  params.supply.accepts_regeneration=true;
+  assert.equal((await h.call('execute',{command:'motion.motor_check',params})).isError,false);
+  assert.deepEqual(h.writes[0].args.params,params);
+  const cut=structuredClone(analysis.good['inspect.section.curves']);
+  delete cut.sample_tolerance;
+  assert.equal((await h.call('execute',{command:'inspect.section.curves',params:cut})).isError,false);
+  assert.deepEqual(h.writes[1].args.params,cut);
+});
+
 test('every command advertised in WebOS has a working account dispatch',async t=>{
   const h=await fixture(t);
   await h.call('new_design');
@@ -391,6 +422,7 @@ test('every command advertised in WebOS has a working account dispatch',async t=
     'timeline.edit':{feature:2,set:{'extent.distance':4}},
     'view.front':{},
     'view.isometric':{},
+    ...analysis.good,
   };
   const offered=h.listings.solidcraft.result.tools.find(t=>t.name==='execute').inputSchema.properties.command.enum;
   for(const command of offered)
