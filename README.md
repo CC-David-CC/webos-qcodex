@@ -261,9 +261,11 @@ The new design tool returns a temporary ID for each draft. The assistant uses `d
 
 ### Check the SolidCraft 0.79 colour dial
 
-Use the [Prism workshop](https://github.com/CC-David-CC/codex/tree/qcodex/solidcraft-079-examples/qcodex/examples/library/desktop/solidcraft/prism). Extract it locally and copy a fresh `Prism.sc` into WebOS Files for each exercise. Only a WebOS edition with the updated SolidCraft editor and browser QCodex supports these commands. The eight browser tools include `execute`, which handles the parameter, section, tolerance, joint and motor commands. Desktop has additional tools.
+Use the [Prism workshop](https://github.com/CC-David-CC/codex/tree/5294a23860bc4336fef10b1724d440442368a5cc/qcodex/examples/library/desktop/solidcraft/prism). Extract it locally and copy a fresh `Prism.sc` into WebOS Files for each exercise. Only a WebOS edition with the updated SolidCraft editor and browser QCodex supports these commands. The eight browser tools include `execute`, which handles the parameter, section, tolerance, joint and motor commands. Desktop has additional tools.
 
 > In Prism.sc compare the same 0° to 45° half-second motor test with a supply that accepts returned energy and one that rejects it. Does the motor pass? How much heat comes from its windings? Report the number of warnings for each trial and explain them. Keep the drawing unchanged.
+
+A comparison uses the MOTOR instructions directly. It leaves the current joint settings and the file unchanged. TURN is for an explicit change to the joint. Check the actions in the chat for edits as well as saves. An unsaved edit would still move the parts on screen.
 
 With the starter at 0° expect zero warnings on acceptance and one on rejection. Repeat in an empty practice folder with a copy of `Reference/Apricot.sc` named `Prism.sc`. The joint is at 45° but the drive still starts at 0°. Expect one warning for acceptance and two for rejection. Check **Recent app warnings** even when the assistant reports a pass. Reopened conversations label earlier warnings **Saved chat**. These are historical results. A new check must use the current design.
 

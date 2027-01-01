@@ -63,3 +63,23 @@ test('the Prism workflow is present only with the SolidCraft provider and uses t
     assert.match(guide,/supply.rejected_j/);
   }
 });
+
+test('Prism power comparisons have a self-contained simulation and leave the live joint alone', async()=>{
+  const {prismGuide}=await import('../solidcraft-prism.mjs');
+  const sections=new Map([...prismGuide.matchAll(/^([A-Z]+)\. ([\s\S]+?)(?=^[A-Z]+\. |(?![\s\S]))/gm)]
+    .map(([,name,body])=>[name,body]));
+  const motor=sections.get('MOTOR');
+  assert.ok(motor,'The simulation needs its own recipe outside the edit steps');
+  assert.doesNotMatch(motor+' '+sections.get('POWER'),/joint\.(?:drive|edit)|reverse true/);
+  const examples=motor.split('\n').filter(line=>line.startsWith('{"command"')).map(JSON.parse);
+  assert.deepEqual(examples.map(x=>x.command),['motion.motor_check']);
+  assert.match(sections.get('POWER'),/leave it untouched/);
+  assert.match(sections.get('TURN'),/until that copy is reopened/);
+  for(const resumed of [false,true]){
+    const text=profile(['wordcraft','solidcraft'],resumed);
+    assert.equal(text.split(prismGuide).length,2);
+    assert.match(text,/Comparing supplies or checking heat leaves the open design unchanged/);
+    assert.match(text,/joint.edit and joint.drive both change the live design/);
+    assert.doesNotMatch(profile(['wordcraft'],resumed),/Comparing supplies|Prism\.sc/);
+  }
+});
