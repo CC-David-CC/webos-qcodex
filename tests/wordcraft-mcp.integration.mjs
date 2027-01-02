@@ -304,7 +304,12 @@ test('an in-place save requires a confirmed matching path and Save As retires th
     assert.ok((await h.call('save_document',{path:changed})).isError);
   assert.equal(attempts,0);
   assert.deepEqual(await h.call('save_document'),result({saved:true,path}));
-  assert.deepEqual(await h.call('save_document',{path:other}),result({saved:true,path:other}));
+  const saved=await h.call('save_document',{path:other});
+  assert.equal(saved.isError,false);
+  assert.deepEqual(saved.content[0],result({saved:true,path:other}).content[0]);
+  assert.equal(saved.content.length,2);
+  assert.match(saved.content[1].text,/Save As.*open_document.*list_documents.*get_text.*inspect_document/);
+  assert.equal(h.opens.length,1);
   assert.ok((await h.call('get_text')).isError);
   assert.equal(attempts,2);
   h.attach('Documents/Team.docx');
@@ -316,6 +321,48 @@ test('an in-place save requires a confirmed matching path and Save As retires th
     assert.ok((await h.call('save_document')).isError);
     assert.equal(attempts,before+1);
   }
+});
+
+test('verifying a saved copy identifies an existing window and only uses a newly opened link',async t=>{
+  const h=await fixture(t);
+  await h.call('new_document');
+  const prior=h.state.linked.link;
+  const call=h.api.wordcraft;
+  h.api.wordcraft=async link=>{
+    assert.equal(link,prior);
+    h.state.linked=null;
+    return {...result({saved:true,path,recoveryIncomplete:false}),status:'saved',savedPath:path.slice(11)};
+  };
+  const saved=await h.call('save_document',{path});
+  assert.deepEqual(JSON.parse(saved.content[0].text),{saved:true,path,recoveryIncomplete:false});
+  assert.equal(h.state.linked,null);
+  assert.equal(h.opens.length,1);
+  h.api.wordcraft=call;
+  assert.ok((await h.call('list_commands',{query:'file.save'})).isError);
+  assert.equal(h.writes.length,0);
+  h.api.openDocument=async file=>{
+    assert.equal(file,path);
+    return {...h.attach(file.slice(11)),status:'Already open. May include unsaved changes.'};
+  };
+  const reopened=await h.call('open_document',{path});
+  assert.deepEqual(reopened,result({id:8,active:true,path,alreadyOpen:true,mayIncludeUnsavedChanges:true}));
+  assert.notEqual(h.state.linked.link,prior);
+  for(const name of ['list_documents','get_text','inspect_document'])assert.equal((await h.call(name)).isError,false);
+  assert.deepEqual(h.writes.map(w=>w.name),['get_text','inspect_document']);
+  assert.ok(h.writes.every(w=>w.link===h.state.linked.link));
+});
+
+test('a different linked window after saving never gets automatic verification advice',async t=>{
+  const h=await fixture(t);
+  await h.call('new_document');
+  h.api.wordcraft=async()=>{
+    h.attach('Other.docx');
+    return {...result({saved:true,path}),status:'saved',savedPath:path.slice(11)};
+  };
+  assert.deepEqual(await h.call('save_document',{path}),result({saved:true,path}));
+  assert.equal(h.state.linked.path,'Other.docx');
+  assert.ok((await h.call('get_text')).isError);
+  assert.equal(h.writes.length,0);
 });
 
 test('rendering returns only the native image block and document text stays data',async t=>{
@@ -450,7 +497,10 @@ test('WordCraft uses the Documents label shown in Files without changing the pro
   assert.match(first.content[0].text,/already exists/);
   assert.equal(h.state.linked.path,target);
   const second=await h.call('save_document',{path:names[1],doc:8});
-  assert.deepEqual(second,result({saved:true,path:'/workspace/'+names[1]}));
+  assert.equal(second.isError,false);
+  assert.deepEqual(second.content[0],result({saved:true,path:'/workspace/'+names[1]}).content[0]);
+  assert.match(second.content[1].text,/open_document/);
+  assert.ok(!second.content[1].text.includes(names[1]));
   assert.equal(new Set(seen).size,2);
   assert.equal(h.state.linked,null);
 });

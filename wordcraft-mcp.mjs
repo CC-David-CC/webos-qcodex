@@ -52,7 +52,13 @@ function wordcraftServer(api,answers,tools) {
         describe(g).path!==path||path!==null&&reply.path!==path||
         reply.status!=='Ready'&&!(path&&reply.status==='Already open. May include unsaved changes.'))return stale();
     issued=g.link;
-    return {link:g.link,result:result(describe(g))};
+    const info=describe(g);
+    // An existing window can contain edits that are newer than the saved bytes.
+    if(reply.status==='Already open. May include unsaved changes.'){
+      info.alreadyOpen=true;
+      info.mayIncludeUnsavedChanges=true;
+    }
+    return {link:g.link,result:result(info)};
   }
 
   return appServer(tools,async(name,args,link,signal,request)=>{
@@ -120,6 +126,10 @@ function wordcraftServer(api,answers,tools) {
     if(saved&&(!same||answer.savedPath!==g.path)){
       issued=undefined;
       reply.link=null;
+      // Keep the save receipt intact. Reopening through Files remains a separate
+      // request and cannot silently displace another linked editor.
+      if(answer.savedPath!==g.path&&!api.state().linked)
+        reply.result.content.push({type:'text',text:'Save As ended this link. To verify the copy, call open_document next with the returned path. Then use list_documents, get_text and inspect_document. Do not save again to verify.'});
     }
     return reply;
   });
