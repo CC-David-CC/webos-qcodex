@@ -1,5 +1,6 @@
 import {solidcraftServer,validDesignTitle} from '../solidcraft/webos/chat-editor.mjs';
 import {appServer,refused,result} from './app-mcp.mjs';
+import {motorEnergy} from './tool-warnings.mjs';
 import {openSavedDocument} from './files-mcp.mjs';
 import {qualified} from './mcp-calls.mjs';
 
@@ -161,9 +162,11 @@ function motorSummary(reply,params) {
   try {value=JSON.parse(part.text);} catch {return reply;}
   if(!object(value)||!Array.isArray(value.axes)||!object(value.supply)||typeof value.feasible!=='boolean'||
      Object.hasOwn(value,'warning_count')||Object.hasOwn(value,'supply_accepts_regeneration')||
+     Object.hasOwn(value,'energy_summary')||
      Object.hasOwn(value,'warnings')&&!Array.isArray(value.warnings))return reply;
   const header=JSON.stringify({
     supply_accepts_regeneration:params.supply.accepts_regeneration,warning_count:value.warnings?.length??0,
+    energy_summary:motorEnergy(value,params.supply.accepts_regeneration),
   });
   const text=part.text.replace('{',header.slice(0,-1)+',');
   return {...reply,content:[{...part,text}]};

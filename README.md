@@ -269,6 +269,12 @@ A comparison uses the MOTOR instructions directly. It leaves the current joint s
 
 With the starter at 0° expect zero warnings on acceptance and one on rejection. Repeat in an empty practice folder with a copy of `Reference/Apricot.sc` named `Prism.sc`. The joint is at 45° but the drive still starts at 0°. Expect one warning for acceptance and two for rejection. Check **Recent app warnings** even when the assistant reports a pass. Reopened conversations label earlier warnings **Saved chat**. These are historical results. A new check must use the current design.
 
+In a single-axis motor check, look for **motor checks** above the terminal. Each result shows winding heat separately from the electrical energy the supply takes back or rejects. In this exercise the windings produce 779.326 µJ of heat. The motor also sends 18.393 µJ back through its drive. With the rejecting supply, the simulation leaves that energy’s destination open. The warning describes a possible voltage rise and gives no voltage or temperature estimate.
+
+This display uses the engine numbers even when the chat leaves something out. It also labels a trial with zero warnings. Check the individual tool result if the energy figures are missing or inconsistent. The panel cannot predict how real hardware handles returned energy.
+
+In the fit exercise, compare the original reading with the reopened `Ready.sc`. Expect the nominal gap to increase from 0.30 to 0.50 mm and the range to change from 0.10–0.50 to 0.30–0.70 mm. Confirm both saved volumes in the reopened copy.
+
 For `open` and `save`, use a Files path such as `Parts/Prism.sc`. The browser also understands `/workspace/Parts/Prism.sc`. Both refer to the same account file. A save ends the link. Reopen the saved path to check the result. If `inspect.section.curves` exceeds the browser reply limit, request one plane and one body, or try the workshop setting `sample_tolerance` of 1. Read exact radii from the returned segments.
 
 ### Verify two saved versions

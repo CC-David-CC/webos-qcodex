@@ -16,14 +16,45 @@ function message(value){
   return text&&limit?text+'…':text;
 }
 
+function joules(value){
+  if(value===0)return '0 J';
+  if(value<1e-9)return value.toExponential(3)+' J';
+  if(value<.01)return (value*1e6).toFixed(3)+' µJ';
+  return value.toFixed(3)+' J';
+}
+
+// The account tool models one driven axis. Copper losses and electrical
+// energy returned through the drive have different fields in the engine.
+// Derive this sentence independently for the tool header and the display.
+// Never promote a string from a file, a transcript or a model to a result.
+export function motorEnergy(data,accepts){
+  if(typeof accepts!=='boolean'||typeof data?.feasible!=='boolean'||
+      !Array.isArray(data.axes)||data.axes.length!==1||!object(data.supply))return;
+  const {energy,heat}=data.axes[0]??{};
+  if(!object(energy)||!object(heat))return;
+  const back=energy.returned_j,loss=energy.copper_loss_j;
+  const {returned_j:received,rejected_j:rejected,shared_j:shared}=data.supply;
+  if(![loss,back,received,rejected,shared].every(v=>Number.isFinite(v)&&v>=0)||
+      loss!==heat.energy_j||shared!==0||received!==(accepts?back:0)||rejected!==(accepts?0:back))return;
+  if(!back)return 'No electrical energy was returned. Winding heat was '+joules(loss)+'.';
+  const flow=accepts?'The supply takes back '+joules(received)+'.':
+    'The supply rejects '+joules(rejected)+'. The simulation leaves its destination unspecified.';
+  return 'The returned electrical energy is separate from winding heat. '+flow+' Winding heat was '+joules(loss)+'.';
+}
+
 function report(name,data){
-  if(!object(data)||!Object.hasOwn(data,'warnings')||!Array.isArray(data.warnings))return;
-  const items=data.warnings.slice(0,maxEntries).map(message).filter(Boolean);
-  if(!items.length)return;
-  const group={name,items,more:Math.max(0,data.warnings.length-maxEntries)};
+  if(!object(data))return;
+  const warnings=Object.hasOwn(data,'warnings')?data.warnings:[];
+  if(!Array.isArray(warnings))return;
+  const items=warnings.slice(0,maxEntries).map(message).filter(Boolean);
+  const group={name,items,more:Math.max(0,warnings.length-maxEntries)};
   if(name==='SolidCraft'&&typeof data.supply_accepts_regeneration==='boolean'&&Array.isArray(data.axes)&&
-      object(data.supply)&&data.warning_count===data.warnings.length)
+      object(data.supply)&&data.warning_count===warnings.length){
     group.supply=data.supply_accepts_regeneration?'Accepts returned energy':'Rejects returned energy';
+    const energy=motorEnergy(data,data.supply_accepts_regeneration);
+    if(energy&&(!warnings.length||items.length))group.energy=energy;
+  }
+  if(!items.length&&!group.energy)return;
   return group;
 }
 
@@ -82,14 +113,19 @@ export function warningPanel(make,signal){
   function draw(){
     element.hidden=recent.length===0;
     const count=recent.reduce((n,row)=>n+row.items.length+row.more,0);
-    summary.textContent=count?count+' recent app warning'+(count===1?'':'s'):'';
-    body.replaceChildren(...recent.map(({name,items,more,saved,supply})=>{
+    const motors=recent.filter(row=>row.energy).length;
+    summary.textContent=[count?count+' recent app warning'+(count===1?'':'s'):'',
+      motors?motors+' motor check'+(motors===1?'':'s'):''].filter(Boolean).join(' · ');
+    dismiss.textContent=motors?'Dismiss results':'Dismiss warnings';
+    body.replaceChildren(...recent.map(({name,items,more,saved,supply,energy})=>{
       const block=make('section',''),list=make('ul','');
       const source=make('strong','');
       const count=items.length+more;
       const trial=supply?' · '+supply+' · '+count+' warning'+(count===1?'':'s'):'';
       source.textContent=name+trial+(saved?' · Saved chat':'');
-      block.append(source,list);
+      block.append(source);
+      if(energy)block.append(make('div','',energy));
+      if(items.length)block.append(list);
       for(const text of items){
         const node=make('li','');
         node.dir='auto';

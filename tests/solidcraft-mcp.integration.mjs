@@ -845,3 +845,31 @@ test('motor trials retain the engine result and carry the actual supply option a
     assert.deepEqual(await h.call('execute',{command:'motion.motor_check',params}),raw);
   }
 });
+
+test('motor results lead with an explanation from the engine and preserve every raw numeric field',async t=>{
+  const h=await fixture(t);
+  assert.deepEqual(await h.call('open',{path:source}),result({path:source}));
+  for(const flag of [true,false]){
+    const params=structuredClone(analysis.good['motion.motor_check']);
+    params.supply.accepts_regeneration=flag;
+    const heat=.0001200152,back=.0000039854;
+    const value={axes:[{energy:{returned_j:back,copper_loss_j:heat},heat:{energy_j:heat}}],
+      supply:{rejected_j:flag?0:back,returned_j:flag?back:0,shared_j:0},
+      feasible:true,within_continuous:true,...(flag?{}:{warnings:['no sink']})};
+    const reply=result(value);
+    const original=structuredClone(reply);
+    h.api.solidcraft=async()=>reply;
+    const out=await h.call('execute',{command:'motion.motor_check',params});
+    const {energy_summary,...rest}=data(out);
+    assert.deepEqual(rest,{...value,warning_count:flag?0:1,supply_accepts_regeneration:flag});
+    assert.match(energy_summary,/separate from winding heat/);
+    assert.match(energy_summary,/120\.015 µJ/);
+    assert.match(energy_summary,/3\.985 µJ/);
+    assert.match(energy_summary,flag?/takes back/:/rejects/);
+    assert.ok(out.content[0].text.endsWith(original.content[0].text.slice(1)));
+    assert.deepEqual(reply,original);
+    const duplicate=result({...value,energy_summary:'spoof'});
+    h.api.solidcraft=async()=>duplicate;
+    assert.deepEqual(await h.call('execute',{command:'motion.motor_check',params}),duplicate);
+  }
+});

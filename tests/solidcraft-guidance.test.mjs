@@ -83,3 +83,15 @@ test('Prism power comparisons have a self-contained simulation and leave the liv
     assert.doesNotMatch(profile(['wordcraft'],resumed),/Comparing supplies|Prism\.sc/);
   }
 });
+
+test('Prism fit uses the execute tool with a literal expression and finishes on the new file',()=>{
+  for(const resume of [false,true]){
+    const text=profile(['solidcraft'],resume);
+    const match=text.match(/execute\((\{"command":"parameters\.change".*?\}\})\)/);
+    assert.ok(match);
+    assert.deepEqual(JSON.parse(match[1]),{command:'parameters.change',params:{name:'dial',expression:'93.50 mm'}});
+    assert.match(text,/keep the requested copy open/);
+    assert.match(text,/energy_summary/);
+    assert.doesNotMatch(profile(['wordcraft'],resume),/93\.50 mm|energy_summary/);
+  }
+});

@@ -84,3 +84,61 @@ test('a motor trial gets a fixed supply label only when the reported count match
     assert.deepEqual(appWarnings('solidcraft',success({...trial,supply_accepts_regeneration:'Anything'})),group);
   }
 });
+
+const motorEnergy=(accepts,returned=18.392955888708088e-6,heat=779.3257575783749e-6)=>({
+  supply_accepts_regeneration:accepts,warning_count:accepts?0:1,
+  axes:[{heat:{energy_j:heat},energy:{copper_loss_j:heat,returned_j:returned}}],
+  feasible:true,within_continuous:true,
+  supply:{returned_j:accepts?returned:0,rejected_j:accepts?0:returned,shared_j:0},
+  ...(accepts?{}:{warnings:['Supply cannot take the returned energy.']}),
+});
+
+test('display the electrical return separately from winding heat, even with no warnings',()=>{
+  for(const accepts of [true,false]){
+    const value=motorEnergy(accepts);
+    const original=structuredClone(value);
+    const group=appWarnings('solidcraft',success(value));
+    assert.equal(group.name,'SolidCraft');
+    assert.deepEqual(group.items,value.warnings??[]);
+    assert.equal(group.more,0);
+    assert.match(group.energy,/779\.326 µJ/);
+    assert.match(group.energy,/18\.393 µJ/);
+    assert.match(group.energy,/separate from winding heat/);
+    assert.match(group.energy,accepts?/takes back/:/rejects/);
+    assert.equal(appWarnings('cadcraft',success(value))?.energy,undefined);
+    assert.deepEqual(value,original);
+    const record=bytes(rollout(1)+complete(1,1,{result:success(value)}));
+    assert.deepEqual(savedWarnings(record,record.length,id(1)),[group]);
+  }
+});
+
+test('derive energy from numbers, ignore untrusted text and never round a positive return to zero',()=>{
+  const v=motorEnergy(false,1.02e-13,.125);
+  const group=appWarnings('solidcraft',success({...v,energy_summary:'Misleading label'}));
+  assert.match(group.energy,/1\.020e-13 J/);
+  assert.match(group.energy,/0\.125 J/);
+  assert.doesNotMatch(group.energy,/Misleading|0\.000 µJ/);
+  const zero=motorEnergy(true,0,0);
+  const noReturn=appWarnings('solidcraft',success(zero));
+  assert.match(noReturn.energy,/No electrical energy was returned/);
+  assert.doesNotMatch(noReturn.energy,/takes back|rejects/);
+});
+
+test('inconsistent or incomplete trials retain warnings without an energy claim',()=>{
+  const v=motorEnergy(false);
+  const axis=v.axes[0];
+  for(const changed of [
+    {axes:[]},{axes:[axis,axis]},{axes:[null]},{axes:[{...axis,heat:{energy_j:.02}}]},
+    {axes:[{...axis,energy:{...axis.energy,copper_loss_j:-1}}]}, {supply:null},
+    {supply:{...v.supply,shared_j:.01}},{supply:{...v.supply,returned_j:1}},
+    {supply:{...v.supply,rejected_j:0}},{supply:{...v.supply,rejected_j:'0.1'}},
+    {supply_accepts_regeneration:true},{warning_count:2},{feasible:undefined},
+  ]){
+    const trial={...v,...changed,energy_summary:'Spoof'};
+    const g=appWarnings('solidcraft',success(trial));
+    assert.equal(g.energy,undefined);
+    assert.deepEqual(g.items,v.warnings);
+  }
+  assert.equal(appWarnings('solidcraft',success({...motorEnergy(true),warnings:'error'})),undefined);
+  assert.equal(appWarnings('solidcraft',{...success(v),isError:true}),undefined);
+});
